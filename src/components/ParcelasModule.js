@@ -287,7 +287,8 @@ export default function ParcelasModule() {
       parcela: p,
       realId: realId,
       mode: defaultMode || (isCongelada ? 'emitir_pontual' : (p.status === 'Paga' ? 'manter_pago' : 'pagar')),
-      data: p.status === 'Paga' ? (p.data_pagamento || '') : new Date().toISOString().split('T')[0],
+      // Em aberto: data em branco para obrigar a informar a data real do pagamento
+      data: p.status === 'Paga' ? (p.data_pagamento || '') : '',
       nfNumero: p.nf_numero || '',
       boletoVencimento: p.data_vencimento || '',
       valorPontual: p.valor != null ? p.valor.toString() : '',
@@ -296,17 +297,6 @@ export default function ParcelasModule() {
       forcarAntecipacao: !!p.data_antecipacao,
       dataAntecipacao: p.data_antecipacao || '',
     });
-  };
-
-  const handlePagarRapido = async (e, p) => {
-    e.stopPropagation();
-    const hoje = new Date().toISOString().split('T')[0];
-    const { error } = await supabase
-      .from('parcelas')
-      .update({ status: 'Paga', data_pagamento: hoje })
-      .eq('id', p.id);
-    if (!error) { refetchAll(); setHoveredParcela(null); }
-    else alert('Erro: ' + error.message);
   };
 
   const handleDesfazerRapido = async (e, p) => {
@@ -922,7 +912,7 @@ export default function ParcelasModule() {
                         <td style={{ padding: '12px 16px', textAlign: 'right', fontWeight: 600 }}>R$ {Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</td>
                         <td style={{ padding: '12px 16px', textAlign: 'center' }}>
                           <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
-                            <button className="btn btn-primary" style={{ padding: '4px 8px', fontSize: '11px' }} onClick={() => handlePagarRapido({ stopPropagation: () => {} }, p)}>Pagar</button>
+                            <button className="btn btn-primary" style={{ padding: '4px 8px', fontSize: '11px' }} onClick={() => openModal(p, 'pagar')}>Pagar</button>
                             <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '11px' }} onClick={() => openModal(p)}>Editar</button>
                           </div>
                         </td>
@@ -1242,7 +1232,7 @@ export default function ParcelasModule() {
                         <td style={{ padding: '12px 16px', textAlign: 'center' }}>
                           <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
                             {p.status !== 'Paga' && (
-                              <button className="btn btn-primary" style={{ padding: '4px 8px', fontSize: '11px' }} onClick={() => handlePagarRapido({stopPropagation:()=>{}}, p)}>Pagar</button>
+                              <button className="btn btn-primary" style={{ padding: '4px 8px', fontSize: '11px' }} onClick={() => openModal(p, 'pagar')}>Pagar</button>
                             )}
                             <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '11px' }} onClick={() => openModal(p)}>Editar</button>
                           </div>
@@ -1437,10 +1427,10 @@ export default function ParcelasModule() {
                                             <button 
                                               className="btn btn-primary" 
                                               style={{fontSize: '10px', padding: '2px 8px', minWidth: 'auto', whiteSpace: 'nowrap'}} 
-                                              onClick={(e) => handlePagarRapido(e, p)}
-                                              title="Pagar Hoje"
+                                              onClick={(e) => { e.stopPropagation(); setHoveredParcela(null); openModal(p, 'pagar'); }}
+                                              title="Pagar (informar data)"
                                             >
-                                              Pagar Hoje
+                                              Pagar
                                             </button>
                                           )}
                                           {p.status !== 'Paga' && p.status !== 'Congelada' && (
@@ -1755,7 +1745,7 @@ export default function ParcelasModule() {
                           setModalState({
                             ...modalState,
                             mode: newMode,
-                            data: newMode === 'pagar' ? new Date().toISOString().split('T')[0] : modalState.parcela.data_vencimento
+                            data: newMode === 'pagar' ? '' : modalState.parcela.data_vencimento
                           });
                         }}
                       >
