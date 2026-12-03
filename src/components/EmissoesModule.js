@@ -100,6 +100,22 @@ export default function EmissoesModule() {
 
   // ─── helpers ──────────────────────────────────────────────────────────────
 
+  const formatCnpj = (doc) => {
+    const d = (doc || '').replace(/\D/g, '');
+    if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+    if (d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+    return doc || '';
+  };
+
+  // Indica se a NF deve sair com o imposto marcado como retido: % do contrato ou retenção já lida na NF
+  const getRetencaoNF = (p) => {
+    const pct = Number(p.contratos?.percentual_retencao) || 0;
+    const retReal = Number(p.retencao_issqn) || 0;
+    if (pct > 0) return { retido: true, label: `Marcar retido (${pct.toLocaleString('pt-BR')}%)` };
+    if (retReal > 0) return { retido: true, label: 'Marcar retido' };
+    return { retido: false, label: 'Não reter' };
+  };
+
   const getMesPrestacao = (p) => {
     const isMesmoMes = p.contratos?.cobranca_mesmo_mes;
     const dataBase = p.data_original || p.data_vencimento;
@@ -1325,6 +1341,20 @@ export default function EmissoesModule() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <strong style={{ color: 'var(--secondary)', fontSize: '13px' }}>{cliente?.apelido || cliente?.nome}</strong>
                           <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>({gParcelas.length})</span>
+                          {cliente?.cnpj ? (
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: 'var(--text-muted)' }}>
+                              CNPJ: <span style={{ fontFamily: 'monospace', color: 'var(--text-main)' }}>{formatCnpj(cliente.cnpj)}</span>
+                              <button
+                                title="Copiar CNPJ (só números)"
+                                onClick={() => navigator.clipboard.writeText(cliente.cnpj.replace(/\D/g, ''))}
+                                style={{ background: '#f1f5f9', border: '1px solid var(--border)', borderRadius: '4px', cursor: 'pointer', padding: '1px 5px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1 }}
+                              >
+                                ⎘
+                              </button>
+                            </span>
+                          ) : (
+                            <span style={{ fontSize: '10px', color: '#b45309' }}>sem CNPJ cadastrado</span>
+                          )}
                           {gParcelas.some(p => isOverdue(p)) && (
                             <span style={{ fontSize: '9px', color: '#ef4444', fontWeight: 700, backgroundColor: '#fef2f2', padding: '1px 5px', borderRadius: '4px' }}>EM ATRASO</span>
                           )}
@@ -1353,6 +1383,18 @@ export default function EmissoesModule() {
                             <span style={{ fontSize: '12px', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '4px' }}>
                               <span style={{ color: 'var(--border)' }}>└</span>
                               {p.contratos?.titulo}
+                              {(() => {
+                                const ret = getRetencaoNF(p);
+                                return (
+                                  <span
+                                    title="Como marcar o imposto ao emitir a NF (definido pelo % de retenção do contrato)"
+                                    style={{ marginLeft: '6px', fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', whiteSpace: 'nowrap',
+                                      backgroundColor: ret.retido ? '#fef3c7' : '#f1f5f9', color: ret.retido ? '#b45309' : '#64748b', border: `1px solid ${ret.retido ? '#fcd34d' : 'var(--border)'}` }}
+                                  >
+                                    ISS: {ret.label}
+                                  </span>
+                                );
+                              })()}
                             </span>
                             {descricaoNF && (
                               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', marginTop: '3px', marginLeft: '16px' }}>
