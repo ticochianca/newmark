@@ -107,12 +107,17 @@ export default function EmissoesModule() {
     return doc || '';
   };
 
-  // Indica se a NF deve sair com o imposto marcado como retido: % do contrato ou retenção já lida na NF
+  // Indica se a NF deve sair com o imposto marcado como retido. O % varia mês a mês, então
+  // o valor exibido vem da própria NF (retencao_issqn); o contrato só diz se o cliente retém.
   const getRetencaoNF = (p) => {
-    const pct = Number(p.contratos?.percentual_retencao) || 0;
     const retReal = Number(p.retencao_issqn) || 0;
-    if (pct > 0) return { retido: true, label: `Marcar retido (${pct.toLocaleString('pt-BR')}%)` };
-    if (retReal > 0) return { retido: true, label: 'Marcar retido' };
+    if (retReal > 0) {
+      const pctReal = Number(p.valor) > 0 ? (retReal / Number(p.valor)) * 100 : 0;
+      const valorFmt = retReal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const pctFmt = pctReal.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+      return { retido: true, label: `Retido R$ ${valorFmt} (${pctFmt}%)` };
+    }
+    if (Number(p.contratos?.percentual_retencao) > 0) return { retido: true, label: 'Marcar retido' };
     return { retido: false, label: 'Não reter' };
   };
 
@@ -1387,7 +1392,7 @@ export default function EmissoesModule() {
                                 const ret = getRetencaoNF(p);
                                 return (
                                   <span
-                                    title="Como marcar o imposto ao emitir a NF (definido pelo % de retenção do contrato)"
+                                    title="Como marcar o imposto ao emitir a NF. Depois que a NF é lida, mostra o valor e o % efetivamente retidos nela."
                                     style={{ marginLeft: '6px', fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', whiteSpace: 'nowrap',
                                       backgroundColor: ret.retido ? '#fef3c7' : '#f1f5f9', color: ret.retido ? '#b45309' : '#64748b', border: `1px solid ${ret.retido ? '#fcd34d' : 'var(--border)'}` }}
                                   >
