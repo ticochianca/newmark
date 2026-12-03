@@ -16,6 +16,7 @@ export default function ParcelasModule() {
   const [anosDisponiveis, setAnosDisponiveis] = useState([]);
   const [viewMode, setViewMode] = useState('cronograma'); // 'cronograma' | 'tabela' | 'atrasadas' | 'trimestral'
   const [filtroCliente, setFiltroCliente] = useState('');
+  const [somenteNaoPagas, setSomenteNaoPagas] = useState(false);
   const [dataInicio, setDataInicio] = useState('');
   const [dataFim, setDataFim] = useState('');
   const [atrasadas, setAtrasadas] = useState([]);
@@ -829,6 +830,12 @@ export default function ParcelasModule() {
             onChange={(e) => setFiltroCliente(e.target.value)}
             style={{ width: '150px' }}
           />
+          {viewMode === 'tabela' && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600, color: 'var(--secondary)', cursor: 'pointer', backgroundColor: '#f1f5f9', padding: '6px 10px', borderRadius: '6px', whiteSpace: 'nowrap' }}>
+              <input type="checkbox" checked={somenteNaoPagas} onChange={(e) => setSomenteNaoPagas(e.target.checked)} />
+              Só não pagas
+            </label>
+          )}
           {!isPivotView && (
             <div style={{ display: 'flex', gap: '4px', alignItems: 'center', backgroundColor: '#f1f5f9', padding: '4px 8px', borderRadius: '6px' }}>
               <span style={{ fontSize: '11px', fontWeight: 600, color: '#64748b' }}>De:</span>
@@ -1203,7 +1210,7 @@ export default function ParcelasModule() {
             <tbody>
               {dataFiltrada.flatMap(g => 
                 [1,2,3,4,5,6,7,8,9,10,11,12].flatMap(m => 
-                  g.meses[m].filter(p => !p.isGhost).map(p => {
+                  g.meses[m].filter(p => !p.isGhost && (!somenteNaoPagas || p.status !== 'Paga')).map(p => {
                     const status = getStatusDisplay(p);
                     const visual = getVisualStyles(status, p);
                     return (
