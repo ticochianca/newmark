@@ -1419,6 +1419,13 @@ export default function EmissoesModule() {
                           <td style={{ textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>{getMesPrestacao(p)}</td>
                           <td style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap', fontSize: '12px' }}>
                             R$ {Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                            <button
+                              title="Copiar valor da NF"
+                              onClick={() => navigator.clipboard.writeText(Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}
+                              style={{ marginLeft: '6px', background: '#f1f5f9', border: '1px solid var(--border)', borderRadius: '4px', cursor: 'pointer', padding: '1px 5px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1, fontWeight: 400 }}
+                            >
+                              ⎘
+                            </button>
                           </td>
                           <td style={{ textAlign: 'center' }}>
                             <div style={{ fontSize: '12px' }}>{new Date(p.data_vencimento + 'T12:00:00').toLocaleDateString('pt-BR')}</div>
