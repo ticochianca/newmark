@@ -212,6 +212,18 @@ export default function EmissoesModule() {
     ? { label: 'Emitida', color: '#10b981', bg: '#ecfdf5' }
     : { label: 'Pendente', color: '#ef4444', bg: '#fef2f2' };
 
+  // Relógio na linha do cliente: marca/desmarca as parcelas sem NF dele como "aguardando
+  // confirmação para emissão". Sem a marca, a emissão está autorizada.
+  const toggleAguardandoConfirmacao = async (parcelasCliente) => {
+    const alvo = parcelasCliente.filter(p => !p.nf_numero && p.status !== 'Paga');
+    if (alvo.length === 0) return;
+    const novoValor = !alvo.some(p => p.aguardando_confirmacao_emissao);
+    const ids = alvo.map(p => p.id);
+    const { error } = await supabase.from('parcelas').update({ aguardando_confirmacao_emissao: novoValor }).in('id', ids);
+    if (error) { alert('Erro ao atualizar: ' + error.message); return; }
+    setParcelas(prev => prev.map(p => ids.includes(p.id) ? { ...p, aguardando_confirmacao_emissao: novoValor } : p));
+  };
+
   const getBoletoStatus = (p) => p.boleto_arquivo_url
     ? { label: 'Emitido', color: '#10b981', bg: '#ecfdf5' }
     : { label: 'Pendente', color: '#ef4444', bg: '#fef2f2' };
@@ -1067,6 +1079,7 @@ export default function EmissoesModule() {
     switch (filtroStatus) {
       case 'pendentes': return p.status !== 'Paga';
       case 'sem_nf':    return !p.nf_numero && p.status !== 'Paga';
+      case 'sem_nf_autorizada': return !p.nf_numero && p.status !== 'Paga' && !p.aguardando_confirmacao_emissao;
       case 'nf_ok':     return p.nf_numero && !p.boleto_numero && p.status !== 'Paga';
       default:          return true;
     }
@@ -1283,6 +1296,7 @@ export default function EmissoesModule() {
         <select className="form-control" style={{ width: '200px' }} value={filtroStatus} onChange={e => setFiltroStatus(e.target.value)}>
           <option value="pendentes">Todos pendentes</option>
           <option value="sem_nf">Sem NF</option>
+          <option value="sem_nf_autorizada">Sem NF, emissão autorizada</option>
           <option value="nf_ok">NF ok, sem boleto</option>
           <option value="todos">Todos (incl. pagos)</option>
         </select>
@@ -1360,6 +1374,25 @@ export default function EmissoesModule() {
                           ) : (
                             <span style={{ fontSize: '10px', color: '#b45309' }}>sem CNPJ cadastrado</span>
                           )}
+                          {(() => {
+                            const semNF = gParcelas.filter(p => !p.nf_numero && p.status !== 'Paga');
+                            if (semNF.length === 0) return null;
+                            const aguardando = semNF.some(p => p.aguardando_confirmacao_emissao);
+                            return (
+                              <>
+                                <button
+                                  title={aguardando ? 'Aguardando confirmação para emissão — clique para autorizar' : 'Marcar como aguardando confirmação para emissão'}
+                                  onClick={() => toggleAguardandoConfirmacao(gParcelas)}
+                                  style={{ background: aguardando ? '#fef3c7' : '#f1f5f9', border: `1px solid ${aguardando ? '#fcd34d' : 'var(--border)'}`, borderRadius: '4px', cursor: 'pointer', padding: '1px 5px', fontSize: '11px', lineHeight: 1, filter: aguardando ? 'none' : 'grayscale(1)', opacity: aguardando ? 1 : 0.6 }}
+                                >
+                                  🕒
+                                </button>
+                                {aguardando && (
+                                  <span style={{ fontSize: '9px', color: '#b45309', fontWeight: 700, backgroundColor: '#fef3c7', padding: '1px 5px', borderRadius: '4px' }}>AGUARDANDO CONFIRMAÇÃO</span>
+                                )}
+                              </>
+                            );
+                          })()}
                           {gParcelas.some(p => isOverdue(p)) && (
                             <span style={{ fontSize: '9px', color: '#ef4444', fontWeight: 700, backgroundColor: '#fef2f2', padding: '1px 5px', borderRadius: '4px' }}>EM ATRASO</span>
                           )}
