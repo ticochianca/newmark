@@ -732,7 +732,9 @@ export default function ParcelasModule() {
 
   return (
     <section className="content-area active">
-      <div style={{ display: 'flex', gap: '16px', marginBottom: '24px', alignItems: 'center' }}>
+      {/* flexWrap + nowrap: com muitos controles, a barra quebra em linhas em vez de espremer os botões */}
+      <div className="parcelas-toolbar" style={{ display: 'flex', flexWrap: 'wrap', gap: '12px 16px', marginBottom: '24px', alignItems: 'center' }}>
+        <style>{`.parcelas-toolbar button, .parcelas-toolbar label, .parcelas-toolbar h2 { white-space: nowrap; }`}</style>
         <h2 style={{marginRight: '16px', color: 'var(--secondary)', fontSize: '18px'}}>Cronograma de Parcelas</h2>
         <div className="btn-group" style={{ display: 'flex', marginRight: '16px' }}>
           <button
@@ -821,7 +823,7 @@ export default function ParcelasModule() {
             🖨 Imprimir
           </button>
         )}
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginLeft: 'auto' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginLeft: 'auto' }}>
           <input
             type="text"
             className="form-control"
