@@ -366,6 +366,7 @@ export default function ParcelasModule() {
         .update({
           status: 'Paga',
           data_pagamento: inputData,
+          pagamento_registrado_em: new Date().toISOString(),
           data_vencimento: boletoVencimento || parcela.data_vencimento,
           historico_reprogramacao: hist,
           ...nfUpdate,
