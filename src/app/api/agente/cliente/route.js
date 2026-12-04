@@ -44,7 +44,7 @@ export async function GET(request) {
       .order('data_vencimento', { ascending: true }),
     supabaseAdmin
       .from('parcelas')
-      .select('valor, data_vencimento, data_original, data_pagamento, contratos!inner(cliente_id, titulo, cobranca_mesmo_mes)')
+      .select('valor, data_vencimento, data_original, data_pagamento, forma_pagamento, contratos!inner(cliente_id, titulo, cobranca_mesmo_mes)')
       .in('contratos.cliente_id', ids)
       .eq('status', 'Paga')
       .order('data_pagamento', { ascending: false })
@@ -86,6 +86,7 @@ export async function GET(request) {
       servico: p.contratos?.titulo,
       valor: Number(p.valor),
       pago_em: p.data_pagamento,
+      forma_pagamento: p.forma_pagamento,
       vencimento: p.data_vencimento,
       competencia: competencia(p, p.contratos),
     }));

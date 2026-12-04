@@ -295,6 +295,7 @@ export default function ParcelasModule() {
       valorAjuste: p.valor != null ? p.valor.toString() : '',
       obsAjuste: '',
       forcarAntecipacao: !!p.data_antecipacao,
+      formaPagamento: p.forma_pagamento || '',
       dataAntecipacao: p.data_antecipacao || '',
     });
   };
@@ -331,10 +332,11 @@ export default function ParcelasModule() {
 
   const handleActionSubmit = async (e) => {
     e.preventDefault();
-    const { parcela, realId, mode, data: inputData, nfNumero, boletoVencimento, valorAjuste, obsAjuste, forcarAntecipacao, dataAntecipacao } = modalState;
+    const { parcela, realId, mode, data: inputData, nfNumero, boletoVencimento, valorAjuste, obsAjuste, forcarAntecipacao, dataAntecipacao, formaPagamento } = modalState;
 
     const nfUpdate = { nf_numero: nfNumero || null };
     const antecipacaoUpdate = { data_antecipacao: forcarAntecipacao && dataAntecipacao ? dataAntecipacao : null };
+    const formaUpdate = { forma_pagamento: formaPagamento || null };
 
     // Valor adjustment: track if value changed from current
     const novoValor = parseFloat(valorAjuste) || parcela.valor;
@@ -367,6 +369,7 @@ export default function ParcelasModule() {
           status: 'Paga',
           data_pagamento: inputData,
           pagamento_registrado_em: new Date().toISOString(),
+          ...formaUpdate,
           data_vencimento: boletoVencimento || parcela.data_vencimento,
           historico_reprogramacao: hist,
           ...nfUpdate,
@@ -383,7 +386,7 @@ export default function ParcelasModule() {
       if(!window.confirm("Deseja realmente desfazer este pagamento? A parcela voltará a ficar pendente.")) return;
       const { error } = await supabase
         .from('parcelas')
-        .update({ status: 'Pendente', data_pagamento: null, data_antecipacao: null, ...nfUpdate })
+        .update({ status: 'Pendente', data_pagamento: null, data_antecipacao: null, forma_pagamento: null, ...nfUpdate })
         .eq('id', realId);
 
       if (error) alert('Erro: ' + error.message);
@@ -438,7 +441,7 @@ export default function ParcelasModule() {
       // Edita NF/valor/antecipação sem desfazer o pagamento
       const { error } = await supabase
         .from('parcelas')
-        .update({ ...nfUpdate, ...valorUpdate, ...buildHistoricoValor(), ...antecipacaoUpdate })
+        .update({ ...nfUpdate, ...valorUpdate, ...buildHistoricoValor(), ...antecipacaoUpdate, ...formaUpdate })
         .eq('id', realId);
       if (error) alert('Erro: ' + error.message);
       else { setModalState({ isOpen: false, parcela: null }); refetchAll(); }
@@ -508,6 +511,11 @@ export default function ParcelasModule() {
     const [_, month, day] = dateString.split('-');
     return `${day}/${month}`;
   };
+
+  // Etiqueta "PIX" para parcelas pagas por Pix (registrado pela sincronização com o Inter ou manualmente)
+  const TagPix = ({ p }) => (p.status === 'Paga' && p.forma_pagamento === 'Pix') ? (
+    <span title="Pago por Pix" style={{ marginLeft: '4px', fontSize: '8.5px', fontWeight: 800, padding: '0 4px', borderRadius: '3px', backgroundColor: '#0d9488', color: '#fff', verticalAlign: 'middle' }}>PIX</span>
+  ) : null;
 
   const getVisualStyles = (status, p) => {
     switch(status) {
@@ -1229,6 +1237,7 @@ export default function ParcelasModule() {
                           }}>
                             {status}
                           </span>
+                          <TagPix p={p} />
                         </td>
                         <td style={{ padding: '12px 16px', textAlign: 'center' }}>
                           <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
@@ -1467,7 +1476,7 @@ export default function ParcelasModule() {
                                       {p.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                                     </div>
                                     <div style={{fontWeight: 600, color: style.color, fontSize: '10px'}}>
-                                      {style.text}
+                                      {style.text}<TagPix p={p} />
                                     </div>
                                     {mostrarAlocacao && getActiveAllocations(p).length > 0 && (
                                       <div style={{fontSize: '9.5px', marginTop: '3px', lineHeight: 1.4, display: 'flex', flexDirection: 'column', gap: '2px'}}>
@@ -1786,6 +1795,19 @@ export default function ParcelasModule() {
                       <div className="form-group">
                         <label>Pago em</label>
                         <input type="date" className="form-control" value={modalState.parcela.data_pagamento || ''} disabled />
+                      </div>
+                    )}
+
+                    {(modalState.mode === 'pagar' || modalState.mode === 'manter_pago') && (
+                      <div className="form-group">
+                        <label>Forma de pagamento</label>
+                        <select className="form-control" value={modalState.formaPagamento} onChange={(e) => setModalState({ ...modalState, formaPagamento: e.target.value })}>
+                          <option value="">Não informada</option>
+                          <option value="Boleto">Boleto</option>
+                          <option value="Pix">Pix</option>
+                          <option value="Transferência">Transferência</option>
+                          <option value="Outro">Outro</option>
+                        </select>
                       </div>
                     )}
 

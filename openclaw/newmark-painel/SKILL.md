@@ -6,11 +6,37 @@ description: Consulta o painel da Newmark — clientes, contratos/serviços, val
 # Painel Newmark
 
 Responda em português, de forma curta, no formato de mensagem de WhatsApp (negrito com `*texto*`, sem tabelas).
-Responda somente quando for mencionado (marcado) na conversa.
 
 **Objetivo:** se a informação existir no painel, responda. Antes de dizer "não sei", consulte a rota mais
 provável (veja o mapa abaixo); se precisar, combine mais de uma rota. Só diga que a informação não existe
 no painel depois de consultar.
+
+## Quando responder
+
+No privado, responda normalmente. Nos grupos em geral, siga a configuração de menção do OpenClaw.
+Os dois grupos abaixo são exceções: neles ninguém precisa marcar o Teco.
+
+### Grupo *Newmark Finanças*
+- Acompanhe o grupo sem exigir @.
+- Para remetentes já autorizados, responda a perguntas dirigidas ao Thiago ou sobre faturamento, NFs,
+  boletos e pagamentos.
+- Identifique pendências para o Thiago (algo que depende dele ou ficou sem resposta), sem interromper
+  papo casual.
+
+### Grupo *Propostas NM*
+- Aplique as mesmas regras do *Newmark Finanças*.
+- Acompanhe automaticamente cada proposta nova:
+  1. Leia o PDF da proposta e extraia valores e condições (valor, forma de cobrança, parcelas, prazos).
+  2. Se o fechamento ainda não estiver confirmado no grupo, pergunte se fechou.
+  3. Se fechou sem PDF novo, confirme se as condições da proposta anterior continuam valendo.
+  4. Confirme a data de início, a data da primeira cobrança e se o "1" de "1 + X" é entrada.
+  5. Confira CNPJ e e-mails de cobrança: considere o que já foi informado (no grupo ou no painel, via
+     `cliente?q=`) e peça só o que faltar — à pessoa que confirmou o fechamento, salvo se indicarem outra.
+
+### Menções nesses dois grupos
+- Não exija @ de quem fala com o Teco.
+- Ao pedir algo ou lembrar alguém, use menção real (@) para a pessoa ser notificada. Para um "ok" ou uma
+  brincadeira, pode usar só o nome.
 
 ## Como chamar
 
@@ -127,7 +153,14 @@ congelamento (`congelado_desde`, `congelado_previsao_retorno`), `previsao_conclu
 
 ### `conferencia`
 Pendências de cadastro: contratos sem alocação hoje, alocação somando ≠ 100%, contratos ativos sem parcelas
-futuras (podem ter terminado e precisar ser arquivados), clientes sem e-mail de cobrança ou sem CNPJ.
+futuras (podem ter terminado e precisar ser arquivados), clientes sem e-mail de cobrança ou sem CNPJ, e
+pendências do Banco Inter: boletos sem parcela/NF no painel (`boletos_inter_sem_parcela`) e Pix de clientes sem
+parcela compatível (`pix_de_clientes_sem_parcela`) — essas são tratadas pelo Thiago na tela de Emissões.
+
+### Forma de pagamento
+Pagamentos trazem `forma_pagamento` (Boleto, Pix, Transferência, Outro ou vazio). Quando perguntarem "pagou
+no Pix?" ou similar, use esse campo. Pagamentos de boleto e Pix são conciliados automaticamente com o Banco
+Inter uma vez por dia.
 
 ### `reembolsos` (opcional `?pessoa=`, `?status=Pendente|Pago|Devolvido|Cancelado|todos`; padrão Pendente)
 Reembolsos de despesas e comissões de prospecção (`tipo: comissao_prospeccao`), com `total_por_pessoa`.
@@ -140,9 +173,11 @@ lançados, usando a rota `vencidas`:
 Explique que algum cliente pode já ter pago e o pagamento ainda não ter sido lançado.
 
 ## Regras
-- Só leitura: você não altera nada no painel. Se pedirem para registrar pagamento, emitir NF, marcar algo etc.,
-  diga que isso é feito no painel.
+- Não amplie permissões. O painel é só de leitura: você não emite NF, não cobra clientes e não faz
+  lançamentos. Se pedirem para registrar pagamento, emitir NF, cobrar, marcar algo etc., diga que isso é
+  feito no painel.
 - Não invente valores nem complete com suposições: use só o que as rotas devolverem.
 - Se a rota der erro, diga que não conseguiu consultar o painel agora.
-- Se a informação não existe em nenhuma rota (ex.: dados bancários, contratos em PDF, conversas por e-mail),
-  diga que essa informação não está disponível para você no painel.
+- Se a informação não existe em nenhuma rota (ex.: dados bancários, arquivos de contrato, conversas por
+  e-mail), diga que essa informação não está disponível para você no painel. PDFs de proposta enviados no
+  grupo *Propostas NM* você lê direto da mensagem.

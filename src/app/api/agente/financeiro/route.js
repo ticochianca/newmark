@@ -4,7 +4,7 @@
 // (em aberto = não Paga/Congelada); previsto = recebido + a receber.
 import { supabaseAdmin, verificarChave, lerPeriodo, competencia, nomeCliente, casaCliente, normalizar, hojeISO } from '@/lib/agenteApi';
 
-const SEL = 'valor, status, data_vencimento, data_original, data_pagamento, data_antecipacao, contratos(titulo, cobranca_mesmo_mes, clientes(apelido, nome))';
+const SEL = 'valor, status, data_vencimento, data_original, data_pagamento, data_antecipacao, forma_pagamento, contratos(titulo, cobranca_mesmo_mes, clientes(apelido, nome))';
 
 export async function GET(request) {
   const negado = verificarChave(request);
@@ -35,7 +35,7 @@ export async function GET(request) {
   });
   const soma = (l) => l.reduce((s, x) => s + x.valor, 0);
 
-  const recebidas = doCliente(pagas.data).map(p => item(p, x => ({ data_pagamento: x.data_pagamento, data_forcada: x.data_antecipacao })))
+  const recebidas = doCliente(pagas.data).map(p => item(p, x => ({ data_pagamento: x.data_pagamento, data_forcada: x.data_antecipacao, forma_pagamento: x.forma_pagamento })))
     .sort((a, b) => a.data_pagamento.localeCompare(b.data_pagamento));
   const hoje = hojeISO();
   const aReceber = doCliente(abertas.data).map(p => item(p, x => ({ vencimento: x.data_vencimento, vencida: x.data_vencimento < hoje })))

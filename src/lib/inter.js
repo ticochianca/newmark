@@ -11,7 +11,6 @@ import https from 'https';
 export const codigoParcela = (id) => 'P' + id.replace(/-/g, '').slice(0, 14).toUpperCase();
 
 const BASE = 'https://cdpj.partners.bancointer.com.br';
-const SCOPE = 'boleto-cobranca.read';
 
 const decode = (v) => (v ? Buffer.from(v, 'base64').toString('utf8') : null);
 
@@ -44,32 +43,37 @@ function requisicao(agent, method, path, { headers = {}, body } = {}) {
   });
 }
 
-// Token dura 1h e o Inter limita a emissão a poucas por minuto: guarda em memória enquanto a função estiver quente
-let tokenCache = null;
+// Token dura 1h e o Inter limita a emissão a poucas por minuto: guarda em memória (por escopo) enquanto a função estiver quente
+const tokenCache = {};
 
-async function obterToken(agent) {
-  if (tokenCache && tokenCache.expiraEm > Date.now() + 60_000) return tokenCache.token;
+async function obterToken(agent, scope) {
+  const cache = tokenCache[scope];
+  if (cache && cache.expiraEm > Date.now() + 60_000) return cache.token;
   const body = new URLSearchParams({
     client_id: process.env.INTER_CLIENT_ID,
     client_secret: process.env.INTER_CLIENT_SECRET,
     grant_type: 'client_credentials',
-    scope: SCOPE,
+    scope,
   }).toString();
   const json = await requisicao(agent, 'POST', '/oauth/v2/token', {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) },
     body,
   });
-  tokenCache = { token: json.access_token, expiraEm: Date.now() + (Number(json.expires_in) || 3600) * 1000 };
-  return tokenCache.token;
+  tokenCache[scope] = { token: json.access_token, expiraEm: Date.now() + (Number(json.expires_in) || 3600) * 1000 };
+  return tokenCache[scope].token;
+}
+
+function cabecalhos(token) {
+  const headers = { Authorization: `Bearer ${token}` };
+  if (process.env.INTER_CONTA_CORRENTE) headers['x-conta-corrente'] = process.env.INTER_CONTA_CORRENTE;
+  return headers;
 }
 
 // Lista todas as cobranças do período (todas as páginas).
 // filtrarDataPor: EMISSAO | VENCIMENTO | PAGAMENTO
 export async function listarCobrancas({ dataInicial, dataFinal, filtrarDataPor }) {
   const agent = agente();
-  const token = await obterToken(agent);
-  const headers = { Authorization: `Bearer ${token}` };
-  if (process.env.INTER_CONTA_CORRENTE) headers['x-conta-corrente'] = process.env.INTER_CONTA_CORRENTE;
+  const headers = cabecalhos(await obterToken(agent, 'boleto-cobranca.read'));
 
   const itens = [];
   for (let pagina = 0; pagina < 50; pagina++) {
@@ -83,6 +87,20 @@ export async function listarCobrancas({ dataInicial, dataFinal, filtrarDataPor }
     const json = await requisicao(agent, 'GET', `/cobranca/v3/cobrancas?${qs}`, { headers });
     itens.push(...(json?.cobrancas || []));
     if (!json || json.ultimaPagina || (json.cobrancas || []).length === 0) break;
+  }
+  return itens;
+}
+
+// Entradas (créditos) do extrato no período, com detalhes (pagador do Pix etc.). Requer o escopo extrato.read.
+export async function listarCreditosExtrato({ dataInicio, dataFim }) {
+  const agent = agente();
+  const headers = cabecalhos(await obterToken(agent, 'extrato.read'));
+  const itens = [];
+  for (let pagina = 0; pagina < 50; pagina++) {
+    const qs = new URLSearchParams({ dataInicio, dataFim, tipoOperacao: 'C', pagina: String(pagina), tamanhoPagina: '1000' });
+    const json = await requisicao(agent, 'GET', `/banking/v2/extrato/completo?${qs}`, { headers });
+    itens.push(...(json?.transacoes || []));
+    if (!json || json.ultimaPagina || (json.transacoes || []).length === 0) break;
   }
   return itens;
 }

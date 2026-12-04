@@ -100,24 +100,37 @@ export default function EmissoesModule() {
 
   // ─── helpers ──────────────────────────────────────────────────────────────
 
-  // ── Banco Inter: boletos pagos aguardando confirmação ─────────────────────
+  // ── Banco Inter: pendências da sincronização ──────────────────────────────
+  // Boletos sem parcela/NF correspondente e Pix de clientes sem parcela compatível.
+  // Pagamentos com vínculo seguro já são registrados automaticamente pela sincronização.
   const [interPendentes, setInterPendentes] = useState([]);
   const [interParcelasAbertas, setInterParcelasAbertas] = useState([]);
-  const [interEscolha, setInterEscolha] = useState({}); // { [inter_cobranca.id]: parcela_id } para os sem vínculo
+  const [interEscolha, setInterEscolha] = useState({}); // { [chave]: parcela_id }
   const [interSincronizando, setInterSincronizando] = useState(false);
 
   const fetchInterPendentes = async () => {
-    const { data, error } = await supabase
-      .from('inter_cobrancas')
-      .select('*, parcelas(id, valor, status, data_vencimento, data_original, contratos(titulo, cobranca_mesmo_mes, clientes(apelido, nome)))')
-      .eq('status_confirmacao', 'pendente')
-      .order('data_situacao', { ascending: true });
-    if (error) { setInterPendentes([]); return; } // tabela ainda não criada
-    setInterPendentes(data || []);
-    if ((data || []).some(i => !i.parcela_id)) {
+    const [bol, pix] = await Promise.all([
+      supabase.from('inter_cobrancas').select('*').eq('status_confirmacao', 'pendente'),
+      supabase.from('inter_pix_recebidos').select('*').eq('status', 'pendente'),
+    ]);
+    const itens = [
+      ...((bol.error ? [] : bol.data) || []).map(b => ({
+        chave: 'b-' + b.id, tipo: 'boleto', id: b.id, pagador_nome: b.pagador_nome, pagador_cpf_cnpj: b.pagador_cpf_cnpj,
+        valor: Number(b.valor_recebido ?? b.valor_nominal ?? 0), data: b.data_situacao, recebido: ['RECEBIDO', 'MARCADO_RECEBIDO'].includes(b.situacao),
+        forma: b.origem_recebimento === 'PIX' ? 'Pix' : 'Boleto', raw: b,
+        detalhe: `Boleto nº ${b.seu_numero || '-'} · venc. ${b.data_vencimento ? new Date(b.data_vencimento + 'T12:00:00').toLocaleDateString('pt-BR') : '-'} · ${b.situacao}`,
+      })),
+      ...((pix.error ? [] : pix.data) || []).map(x => ({
+        chave: 'p-' + x.id, tipo: 'pix', id: x.id, pagador_nome: x.pagador_nome, pagador_cpf_cnpj: x.pagador_cpf_cnpj,
+        valor: Number(x.valor), data: x.data_transacao, recebido: true, forma: 'Pix', raw: x,
+        detalhe: `Pix recebido${x.descricao ? ' · ' + x.descricao : ''} · nenhuma parcela em aberto nesse valor`,
+      })),
+    ].sort((a, b) => (a.data || '').localeCompare(b.data || ''));
+    setInterPendentes(itens);
+    if (itens.length) {
       const { data: abertas } = await supabase
         .from('parcelas')
-        .select('id, valor, data_vencimento, data_original, contratos(titulo, cobranca_mesmo_mes, clientes(apelido, nome, cnpj))')
+        .select('id, valor, data_vencimento, nf_numero, contratos(titulo, cobranca_mesmo_mes, clientes(apelido, nome, cnpj))')
         .not('status', 'in', '(Paga,Congelada)')
         .order('data_vencimento', { ascending: true });
       setInterParcelasAbertas(abertas || []);
@@ -135,36 +148,38 @@ export default function EmissoesModule() {
       const res = await fetch('/api/inter/sync', { method: 'POST', headers: { Authorization: `Bearer ${session?.access_token || ''}` } });
       const json = await res.json();
       if (!res.ok) { alert('Erro ao sincronizar com o Inter: ' + (json.error || res.status)); return; }
-      alert(`Sincronização concluída.\nBoletos lidos: ${json.boletos_lidos}\nVinculados a parcelas: ${json.vinculados}\nSem vínculo: ${json.sem_vinculo}\nEmissões registradas: ${json.emissoes_registradas}\nRecebimentos para confirmar: ${json.recebimentos_pendentes}`);
+      alert(`Sincronização concluída.\nBoletos lidos: ${json.boletos_lidos} (emissões registradas: ${json.emissoes_registradas})\nPagamentos por boleto registrados: ${json.pagamentos_boleto_registrados}\nPix lidos: ${json.pix_lidos} (pagamentos registrados: ${json.pagamentos_pix_registrados})\nPendências novas: ${json.pendencias}`);
       await Promise.all([fetchInterPendentes(), fetchParcelas()]);
     } finally {
       setInterSincronizando(false);
     }
   };
 
-  const confirmarRecebimentoInter = async (item) => {
-    const parcelaId = item.parcela_id || interEscolha[item.id];
-    if (!parcelaId) { alert('Escolha a parcela correspondente a este boleto.'); return; }
-    const { error } = await supabase.from('parcelas').update({
-      status: 'Paga',
-      data_pagamento: item.data_situacao,
-      pagamento_registrado_em: new Date().toISOString(),
-      inter_codigo_solicitacao: item.codigo_solicitacao,
-    }).eq('id', parcelaId);
-    if (error) { alert('Erro ao registrar pagamento: ' + error.message); return; }
-    const { error: e2 } = await supabase.from('inter_cobrancas').update({
-      status_confirmacao: 'confirmado',
-      confirmado_em: new Date().toISOString(),
-      parcela_id: parcelaId,
-      ...(item.parcela_id ? {} : { metodo_vinculo: 'manual' }),
-    }).eq('id', item.id);
-    if (e2) alert('Pagamento registrado, mas houve erro ao atualizar o boleto do Inter: ' + e2.message);
+  // Liga a pendência à parcela escolhida; se o dinheiro já entrou, marca a parcela como paga
+  const resolverPendenciaInter = async (item) => {
+    const parcelaId = interEscolha[item.chave];
+    if (!parcelaId) { alert('Escolha a parcela correspondente.'); return; }
+    const update = {};
+    if (item.tipo === 'boleto') {
+      update.inter_codigo_solicitacao = item.raw.codigo_solicitacao;
+      const parc = interParcelasAbertas.find(p => p.id === parcelaId);
+      if (item.raw.nosso_numero && parc && !parc.boleto_numero) { update.boleto_numero = item.raw.nosso_numero; update.data_emissao_boleto = item.raw.data_emissao; }
+    }
+    if (item.recebido) Object.assign(update, { status: 'Paga', data_pagamento: item.data, pagamento_registrado_em: new Date().toISOString(), forma_pagamento: item.forma });
+    const { error } = await supabase.from('parcelas').update(update).eq('id', parcelaId);
+    if (error) { alert('Erro ao atualizar a parcela: ' + error.message); return; }
+    const { error: e2 } = item.tipo === 'boleto'
+      ? await supabase.from('inter_cobrancas').update({ parcela_id: parcelaId, metodo_vinculo: 'manual', status_confirmacao: item.recebido ? 'confirmado' : 'nao_aplicavel', confirmado_em: item.recebido ? new Date().toISOString() : null }).eq('id', item.id)
+      : await supabase.from('inter_pix_recebidos').update({ parcela_id: parcelaId, metodo_vinculo: 'manual', status: 'vinculado' }).eq('id', item.id);
+    if (e2) alert('Parcela atualizada, mas houve erro ao baixar a pendência: ' + e2.message);
     await Promise.all([fetchInterPendentes(), fetchParcelas()]);
   };
 
-  const ignorarRecebimentoInter = async (item) => {
-    if (!confirm('Ignorar este boleto? Ele sai da lista e não marca nenhuma parcela como paga.')) return;
-    const { error } = await supabase.from('inter_cobrancas').update({ status_confirmacao: 'ignorado' }).eq('id', item.id);
+  const ignorarPendenciaInter = async (item) => {
+    if (!confirm('Ignorar esta pendência? Ela sai da lista e nenhuma parcela é alterada.')) return;
+    const { error } = item.tipo === 'boleto'
+      ? await supabase.from('inter_cobrancas').update({ status_confirmacao: 'ignorado' }).eq('id', item.id)
+      : await supabase.from('inter_pix_recebidos').update({ status: 'ignorado' }).eq('id', item.id);
     if (error) { alert('Erro: ' + error.message); return; }
     fetchInterPendentes();
   };
@@ -1322,7 +1337,7 @@ export default function EmissoesModule() {
       {/* Header */}
       <div style={{ display: 'flex', gap: '12px', marginBottom: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
         <h2 style={{ marginRight: 'auto', color: 'var(--secondary)', fontSize: '18px' }}>Controle de Emissões</h2>
-        <button className="btn btn-secondary" style={{ fontSize: '13px' }} onClick={sincronizarInter} disabled={interSincronizando} title="Busca no Banco Inter os boletos emitidos e pagos nos últimos 45 dias">
+        <button className="btn btn-secondary" style={{ fontSize: '13px' }} onClick={sincronizarInter} disabled={interSincronizando} title="Busca no Banco Inter os boletos e Pix dos últimos 45 dias e registra os pagamentos identificados">
           {interSincronizando ? 'Sincronizando...' : '🔄 Sincronizar com Inter'}
         </button>
         <button className="btn btn-secondary" style={{ fontSize: '13px', backgroundColor: '#f97316', borderColor: '#ea580c', color: '#fff' }} onClick={handleAbrirExportModal}>
@@ -1374,61 +1389,62 @@ export default function EmissoesModule() {
         </select>
       </div>
 
-      {/* ── Recebimentos do Inter para confirmar ─────────────────────────────────────────────────── */}
+      {/* ── Pendências do Inter ────────────────────────────────────────────────────────────────── */}
       {interPendentes.length > 0 && (
-        <div className="table-container" style={{ marginBottom: '16px', border: '1px solid #86efac', backgroundColor: '#f0fdf4', padding: '12px 16px' }}>
-          <div style={{ fontWeight: 700, color: '#166534', fontSize: '14px', marginBottom: '8px' }}>
-            💰 Recebimentos do Inter para confirmar ({interPendentes.length})
+        <div className="table-container" style={{ marginBottom: '16px', border: '1px solid #fcd34d', backgroundColor: '#fffbeb', padding: '12px 16px' }}>
+          <div style={{ fontWeight: 700, color: '#92400e', fontSize: '14px', marginBottom: '4px' }}>
+            ⚠️ Pendências do Inter ({interPendentes.length})
+          </div>
+          <div style={{ fontSize: '11px', color: '#92400e', marginBottom: '8px' }}>
+            Boletos sem NF/parcela correspondente no painel e Pix de clientes sem parcela em aberto no mesmo valor. Escolha a parcela ou ignore.
           </div>
           <table style={{ width: '100%', fontSize: '12px' }}>
             <thead>
               <tr>
                 <th style={{ textAlign: 'left' }}>Pagador (Inter)</th>
-                <th style={{ textAlign: 'right' }}>Recebido</th>
-                <th style={{ textAlign: 'center' }}>Pago em</th>
+                <th style={{ textAlign: 'right' }}>Valor</th>
+                <th style={{ textAlign: 'center' }}>{'Data'}</th>
                 <th style={{ textAlign: 'left' }}>Parcela no painel</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
               {interPendentes.map(item => {
-                const parc = item.parcelas;
-                const cnpjPagador = (item.pagador_cpf_cnpj || '').replace(/\D/g, '');
-                const opcoes = interParcelasAbertas
-                  .filter(p => !cnpjPagador || (p.contratos?.clientes?.cnpj || '').replace(/\D/g, '').slice(0, 8) === cnpjPagador.slice(0, 8));
-                const listaOpcoes = opcoes.length ? opcoes : interParcelasAbertas;
+                const doc = (item.pagador_cpf_cnpj || '').replace(/\D/g, '');
+                const doCliente = interParcelasAbertas.filter(p => {
+                  const c = (p.contratos?.clientes?.cnpj || '').replace(/\D/g, '');
+                  return doc && c && (c === doc || c.slice(0, 8) === doc.slice(0, 8));
+                });
+                const opcoes = doCliente.length ? doCliente : interParcelasAbertas;
                 return (
-                  <tr key={item.id}>
+                  <tr key={item.chave}>
                     <td>
-                      <div style={{ fontWeight: 600 }}>{item.pagador_nome}</div>
-                      <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                        Nº {item.seu_numero || '-'} · venc. {item.data_vencimento ? new Date(item.data_vencimento + 'T12:00:00').toLocaleDateString('pt-BR') : '-'}{item.origem_recebimento ? ` · via ${item.origem_recebimento}` : ''}
+                      <div style={{ fontWeight: 600 }}>
+                        {item.pagador_nome}{' '}
+                        <span style={{ fontSize: '9px', fontWeight: 700, padding: '1px 5px', borderRadius: '4px', backgroundColor: item.tipo === 'pix' ? '#ccfbf1' : '#e0e7ff', color: item.tipo === 'pix' ? '#0f766e' : '#3730a3' }}>{item.tipo === 'pix' ? 'PIX' : 'BOLETO'}</span>
                       </div>
+                      <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{item.detalhe}</div>
                     </td>
-                    <td style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                      R$ {Number(item.valor_recebido ?? item.valor_nominal ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    <td style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>R$ {item.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</td>
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      {item.data ? new Date(item.data + 'T12:00:00').toLocaleDateString('pt-BR') : '-'}
+                      {item.recebido && <div style={{ fontSize: '9px', color: '#15803d', fontWeight: 700 }}>RECEBIDO</div>}
                     </td>
-                    <td style={{ textAlign: 'center' }}>{item.data_situacao ? new Date(item.data_situacao + 'T12:00:00').toLocaleDateString('pt-BR') : '-'}</td>
                     <td>
-                      {parc ? (
-                        <span>
-                          {parc.contratos?.clientes?.apelido || parc.contratos?.clientes?.nome} · {parc.contratos?.titulo} · {getMesPrestacao(parc)} · R$ {Number(parc.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                          {parc.status === 'Paga' && <span style={{ color: '#b45309', fontWeight: 700 }}> (já paga)</span>}
-                        </span>
-                      ) : (
-                        <select className="form-control" style={{ fontSize: '12px', padding: '2px 4px' }} value={interEscolha[item.id] || ''} onChange={e => setInterEscolha(prev => ({ ...prev, [item.id]: e.target.value }))}>
-                          <option value="">Sem vínculo — escolha a parcela...</option>
-                          {listaOpcoes.map(p => (
-                            <option key={p.id} value={p.id}>
-                              {p.contratos?.clientes?.apelido || p.contratos?.clientes?.nome} · {p.contratos?.titulo} · venc. {new Date(p.data_vencimento + 'T12:00:00').toLocaleDateString('pt-BR')} · R$ {Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                            </option>
-                          ))}
-                        </select>
-                      )}
+                      <select className="form-control" style={{ fontSize: '12px', padding: '2px 4px' }} value={interEscolha[item.chave] || ''} onChange={e => setInterEscolha(prev => ({ ...prev, [item.chave]: e.target.value }))}>
+                        <option value="">{doCliente.length ? 'Escolha a parcela...' : 'Cliente não encontrado — escolha a parcela...'}</option>
+                        {opcoes.map(p => (
+                          <option key={p.id} value={p.id}>
+                            {p.contratos?.clientes?.apelido || p.contratos?.clientes?.nome} · {p.contratos?.titulo} · venc. {new Date(p.data_vencimento + 'T12:00:00').toLocaleDateString('pt-BR')} · R$ {Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}{p.nf_numero ? ` · NF ${p.nf_numero}` : ''}
+                          </option>
+                        ))}
+                      </select>
                     </td>
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <button className="btn btn-primary" style={{ fontSize: '11px', padding: '2px 8px', marginRight: '4px' }} onClick={() => confirmarRecebimentoInter(item)}>Confirmar</button>
-                      <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '2px 8px' }} onClick={() => ignorarRecebimentoInter(item)}>Ignorar</button>
+                      <button className="btn btn-primary" style={{ fontSize: '11px', padding: '2px 8px', marginRight: '4px' }} onClick={() => resolverPendenciaInter(item)}>
+                        {item.recebido ? 'Vincular e marcar paga' : 'Vincular'}
+                      </button>
+                      <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '2px 8px' }} onClick={() => ignorarPendenciaInter(item)}>Ignorar</button>
                     </td>
                   </tr>
                 );

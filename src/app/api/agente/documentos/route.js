@@ -30,7 +30,7 @@ export async function GET(request) {
 
   const { data, error } = await supabaseAdmin
     .from('parcelas')
-    .select('valor, status, data_vencimento, data_original, data_pagamento, nf_numero, data_emissao_nf, nf_arquivo_url, boleto_numero, boleto_arquivo_url, data_emissao_boleto, email_enviado, email_enviado_em, aguardando_confirmacao_emissao, contratos(titulo, cobranca_mesmo_mes, congelado, clientes(apelido, nome, email_cobranca))')
+    .select('valor, status, data_vencimento, data_original, data_pagamento, forma_pagamento, nf_numero, data_emissao_nf, nf_arquivo_url, boleto_numero, boleto_arquivo_url, data_emissao_boleto, email_enviado, email_enviado_em, aguardando_confirmacao_emissao, contratos(titulo, cobranca_mesmo_mes, congelado, clientes(apelido, nome, email_cobranca))')
     .gte('data_vencimento', inicio)
     .lte('data_vencimento', fim)
     .order('data_vencimento', { ascending: true });
@@ -48,6 +48,7 @@ export async function GET(request) {
       vencimento: p.data_vencimento,
       status: p.status,
       pago_em: p.data_pagamento,
+      forma_pagamento: p.forma_pagamento,
       nf: {
         numero: p.nf_numero,
         emitida: !!p.nf_numero,
