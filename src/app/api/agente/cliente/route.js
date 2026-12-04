@@ -11,7 +11,7 @@ export async function GET(request) {
 
   const { data: clientes, error } = await supabaseAdmin
     .from('clientes')
-    .select('id, nome, apelido, cnpj, status');
+    .select('id, nome, apelido, cnpj, status, email_cobranca, telefone, cidade, estado');
   if (error) return Response.json({ error: error.message }, { status: 500 });
 
   const encontrados = clientes.filter(c => normalizar(c.apelido).includes(q) || normalizar(c.nome).includes(q));
@@ -30,7 +30,7 @@ export async function GET(request) {
   const hoje = hojeISO();
   const ids = encontrados.map(c => c.id);
 
-  const [{ data: contratos, error: e1 }, { data: abertas, error: e2 }] = await Promise.all([
+  const [{ data: contratos, error: e1 }, { data: abertas, error: e2 }, { data: pagas, error: e3 }] = await Promise.all([
     supabaseAdmin
       .from('contratos')
       .select('id, cliente_id, titulo, tipo_cobranca, valor_total, data_inicio, historico_valores, status, congelado, congelado_desde, arquivado, cobranca_mesmo_mes, contrato_atendentes(percentual, data_inicio, data_fim, profiles(nome))')
@@ -42,8 +42,15 @@ export async function GET(request) {
       .in('contratos.cliente_id', ids)
       .not('status', 'in', STATUS_FECHADOS)
       .order('data_vencimento', { ascending: true }),
+    supabaseAdmin
+      .from('parcelas')
+      .select('valor, data_vencimento, data_original, data_pagamento, contratos!inner(cliente_id, titulo, cobranca_mesmo_mes)')
+      .in('contratos.cliente_id', ids)
+      .eq('status', 'Paga')
+      .order('data_pagamento', { ascending: false })
+      .limit(30),
   ]);
-  if (e1 || e2) return Response.json({ error: (e1 || e2).message }, { status: 500 });
+  if (e1 || e2 || e3) return Response.json({ error: (e1 || e2 || e3).message }, { status: 500 });
 
   const resultado = encontrados.map(c => {
     const contratosCliente = (contratos || []).filter(k => k.cliente_id === c.id).map(k => {
@@ -75,10 +82,23 @@ export async function GET(request) {
       nf_emitida: !!p.nf_numero,
     }));
 
+    const ultimosPagamentos = (pagas || []).filter(p => p.contratos?.cliente_id === c.id).slice(0, 5).map(p => ({
+      servico: p.contratos?.titulo,
+      valor: Number(p.valor),
+      pago_em: p.data_pagamento,
+      vencimento: p.data_vencimento,
+      competencia: competencia(p, p.contratos),
+    }));
+
     return {
       apelido: c.apelido,
       razao_social: c.nome,
       cnpj: c.cnpj,
+      status_cliente: c.status,
+      email_cobranca: c.email_cobranca,
+      telefone: c.telefone,
+      cidade: c.cidade ? `${c.cidade}${c.estado ? '/' + c.estado : ''}` : null,
+      ultimos_pagamentos: ultimosPagamentos,
       contratos: contratosCliente,
       parcelas_vencidas: parcelasCliente.filter(p => p.vencimento < hoje),
       proximos_vencimentos: parcelasCliente.filter(p => p.vencimento >= hoje).slice(0, 3),

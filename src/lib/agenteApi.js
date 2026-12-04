@@ -37,3 +37,35 @@ export function competencia(parcela, contrato) {
 
 // Status "em aberto" no painel: tudo que não é Paga nem Congelada (Reprogramada segue em aberto)
 export const STATUS_FECHADOS = '(Paga,Congelada)';
+
+// Data (YYYY-MM-DD) de referência da competência — usada para saber quem estava alocado
+export function dataCompetencia(parcela, contrato) {
+  const base = parcela.data_original || parcela.data_vencimento;
+  const d = new Date(base + 'T12:00:00Z');
+  if (!contrato?.cobranca_mesmo_mes) d.setUTCMonth(d.getUTCMonth() - 1);
+  return d.toISOString().split('T')[0];
+}
+
+// Alocações (contrato_atendentes) ativas numa data
+export function alocacoesAtivas(atendentes, dataISO) {
+  return (atendentes || []).filter(a => (!a.data_inicio || a.data_inicio <= dataISO) && (!a.data_fim || a.data_fim >= dataISO));
+}
+
+// Intervalo [inicio, fim] a partir de ?mes=YYYY-MM ou ?de=YYYY-MM-DD&ate=YYYY-MM-DD (padrão: mês atual)
+export function lerPeriodo(searchParams) {
+  const de = searchParams.get('de');
+  const ate = searchParams.get('ate');
+  if (de || ate) {
+    if ((de && !/^\d{4}-\d{2}-\d{2}$/.test(de)) || (ate && !/^\d{4}-\d{2}-\d{2}$/.test(ate))) return { erro: 'de/ate devem estar no formato YYYY-MM-DD' };
+    return { inicio: de || '2000-01-01', fim: ate || '2100-12-31' };
+  }
+  const mes = searchParams.get('mes') || hojeISO().slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(mes)) return { erro: 'mes deve estar no formato YYYY-MM' };
+  const [ano, mm] = mes.split('-').map(Number);
+  return { mes, inicio: `${mes}-01`, fim: new Date(Date.UTC(ano, mm, 0)).toISOString().split('T')[0] };
+}
+
+export const nomeCliente = (c) => c?.apelido || c?.nome || 'Sem nome';
+
+// Filtra uma lista de clientes pelo termo (apelido ou razão social, sem acento)
+export const casaCliente = (cliente, termo) => !termo || normalizar(cliente?.apelido).includes(termo) || normalizar(cliente?.nome).includes(termo);
