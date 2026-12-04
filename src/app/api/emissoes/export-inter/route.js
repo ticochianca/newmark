@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import * as xlsx from 'xlsx';
+import { codigoParcela } from '@/lib/inter';
 import path from 'path';
 import fs from 'fs';
 
@@ -88,7 +89,7 @@ export async function POST(req) {
         'Sim', // 14. Boleto com PIX
         'Boleto', // 15. Forma de Pagamento
         Number(valorLiquido.toFixed(2)), // 16. Valor (NF - retido)
-        p.nf_numero || String(index + 1).padStart(10, '0'), // 17. Código da cobrança (Usa NF se existir)
+        p.nf_numero || codigoParcela(p.id), // 17. Código da cobrança (NF se existir; senão código único da parcela, para a sincronização com o Inter)
         `${p.contratos?.titulo || ''} - Comp: ${getMesPrestacao(p)}`.slice(0, 100), // 18. Descrição
         vencStr, // 19. Data Vencimento
         'Sim', // 20. Pagamento após vencimento

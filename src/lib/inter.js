@@ -1,0 +1,88 @@
+// Cliente mínimo da API de Cobrança v3 do Banco Inter (somente leitura).
+// Autenticação: OAuth2 client_credentials + certificado mTLS (.crt/.key emitidos pelo Inter).
+// Variáveis de ambiente:
+//   INTER_CLIENT_ID, INTER_CLIENT_SECRET
+//   INTER_CERT_BASE64, INTER_KEY_BASE64   (conteúdo dos arquivos .crt e .key em base64)
+//   INTER_CONTA_CORRENTE                  (opcional; só se a aplicação tiver mais de uma conta)
+import https from 'https';
+
+// "Seu número" usado na planilha de emissão quando a parcela ainda não tem NF: identifica a parcela
+// de forma única (até 15 caracteres, limite do Inter) para a sincronização achar o boleto depois
+export const codigoParcela = (id) => 'P' + id.replace(/-/g, '').slice(0, 14).toUpperCase();
+
+const BASE = 'https://cdpj.partners.bancointer.com.br';
+const SCOPE = 'boleto-cobranca.read';
+
+const decode = (v) => (v ? Buffer.from(v, 'base64').toString('utf8') : null);
+
+function agente() {
+  const cert = decode(process.env.INTER_CERT_BASE64);
+  const key = decode(process.env.INTER_KEY_BASE64);
+  if (!cert || !key || !process.env.INTER_CLIENT_ID || !process.env.INTER_CLIENT_SECRET) {
+    throw new Error('Credenciais do Inter não configuradas (INTER_CLIENT_ID, INTER_CLIENT_SECRET, INTER_CERT_BASE64, INTER_KEY_BASE64).');
+  }
+  return new https.Agent({ cert, key });
+}
+
+function requisicao(agent, method, path, { headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = https.request(BASE + path, { method, agent, headers }, res => {
+      let data = '';
+      res.on('data', c => { data += c; });
+      res.on('end', () => {
+        let json = null;
+        try { json = data ? JSON.parse(data) : null; } catch { /* resposta não-JSON */ }
+        if (res.statusCode >= 400) {
+          const detalhe = json?.detail || json?.title || json?.message || data.slice(0, 300);
+          reject(new Error(`Inter ${method} ${path.split('?')[0]} → ${res.statusCode}: ${detalhe}`));
+        } else resolve(json);
+      });
+    });
+    req.on('error', reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
+// Token dura 1h e o Inter limita a emissão a poucas por minuto: guarda em memória enquanto a função estiver quente
+let tokenCache = null;
+
+async function obterToken(agent) {
+  if (tokenCache && tokenCache.expiraEm > Date.now() + 60_000) return tokenCache.token;
+  const body = new URLSearchParams({
+    client_id: process.env.INTER_CLIENT_ID,
+    client_secret: process.env.INTER_CLIENT_SECRET,
+    grant_type: 'client_credentials',
+    scope: SCOPE,
+  }).toString();
+  const json = await requisicao(agent, 'POST', '/oauth/v2/token', {
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) },
+    body,
+  });
+  tokenCache = { token: json.access_token, expiraEm: Date.now() + (Number(json.expires_in) || 3600) * 1000 };
+  return tokenCache.token;
+}
+
+// Lista todas as cobranças do período (todas as páginas).
+// filtrarDataPor: EMISSAO | VENCIMENTO | PAGAMENTO
+export async function listarCobrancas({ dataInicial, dataFinal, filtrarDataPor }) {
+  const agent = agente();
+  const token = await obterToken(agent);
+  const headers = { Authorization: `Bearer ${token}` };
+  if (process.env.INTER_CONTA_CORRENTE) headers['x-conta-corrente'] = process.env.INTER_CONTA_CORRENTE;
+
+  const itens = [];
+  for (let pagina = 0; pagina < 50; pagina++) {
+    const qs = new URLSearchParams({
+      dataInicial,
+      dataFinal,
+      filtrarDataPor,
+      'paginacao.itensPorPagina': '1000',
+      'paginacao.paginaAtual': String(pagina),
+    });
+    const json = await requisicao(agent, 'GET', `/cobranca/v3/cobrancas?${qs}`, { headers });
+    itens.push(...(json?.cobrancas || []));
+    if (!json || json.ultimaPagina || (json.cobrancas || []).length === 0) break;
+  }
+  return itens;
+}
