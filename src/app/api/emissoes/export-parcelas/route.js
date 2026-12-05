@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { exigirLogin } from '@/lib/authApi';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -20,7 +21,10 @@ function csvQuote(v) {
   return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export async function GET() {
+export async function GET(request) {
+  const negado = await exigirLogin(request);
+  if (negado) return negado;
+
   const { data, error } = await supabaseAdmin
     .from('parcelas')
     .select('id, valor, data_vencimento, data_original, status, nf_numero, data_pagamento, contratos(titulo, cobranca_mesmo_mes, clientes(nome, apelido))')

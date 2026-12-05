@@ -3,6 +3,7 @@ import * as xlsx from 'xlsx';
 import { codigoParcela } from '@/lib/inter';
 import path from 'path';
 import fs from 'fs';
+import { exigirLogin } from '@/lib/authApi';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -20,6 +21,9 @@ function getMesPrestacao(p) {
 }
 
 export async function POST(req) {
+  const negado = await exigirLogin(req);
+  if (negado) return negado;
+
   try {
     const { parcela_ids } = await req.json();
 

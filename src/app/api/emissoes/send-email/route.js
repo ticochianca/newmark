@@ -1,7 +1,11 @@
 import { Resend } from 'resend';
 import { createClient } from '@supabase/supabase-js';
+import { exigirLogin } from '@/lib/authApi';
 
 export async function POST(request) {
+  const negado = await exigirLogin(request);
+  if (negado) return negado;
+
   const resend = new Resend(process.env.RESEND_API_KEY);
   const supabaseAdmin = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL,

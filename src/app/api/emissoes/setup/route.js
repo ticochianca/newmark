@@ -1,11 +1,15 @@
 import { createClient } from '@supabase/supabase-js';
+import { exigirLogin } from '@/lib/authApi';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-export async function POST() {
+export async function POST(request) {
+  const negado = await exigirLogin(request);
+  if (negado) return negado;
+
   try {
     const { data: buckets, error: listError } = await supabaseAdmin.storage.listBuckets();
     if (listError) throw listError;

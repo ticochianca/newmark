@@ -1,4 +1,5 @@
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
+import { exigirLogin } from '@/lib/authApi';
 
 // Returns the value on the next non-empty line after a line matching labelRe
 function nextLineAfter(lines, labelRe, startIdx = 0) {
@@ -294,6 +295,9 @@ function extractNFTomador(lines) {
 // ─── Route ────────────────────────────────────────────────────────────────────
 
 export async function POST(request) {
+  const negado = await exigirLogin(request);
+  if (negado) return negado;
+
   try {
     const formData = await request.formData();
     const file = formData.get('file');

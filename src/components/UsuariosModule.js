@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import { apiFetch } from '@/lib/apiFetch';
 
 const MODULOS_PERM = [
   { key: 'dashboard',  label: 'Dashboard',  niveis: ['sem_acesso', 'ver_tudo', 'alterar'] },
@@ -79,7 +80,7 @@ export default function UsuariosModule() {
     e.preventDefault();
     setIsCreating(true);
     try {
-      const res = await fetch('/api/usuarios', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(createForm) });
+      const res = await apiFetch('/api/usuarios', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(createForm) });
       const data = await res.json();
       if (!res.ok) { alert('Erro ao criar usuário: ' + data.error); }
       else {

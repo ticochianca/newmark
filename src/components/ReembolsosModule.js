@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import { apiFetch } from '@/lib/apiFetch';
 
 const STATUS_COLORS = {
   Pendente:  { bg: 'rgba(245,158,11,0.12)',  color: '#d97706' },
@@ -138,7 +139,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
       const fd = new FormData();
       fd.append('file', arquivo);
       fd.append('reembolsoId', inserted.id);
-      const res = await fetch('/api/reembolsos/upload', { method: 'POST', body: fd });
+      const res = await apiFetch('/api/reembolsos/upload', { method: 'POST', body: fd });
       const json = await res.json();
       if (json.url) {
         await supabase.from('reembolsos').update({ documento_url: json.url }).eq('id', inserted.id);
@@ -169,7 +170,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
       const fd = new FormData();
       fd.append('file', editArquivo);
       fd.append('reembolsoId', editModal.id);
-      const res = await fetch('/api/reembolsos/upload', { method: 'POST', body: fd });
+      const res = await apiFetch('/api/reembolsos/upload', { method: 'POST', body: fd });
       const json = await res.json();
       if (json.url) updates.documento_url = json.url;
     }

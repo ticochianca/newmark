@@ -1,7 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
+import { exigirLogin } from '@/lib/authApi';
 
 export async function POST(request) {
+  const negado = await exigirLogin(request, { admin: true });
+  if (negado) return negado;
+
   try {
     const { nome, email, senha, perfil } = await request.json();
 

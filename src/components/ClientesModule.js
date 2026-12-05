@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import { apiFetch } from '@/lib/apiFetch';
 
 export default function ClientesModule() {
   const [clientes, setClientes] = useState([]);
@@ -72,7 +73,7 @@ export default function ClientesModule() {
       const fd = new FormData();
       fd.append('file', prospectFile);
       fd.append('clienteId', inserted.id);
-      const res = await fetch('/api/clientes/upload', { method: 'POST', body: fd });
+      const res = await apiFetch('/api/clientes/upload', { method: 'POST', body: fd });
       const json = await res.json();
       if (json.error) { alert('Erro no upload: ' + json.error); setProspectSaving(false); return; }
       await supabase.from('clientes').update({ proposta_url: json.url }).eq('id', inserted.id);
@@ -149,7 +150,7 @@ export default function ClientesModule() {
       const fd = new FormData();
       fd.append('file', propostaFile);
       fd.append('clienteId', clienteId);
-      const res = await fetch('/api/clientes/upload', { method: 'POST', body: fd });
+      const res = await apiFetch('/api/clientes/upload', { method: 'POST', body: fd });
       const json = await res.json();
       setUploadingProposta(false);
       if (json.error) { alert('Erro no upload da proposta: ' + json.error); return; }

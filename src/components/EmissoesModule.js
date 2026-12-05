@@ -3,6 +3,7 @@
 
 import { useState, useEffect, useMemo, Fragment } from 'react';
 import { supabase } from '@/lib/supabase';
+import { apiFetch } from '@/lib/apiFetch';
 
 const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 
@@ -65,7 +66,7 @@ export default function EmissoesModule() {
   const [importando, setImportando] = useState(false);
 
   useEffect(() => {
-    fetch('/api/emissoes/setup', { method: 'POST' });
+    apiFetch('/api/emissoes/setup', { method: 'POST' });
   }, []);
 
   useEffect(() => {
@@ -145,7 +146,7 @@ export default function EmissoesModule() {
     setInterSincronizando(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
-      const res = await fetch('/api/inter/sync', { method: 'POST', headers: { Authorization: `Bearer ${session?.access_token || ''}` } });
+      const res = await apiFetch('/api/inter/sync', { method: 'POST', headers: { Authorization: `Bearer ${session?.access_token || ''}` } });
       const json = await res.json();
       if (!res.ok) { alert('Erro ao sincronizar com o Inter: ' + (json.error || res.status)); return; }
       alert(`Sincronização concluída.\nBoletos lidos: ${json.boletos_lidos} (emissões registradas: ${json.emissoes_registradas})\nPagamentos por boleto registrados: ${json.pagamentos_boleto_registrados}\nPix lidos: ${json.pix_lidos} (pagamentos registrados: ${json.pagamentos_pix_registrados})\nPendências novas: ${json.pendencias}`);
@@ -397,7 +398,7 @@ export default function EmissoesModule() {
       fd.append('file', formNF.file);
       fd.append('parcelaId', p.id);
       fd.append('tipo', 'nf');
-      const res = await fetch('/api/emissoes/upload', { method: 'POST', body: fd });
+      const res = await apiFetch('/api/emissoes/upload', { method: 'POST', body: fd });
       const json = await res.json();
       if (json.error) { alert('Erro no upload da NF: ' + json.error); setSaving(false); return; }
       nfUrl = json.url;
@@ -408,7 +409,7 @@ export default function EmissoesModule() {
       fd.append('file', formBoleto.file);
       fd.append('parcelaId', p.id);
       fd.append('tipo', 'boleto');
-      const res = await fetch('/api/emissoes/upload', { method: 'POST', body: fd });
+      const res = await apiFetch('/api/emissoes/upload', { method: 'POST', body: fd });
       const json = await res.json();
       if (json.error) { alert('Erro no upload do boleto: ' + json.error); setSaving(false); return; }
       boletoUrl = json.url;
@@ -440,7 +441,7 @@ export default function EmissoesModule() {
     const fd = new FormData();
     fd.append('file', file);
     fd.append('tipo', tipo);
-    const res = await fetch('/api/emissoes/parse', { method: 'POST', body: fd });
+    const res = await apiFetch('/api/emissoes/parse', { method: 'POST', body: fd });
     return res.json();
   };
 
@@ -462,7 +463,7 @@ export default function EmissoesModule() {
     }
     setExportando(true);
     try {
-      const res = await fetch('/api/emissoes/export-inter', {
+      const res = await apiFetch('/api/emissoes/export-inter', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ parcela_ids: exportSelecionadas })
@@ -495,7 +496,7 @@ export default function EmissoesModule() {
     setImportando(true);
     const fd = new FormData();
     fd.append('file', file);
-    const res = await fetch('/api/emissoes/import-parcelas', { method: 'POST', body: fd });
+    const res = await apiFetch('/api/emissoes/import-parcelas', { method: 'POST', body: fd });
     const json = await res.json();
     setImportando(false);
     if (json.error) { alert('Erro: ' + json.error); return; }
@@ -793,7 +794,7 @@ export default function EmissoesModule() {
         fd.append('file', item.file);
         fd.append('parcelaId', item.parcelaSelecionada.id);
         fd.append('tipo', bulkType);
-        const res = await fetch('/api/emissoes/upload', { method: 'POST', body: fd });
+        const res = await apiFetch('/api/emissoes/upload', { method: 'POST', body: fd });
         const json = await res.json();
         if (json.error) throw new Error(json.error);
 
@@ -1289,7 +1290,7 @@ export default function EmissoesModule() {
     if (p.boleto_arquivo_url) anexos.push({ label: `Newmark - NF ${p.nf_numero || ''} - Boleto`, url: p.boleto_arquivo_url });
 
     setEnviandoEmail(true);
-    const res = await fetch('/api/emissoes/send-email', {
+    const res = await apiFetch('/api/emissoes/send-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ para, assunto, mensagem: previewCompleto, anexos, parcelaIds: [p.id] }),
@@ -1315,7 +1316,7 @@ export default function EmissoesModule() {
     const parcelaIds = [...emailParcelasIncluidas, ...emailAtrasadasIncluidas];
 
     setEnviandoEmail(true);
-    const res = await fetch('/api/emissoes/send-email', {
+    const res = await apiFetch('/api/emissoes/send-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ para, assunto, mensagem, anexos: emailAnexos, parcelaIds }),

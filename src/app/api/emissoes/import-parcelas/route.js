@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { exigirLogin } from '@/lib/authApi';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -59,6 +60,9 @@ function parseDateBR(str) {
 }
 
 export async function POST(request) {
+  const negado = await exigirLogin(request);
+  if (negado) return negado;
+
   try {
     const formData = await request.formData();
     const file = formData.get('file');

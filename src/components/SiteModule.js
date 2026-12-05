@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
+import { apiFetch } from '@/lib/apiFetch';
 
 // Textarea com botões de Negrito e Link, que inserem sintaxe **texto** e [texto](url).
 // O texto é salvo como texto puro; a renderização no site público interpreta essa sintaxe.
@@ -173,7 +174,7 @@ function CasesTab({ podeAlterar }) {
       fd.append('file', imagemFile);
       fd.append('tipo', 'cases');
       fd.append('itemId', itemId);
-      const res = await fetch('/api/site/upload', { method: 'POST', body: fd });
+      const res = await apiFetch('/api/site/upload', { method: 'POST', body: fd });
       const json = await res.json();
       if (json.error) { alert('Erro no upload da imagem: ' + json.error); setSaving(false); return; }
       imagemUrl = json.url;
@@ -350,7 +351,7 @@ function ArtigosTab({ podeAlterar }) {
       fd.append('file', imagemFile);
       fd.append('tipo', 'artigos');
       fd.append('itemId', itemId);
-      const res = await fetch('/api/site/upload', { method: 'POST', body: fd });
+      const res = await apiFetch('/api/site/upload', { method: 'POST', body: fd });
       const json = await res.json();
       if (json.error) { alert('Erro no upload da imagem: ' + json.error); setSaving(false); return; }
       imagemUrl = json.url;
@@ -536,7 +537,7 @@ function ClientesTab({ podeAlterar }) {
       fd.append('file', imagemFile);
       fd.append('tipo', 'clientes');
       fd.append('itemId', itemId);
-      const res = await fetch('/api/site/upload', { method: 'POST', body: fd });
+      const res = await apiFetch('/api/site/upload', { method: 'POST', body: fd });
       const json = await res.json();
       if (json.error) { alert('Erro no upload da imagem: ' + json.error); setSaving(false); return; }
       logoUrl = json.url;
