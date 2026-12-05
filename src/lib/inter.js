@@ -91,16 +91,20 @@ export async function listarCobrancas({ dataInicial, dataFinal, filtrarDataPor }
   return itens;
 }
 
-// Entradas (créditos) do extrato no período, com detalhes (pagador do Pix etc.). Requer o escopo extrato.read.
-export async function listarCreditosExtrato({ dataInicio, dataFim }) {
+// Transações do extrato no período (máx. 89 dias), com detalhes (pagador do Pix etc.). Requer o escopo extrato.read.
+// tipoOperacao: 'C' (entradas), 'D' (saídas) ou omitido (todas).
+export async function listarExtrato({ dataInicio, dataFim, tipoOperacao }) {
   const agent = agente();
   const headers = cabecalhos(await obterToken(agent, 'extrato.read'));
   const itens = [];
   for (let pagina = 0; pagina < 50; pagina++) {
-    const qs = new URLSearchParams({ dataInicio, dataFim, tipoOperacao: 'C', pagina: String(pagina), tamanhoPagina: '1000' });
+    const qs = new URLSearchParams({ dataInicio, dataFim, pagina: String(pagina), tamanhoPagina: '1000' });
+    if (tipoOperacao) qs.set('tipoOperacao', tipoOperacao);
     const json = await requisicao(agent, 'GET', `/banking/v2/extrato/completo?${qs}`, { headers });
     itens.push(...(json?.transacoes || []));
     if (!json || json.ultimaPagina || (json.transacoes || []).length === 0) break;
   }
   return itens;
 }
+
+export const listarCreditosExtrato = ({ dataInicio, dataFim }) => listarExtrato({ dataInicio, dataFim, tipoOperacao: 'C' });

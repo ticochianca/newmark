@@ -10,6 +10,7 @@ const MODULOS_PERM = [
   { key: 'parcelas',   label: 'Parcelas',   niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
   { key: 'alocacoes',  label: 'Alocações',  niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
   { key: 'emissoes',   label: 'Emissões',   niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
+  { key: 'extrato',    label: 'Extrato bancário', niveis: ['sem_acesso', 'ver_tudo'], padrao: 'sem_acesso' },
   { key: 'agenda',     label: 'Agenda',     niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
   { key: 'reembolsos', label: 'Reembolsos', niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
   { key: 'site',       label: 'Site',       niveis: ['sem_acesso', 'ver_tudo', 'alterar'] },
@@ -111,7 +112,7 @@ export default function UsuariosModule() {
   };
 
   const setPerm = (key, value) => setPermForm(f => ({ ...f, [key]: value }));
-  const getPerm = (key) => permForm[key] ?? 'ver_tudo';
+  const getPerm = (key) => permForm[key] ?? MODULOS_PERM.find(m => m.key === key)?.padrao ?? 'ver_tudo';
 
   return (
     <section className="content-area active">
