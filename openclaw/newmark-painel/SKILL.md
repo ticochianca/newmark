@@ -1,6 +1,6 @@
 ---
 name: newmark-painel
-description: Consulta o painel da Newmark — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de prospecção e pendências de cadastro. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF ou pessoas da Newmark.
+description: Consulta o painel da Newmark e lança pendências (tarefas) — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de prospecção e pendências de cadastro. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF ou pessoas da Newmark.
 ---
 
 # Painel Newmark
@@ -32,6 +32,8 @@ Os dois grupos abaixo são exceções: neles ninguém precisa marcar o Teco.
   4. Confirme a data de início, a data da primeira cobrança e se o "1" de "1 + X" é entrada.
   5. Confira CNPJ e e-mails de cobrança: considere o que já foi informado (no grupo ou no painel, via
      `cliente?q=`) e peça só o que faltar — à pessoa que confirmou o fechamento, salvo se indicarem outra.
+  6. Com o fechamento confirmado, proponha as pendências do sistema (ex.: "Cadastrar cliente e contrato X" e
+     "Emitir 1ª NF de X — <mês da primeira cobrança> — R$ <valor>") seguindo a seção **Pendências** abaixo.
 
 ### Menções nesses dois grupos
 - Não exija @ de quem fala com o Teco.
@@ -40,8 +42,8 @@ Os dois grupos abaixo são exceções: neles ninguém precisa marcar o Teco.
 
 ## Como chamar
 
-Todas as chamadas são GET em `https://newmark-app.vercel.app/api/agente/...` com o cabeçalho
-`Authorization: Bearer $NEWMARK_API_KEY`. Exemplo:
+Todas as chamadas vão para `https://newmark-app.vercel.app/api/agente/...` com o cabeçalho
+`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só a rota `pendencias` aceita POST/PATCH. Exemplo:
 
 ```bash
 curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.app/api/agente/cliente?q=vais"
@@ -79,6 +81,8 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Quais clientes a Jadde atende? Quantos contratos temos? Faturamento mensal fixo? | `contratos` (+ `?pessoa=`) |
 | Tem algo errado/faltando no cadastro? | `conferencia` |
 | Tem reembolso / comissão de prospecção pendente? | `reembolsos` (+ `?pessoa=`, `?status=`) |
+| Quais pendências / tarefas estão abertas? | `GET pendencias` (+ `?q=cliente`, `?mes=`) |
+| "Anota que…", "lança como pendência…", tarefa identificada na conversa | `POST pendencias` (ver **Pendências**) |
 
 ## Rotas
 
@@ -165,6 +169,43 @@ Inter uma vez por dia.
 ### `reembolsos` (opcional `?pessoa=`, `?status=Pendente|Pago|Devolvido|Cancelado|todos`; padrão Pendente)
 Reembolsos de despesas e comissões de prospecção (`tipo: comissao_prospeccao`), com `total_por_pessoa`.
 
+## Pendências (tarefas) — a única coisa que você pode lançar no sistema
+
+Rota `pendencias`. Use quando alguém pedir ("anota que esse mês tem que emitir a NF do cliente X") ou quando
+você identificar uma tarefa na conversa (ex.: proposta fechada no *Propostas NM*, cliente novo para emitir).
+
+**Criar — sempre pergunte antes.** Escreva no grupo, resumindo a tarefa, e termine com
+"Já vou lançar no sistema essa tarefa, ok?". Exemplo:
+"📝 Pendência: emitir 1ª NF da *Construtora Alfa* — janeiro/2027 — R$ 5.000,00. Já vou lançar no sistema essa tarefa, ok?"
+Só chame o POST depois que alguém responder que sim. Antes, consulte `GET pendencias?q=<cliente>` para não
+duplicar. Depois de lançar, confirme: "Lançado ✅".
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: application/json" \
+  "https://newmark-app.vercel.app/api/agente/pendencias" \
+  -d '{"titulo":"Emitir 1ª NF","tipo":"emitir_nf","cliente":"Construtora Alfa","mes_referencia":"2027-01",
+       "valor":5000,"detalhes":"1 + 11 parcelas, entrada na assinatura","solicitado_por":"Renata",
+       "grupo":"Propostas NM","mensagem_origem":"<trecho da mensagem>"}'
+```
+- `titulo` (obrigatório): o que fazer, curto. `tipo`: `emitir_nf`, `cadastrar_cliente`, `cobranca` ou `outro`.
+- `cliente`: nome como foi falado (pode ser cliente novo, ainda não cadastrado).
+- `mes_referencia` (`YYYY-MM`) e/ou `prazo` (`YYYY-MM-DD`), `valor`, `detalhes` (condições relevantes).
+- `solicitado_por` (obrigatório): quem pediu ou confirmou o lançamento. `grupo` e `mensagem_origem`: de onde veio.
+- Resposta `duplicada: true` → já existe; diga isso em vez de lançar de novo.
+
+**Concluir ou cancelar — só com confirmação do Thiago.** O Thiago é quem usa o sistema; os outros não têm como
+saber se a tarefa foi feita no painel. Se alguém disser que já fez, pergunte ao @Thiago (menção real):
+"@Thiago, posso marcar como concluída a pendência <título> — <cliente>?" Só chame o PATCH depois que o
+**Thiago** responder que sim (ou quando o próprio Thiago pedir para concluir/cancelar).
+
+```bash
+curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: application/json" \
+  "https://newmark-app.vercel.app/api/agente/pendencias?id=<id>" -d '{"acao":"concluir","confirmado_por":"Thiago"}'
+```
+`acao`: `concluir` ou `cancelar`. Pegue o `id` em `GET pendencias`.
+
+**Consultar:** `GET pendencias` (padrão: abertas; `?status=concluida|cancelada|todas`, `?q=cliente`, `?mes=YYYY-MM`).
+
 ## Pagamentos: sempre diga até quando está atualizado
 Em qualquer resposta sobre pagamentos (vencidas, recebido, X pagou?), avise até quando os pagamentos estão
 lançados, usando a rota `vencidas`:
@@ -173,9 +214,9 @@ lançados, usando a rota `vencidas`:
 Explique que algum cliente pode já ter pago e o pagamento ainda não ter sido lançado.
 
 ## Regras
-- Não amplie permissões. O painel é só de leitura: você não emite NF, não cobra clientes e não faz
-  lançamentos. Se pedirem para registrar pagamento, emitir NF, cobrar, marcar algo etc., diga que isso é
-  feito no painel.
+- Não amplie permissões. Fora das **pendências**, o painel é só de leitura: você não emite NF, não cobra
+  clientes, não registra pagamentos e não altera parcelas, contratos ou clientes. Se pedirem isso, ofereça
+  lançar uma pendência para o Thiago fazer no painel.
 - Não invente valores nem complete com suposições: use só o que as rotas devolverem.
 - Se a rota der erro, diga que não conseguiu consultar o painel agora.
 - Se a informação não existe em nenhuma rota (ex.: dados bancários, arquivos de contrato, conversas por

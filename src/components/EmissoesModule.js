@@ -185,6 +185,53 @@ export default function EmissoesModule() {
     fetchInterPendentes();
   };
 
+  // ── Pendências (tarefas): criadas aqui ou pelo Teco no WhatsApp ───────────
+  const [pendencias, setPendencias] = useState([]);
+  const [novaPendencia, setNovaPendencia] = useState(null); // null = formulário fechado
+
+  const fetchPendencias = async () => {
+    const { data, error } = await supabase
+      .from('pendencias')
+      .select('*, clientes(apelido, nome)')
+      .eq('status', 'aberta')
+      .order('mes_referencia', { ascending: true, nullsFirst: false })
+      .order('created_at', { ascending: true });
+    setPendencias(error ? [] : (data || []));
+  };
+
+  useEffect(() => {
+    fetchPendencias();
+  }, []);
+
+  const fecharPendencia = async (p, status) => {
+    const texto = status === 'concluida' ? 'Marcar como concluída?' : 'Cancelar esta pendência?';
+    if (!confirm(`${texto}\n\n${p.titulo}`)) return;
+    const { data: { session } } = await supabase.auth.getSession();
+    const { data: perfil } = await supabase.from('profiles').select('nome').eq('id', session?.user?.id).single();
+    const { error } = await supabase.from('pendencias').update({
+      status, concluida_em: new Date().toISOString(), concluida_por: perfil?.nome || 'Painel', updated_at: new Date().toISOString(),
+    }).eq('id', p.id);
+    if (error) { alert('Erro: ' + error.message); return; }
+    fetchPendencias();
+  };
+
+  const salvarNovaPendencia = async () => {
+    if (!novaPendencia?.titulo?.trim()) { alert('Descreva a pendência.'); return; }
+    const { data: { session } } = await supabase.auth.getSession();
+    const { data: perfil } = await supabase.from('profiles').select('nome').eq('id', session?.user?.id).single();
+    const { error } = await supabase.from('pendencias').insert({
+      titulo: novaPendencia.titulo.trim(),
+      cliente_nome: novaPendencia.cliente?.trim() || null,
+      mes_referencia: novaPendencia.mes || null,
+      valor: novaPendencia.valor ? Number(String(novaPendencia.valor).replace(/\./g, '').replace(',', '.')) : null,
+      origem: 'painel',
+      solicitado_por: perfil?.nome || 'Painel',
+    });
+    if (error) { alert('Erro: ' + error.message); return; }
+    setNovaPendencia(null);
+    fetchPendencias();
+  };
+
   const formatCnpj = (doc) => {
     const d = (doc || '').replace(/\D/g, '');
     if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
@@ -1388,6 +1435,43 @@ export default function EmissoesModule() {
           <option value="nf_ok">NF ok, sem boleto</option>
           <option value="todos">Todos (incl. pagos)</option>
         </select>
+      </div>
+
+      {/* ── Pendências (tarefas) ───────────────────────────────────────────────────────────────── */}
+      <div className="table-container" style={{ marginBottom: '16px', border: '1px solid #c7d2fe', backgroundColor: '#eef2ff', padding: '12px 16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: pendencias.length || novaPendencia ? '8px' : 0 }}>
+          <div style={{ fontWeight: 700, color: '#3730a3', fontSize: '14px' }}>📝 Pendências ({pendencias.length})</div>
+          <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '2px 8px', marginLeft: 'auto' }} onClick={() => setNovaPendencia(novaPendencia ? null : { titulo: '', cliente: '', mes: '', valor: '' })}>
+            {novaPendencia ? 'Fechar' : '+ Nova'}
+          </button>
+        </div>
+        {novaPendencia && (
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
+            <input className="form-control" style={{ flex: 2, minWidth: '200px', fontSize: '12px' }} placeholder="O que fazer (ex.: Emitir NF da 1ª parcela)" value={novaPendencia.titulo} onChange={e => setNovaPendencia({ ...novaPendencia, titulo: e.target.value })} />
+            <input className="form-control" style={{ flex: 1, minWidth: '140px', fontSize: '12px' }} placeholder="Cliente" value={novaPendencia.cliente} onChange={e => setNovaPendencia({ ...novaPendencia, cliente: e.target.value })} />
+            <input type="month" className="form-control" style={{ width: '150px', fontSize: '12px' }} value={novaPendencia.mes} onChange={e => setNovaPendencia({ ...novaPendencia, mes: e.target.value })} />
+            <input className="form-control" style={{ width: '110px', fontSize: '12px' }} placeholder="Valor" value={novaPendencia.valor} onChange={e => setNovaPendencia({ ...novaPendencia, valor: e.target.value })} />
+            <button className="btn btn-primary" style={{ fontSize: '12px', padding: '4px 12px' }} onClick={salvarNovaPendencia}>Salvar</button>
+          </div>
+        )}
+        {pendencias.map(p => (
+          <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 0', borderTop: '1px solid #c7d2fe', fontSize: '12px' }}>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontWeight: 600, color: 'var(--secondary)' }}>
+                {p.titulo}
+                {(p.clientes || p.cliente_nome) && <span> · {p.clientes ? (p.clientes.apelido || p.clientes.nome) : p.cliente_nome}{!p.clientes && <span style={{ fontSize: '10px', color: '#b45309' }}> (não cadastrado)</span>}</span>}
+                {p.mes_referencia && <span> · {new Date(p.mes_referencia + '-01T12:00:00').toLocaleString('pt-BR', { month: 'long', year: 'numeric' })}</span>}
+                {p.valor != null && <span> · R$ {Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>}
+              </div>
+              <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                {p.origem === 'teco' ? '🤖 Lançada pelo Teco' : 'Lançada no painel'}{p.solicitado_por ? ` · pedido de ${p.solicitado_por}` : ''}{p.grupo ? ` · ${p.grupo}` : ''} · {new Date(p.created_at).toLocaleDateString('pt-BR')}
+                {p.detalhes ? ` · ${p.detalhes}` : ''}
+              </div>
+            </div>
+            <button className="btn btn-primary" style={{ fontSize: '11px', padding: '2px 8px' }} onClick={() => fecharPendencia(p, 'concluida')}>Concluir</button>
+            <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '2px 8px' }} onClick={() => fecharPendencia(p, 'cancelada')}>Cancelar</button>
+          </div>
+        ))}
       </div>
 
       {/* ── Pendências do Inter ────────────────────────────────────────────────────────────────── */}
