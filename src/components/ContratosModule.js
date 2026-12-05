@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import AprovacaoContratos from '@/components/AprovacaoContratos';
 
 export default function ContratosModule() {
   const [contratos, setContratos] = useState([]);
@@ -630,6 +631,7 @@ export default function ContratosModule() {
 
   return (
     <section className="content-area active">
+      <AprovacaoContratos onMudou={fetchData} />
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '24px', alignItems: 'center' }}>
         <input type="text" className="form-control" placeholder="Buscar contratos..." style={{ width: '300px' }} />
         
@@ -661,6 +663,7 @@ export default function ContratosModule() {
               <tr><td colSpan="7" style={{textAlign: 'center'}}>Nenhum contrato cadastrado.</td></tr>
             ) : (
               contratos
+                .filter(c => c.status !== 'Aguardando aprovação') // rascunhos do Teco ficam no quadro de aprovação
                 .filter(c => mostrarArquivados ? true : !c.arquivado)
                 .map(c => (
                 <tr key={c.id} style={{ opacity: c.arquivado ? 0.6 : 1 }}>

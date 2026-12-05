@@ -1468,8 +1468,14 @@ export default function EmissoesModule() {
                 {p.detalhes ? ` · ${p.detalhes}` : ''}
               </div>
             </div>
-            <button className="btn btn-primary" style={{ fontSize: '11px', padding: '2px 8px' }} onClick={() => fecharPendencia(p, 'concluida')}>Concluir</button>
-            <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '2px 8px' }} onClick={() => fecharPendencia(p, 'cancelada')}>Cancelar</button>
+            {p.tipo === 'aprovar_contrato' ? (
+              <span style={{ fontSize: '11px', fontWeight: 600, color: '#3730a3' }}>Revise e aprove na tela de Contratos</span>
+            ) : (
+              <>
+                <button className="btn btn-primary" style={{ fontSize: '11px', padding: '2px 8px' }} onClick={() => fecharPendencia(p, 'concluida')}>Concluir</button>
+                <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '2px 8px' }} onClick={() => fecharPendencia(p, 'cancelada')}>Cancelar</button>
+              </>
+            )}
           </div>
         ))}
       </div>

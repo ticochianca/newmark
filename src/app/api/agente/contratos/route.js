@@ -25,7 +25,8 @@ export async function GET(request) {
   const { data, error } = await supabaseAdmin
     .from('contratos')
     .select('titulo, tipo_cobranca, valor_total, data_inicio, data_termino, previsao_conclusao, historico_valores, status, congelado, congelado_desde, congelado_previsao_retorno, percentual_retencao, observacoes, clientes(apelido, nome), contrato_atendentes(percentual, data_inicio, data_fim, profiles(nome))')
-    .eq('arquivado', false);
+    .eq('arquivado', false)
+    .neq('status', 'Aguardando aprovação'); // rascunhos do Teco só contam depois de aprovados
   if (error) return Response.json({ error: error.message }, { status: 500 });
 
   let contratos = (data || []).filter(k => casaCliente(k.clientes, termo)).map(k => {

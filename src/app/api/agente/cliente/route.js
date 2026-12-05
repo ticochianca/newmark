@@ -35,7 +35,8 @@ export async function GET(request) {
       .from('contratos')
       .select('id, cliente_id, titulo, tipo_cobranca, valor_total, data_inicio, historico_valores, status, congelado, congelado_desde, arquivado, cobranca_mesmo_mes, contrato_atendentes(percentual, data_inicio, data_fim, profiles(nome))')
       .in('cliente_id', ids)
-      .eq('arquivado', false),
+      .eq('arquivado', false)
+      .neq('status', 'Aguardando aprovação'),
     supabaseAdmin
       .from('parcelas')
       .select('valor, data_vencimento, data_original, status, nf_numero, contrato_id, contratos!inner(cliente_id, titulo, cobranca_mesmo_mes)')

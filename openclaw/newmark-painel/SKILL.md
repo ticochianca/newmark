@@ -1,6 +1,6 @@
 ---
 name: newmark-painel
-description: Consulta o painel da Newmark e lança pendências (tarefas) — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de prospecção e pendências de cadastro. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF ou pessoas da Newmark.
+description: Consulta o painel da Newmark, lança pendências (tarefas) e cadastra propostas fechadas para aprovação — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de prospecção e pendências de cadastro. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF ou pessoas da Newmark.
 ---
 
 # Painel Newmark
@@ -26,14 +26,11 @@ Os dois grupos abaixo são exceções: neles ninguém precisa marcar o Teco.
 ### Grupo *Propostas NM*
 - Aplique as mesmas regras do *Newmark Finanças*.
 - Acompanhe automaticamente cada proposta nova:
-  1. Leia o PDF da proposta e extraia valores e condições (valor, forma de cobrança, parcelas, prazos).
+  1. Leia o PDF da proposta e extraia: **apelido do cliente** (como aparece na proposta), serviço, valor,
+     modalidade (mensal recorrente/partido fixo, projeto em parcelas, por etapas ou entrada + parcelas) e prazos.
   2. Se o fechamento ainda não estiver confirmado no grupo, pergunte se fechou.
   3. Se fechou sem PDF novo, confirme se as condições da proposta anterior continuam valendo.
-  4. Confirme a data de início, a data da primeira cobrança e se o "1" de "1 + X" é entrada.
-  5. Confira CNPJ e e-mails de cobrança: considere o que já foi informado (no grupo ou no painel, via
-     `cliente?q=`) e peça só o que faltar — à pessoa que confirmou o fechamento, salvo se indicarem outra.
-  6. Com o fechamento confirmado, proponha as pendências do sistema (ex.: "Cadastrar cliente e contrato X" e
-     "Emitir 1ª NF de X — <mês da primeira cobrança> — R$ <valor>") seguindo a seção **Pendências** abaixo.
+- Com o fechamento confirmado, siga a seção **Proposta fechada → cadastro para aprovação** abaixo.
 
 ### Menções nesses dois grupos
 - Não exija @ de quem fala com o Teco.
@@ -43,7 +40,7 @@ Os dois grupos abaixo são exceções: neles ninguém precisa marcar o Teco.
 ## Como chamar
 
 Todas as chamadas vão para `https://newmark-app.vercel.app/api/agente/...` com o cabeçalho
-`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só a rota `pendencias` aceita POST/PATCH. Exemplo:
+`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH) e `propostas` (POST) gravam algo. Exemplo:
 
 ```bash
 curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.app/api/agente/cliente?q=vais"
@@ -83,6 +80,7 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Tem reembolso / comissão de prospecção pendente? | `reembolsos` (+ `?pessoa=`, `?status=`) |
 | Quais pendências / tarefas estão abertas? | `GET pendencias` (+ `?q=cliente`, `?mes=`) |
 | "Anota que…", "lança como pendência…", tarefa identificada na conversa | `POST pendencias` (ver **Pendências**) |
+| Proposta fechada (lançar cliente + contrato para aprovação) | `GET cnpj` → `POST propostas` (ver **Proposta fechada**) |
 
 ## Rotas
 
@@ -169,6 +167,61 @@ Inter uma vez por dia.
 ### `reembolsos` (opcional `?pessoa=`, `?status=Pendente|Pago|Devolvido|Cancelado|todos`; padrão Pendente)
 Reembolsos de despesas e comissões de prospecção (`tipo: comissao_prospeccao`), com `total_por_pessoa`.
 
+## Proposta fechada → cadastro para aprovação
+
+Quando uma proposta é fechada, você lança o **cliente** (se ainda não existir) e o **contrato** já preenchidos.
+O contrato fica **"Aguardando aprovação"**, sem parcelas, até o Thiago revisar e aprovar no painel.
+
+**1. Consulte o CNPJ:** `GET cnpj?cnpj=<cnpj>`.
+- `cadastrado: true` → cliente já existe: use o cadastro existente (não pergunte razão social nem endereço) e
+  confira se os e-mails de cobrança informados já estão lá.
+- `cadastrado: false` → a resposta traz razão social, endereço e telefone da Receita; não pergunte nada disso.
+  Se vier `aviso` (CNPJ não encontrado/inativo), mencione.
+
+**2. Pergunte só o que faltar** — à pessoa que confirmou o fechamento (salvo se indicarem outra), numa única
+mensagem quando possível:
+- CNPJ (se ainda não informado) e e-mail(s) de cobrança;
+- data de início do contrato e data da 1ª cobrança;
+- dia do vencimento (ex.: dia 10);
+- se cobra **no mesmo mês** do serviço ou **no mês seguinte**;
+- em "1 + X": se o "1" é entrada (valor e data);
+- quem vai atender e com que % (alocação; deve somar 100%).
+
+**3. Pergunte ao Thiago no privado** (nunca no grupo):
+- "Teve prospecção? Quem e qual comissão?"
+- "O cliente retém ISS?"
+
+**4. Confirme e lance.** Resuma no grupo (cliente, serviço, valor, cobrança, 1ª cobrança, alocação) e termine com
+"Já vou lançar no sistema, ok?". Depois do "ok":
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: application/json" \
+  "https://newmark-app.vercel.app/api/agente/propostas" -d '{
+  "cnpj":"12.345.678/0001-90", "apelido":"Alfa", "emails_cobranca":["financeiro@alfa.com.br"],
+  "servico":"Consultoria",
+  "cobranca":{"modalidade":"partido_fixo","valor_mensal":5000,"data_inicio":"2027-01-01","dia_vencimento":10,"cobranca_mesmo_mes":false},
+  "alocacao":[{"pessoa":"Erika","percentual":70},{"pessoa":"Jadde","percentual":30}],
+  "prospeccao":{"pessoa":"Renata","valor":1500},
+  "retem_iss":false,
+  "condicoes":"resumo das condições da proposta",
+  "solicitado_por":"Renata","grupo":"Propostas NM","mensagem_origem":"<trecho>"}'
+```
+Formatos de `cobranca`:
+- Mensal recorrente: `{"modalidade":"partido_fixo","valor_mensal":N,"data_inicio":"YYYY-MM-DD","dia_vencimento":D,"cobranca_mesmo_mes":true|false}`
+  — a 1ª parcela vence no mês seguinte ao início (ou no próprio mês, se `cobranca_mesmo_mes`).
+- Projeto em parcelas mensais iguais: `{"modalidade":"projeto_fechado","tipo_cobranca":"mensal","valor_total":N,"num_parcelas":X,"data_inicio":"YYYY-MM-DD","dia_vencimento":D}`
+  — 1ª parcela no mês seguinte ao início.
+- Entrada + X parcelas ("1 + X"): `{"modalidade":"projeto_fechado","tipo_cobranca":"entrada_mais_parcelas","valor_total":N,"entrada":{"valor":E,"data_vencimento":"YYYY-MM-DD"},"num_parcelas":X,"primeiro_vencimento":"YYYY-MM-DD","dia_vencimento":D}`
+- Por etapas: `{"modalidade":"projeto_fechado","tipo_cobranca":"etapas","valor_total":N,"etapas":[{"valor":V,"data_vencimento":"YYYY-MM-DD"}]}` (soma = total)
+- `prospeccao`: `null` se não houve. `retem_iss`: obrigatório (`true`/`false`); se souber o %, mande `percentual_retencao`.
+
+**5. Depois de lançar:** responda "Lançado ✅ — aguardando aprovação do Thiago" com a prévia
+(`previa_parcelas.primeira`: vencimento e valor). Se a 1ª parcela da prévia não bater com a 1ª cobrança
+combinada, avise o grupo e diga que o Thiago ajusta na aprovação. Repasse os `avisos`.
+- Erro `dados incompletos` → a resposta lista o que falta (`erros`); pergunte e tente de novo.
+- `duplicado: true` → já existe esse contrato aguardando aprovação; não lance de novo.
+- Não crie pendência separada: o sistema já cria "Aprovar contrato …" automaticamente.
+
 ## Pendências (tarefas) — a única coisa que você pode lançar no sistema
 
 Rota `pendencias`. Use quando alguém pedir ("anota que esse mês tem que emitir a NF do cliente X") ou quando
@@ -214,8 +267,9 @@ lançados, usando a rota `vencidas`:
 Explique que algum cliente pode já ter pago e o pagamento ainda não ter sido lançado.
 
 ## Regras
-- Não amplie permissões. Fora das **pendências**, o painel é só de leitura: você não emite NF, não cobra
-  clientes, não registra pagamentos e não altera parcelas, contratos ou clientes. Se pedirem isso, ofereça
+- Não amplie permissões. Você só grava **pendências** e **propostas fechadas para aprovação** (cliente novo +
+  contrato aguardando aprovação). Não emite NF, não cobra clientes, não registra pagamentos, não aprova
+  contratos e não altera parcelas, contratos ou clientes existentes. Se pedirem isso, ofereça
   lançar uma pendência para o Thiago fazer no painel.
 - Não invente valores nem complete com suposições: use só o que as rotas devolverem.
 - Se a rota der erro, diga que não conseguiu consultar o painel agora.

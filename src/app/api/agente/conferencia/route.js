@@ -9,13 +9,13 @@ export async function GET(request) {
   const hoje = hojeISO();
   const [cli, con, bolPend, pixPend] = await Promise.all([
     supabaseAdmin.from('clientes').select('id, apelido, nome, cnpj, email_cobranca, telefone, status'),
-    supabaseAdmin.from('contratos').select('id, cliente_id, titulo, congelado, arquivado, contrato_atendentes(percentual, data_inicio, data_fim), parcelas(data_vencimento, status)'),
+    supabaseAdmin.from('contratos').select('id, cliente_id, titulo, status, congelado, arquivado, contrato_atendentes(percentual, data_inicio, data_fim), parcelas(data_vencimento, status)'),
     supabaseAdmin.from('inter_cobrancas').select('pagador_nome, seu_numero, valor_nominal, situacao, data_vencimento').eq('status_confirmacao', 'pendente'),
     supabaseAdmin.from('inter_pix_recebidos').select('pagador_nome, valor, data_transacao').eq('status', 'pendente'),
   ]);
   if (cli.error || con.error) return Response.json({ error: (cli.error || con.error).message }, { status: 500 });
 
-  const ativos = (con.data || []).filter(k => !k.arquivado);
+  const ativos = (con.data || []).filter(k => !k.arquivado && k.status !== 'Aguardando aprovação');
   const nomePorId = Object.fromEntries((cli.data || []).map(c => [c.id, nomeCliente(c)]));
   const clientesComContrato = new Set(ativos.map(k => k.cliente_id));
 
