@@ -40,7 +40,7 @@ Os dois grupos abaixo são exceções: neles ninguém precisa marcar o Teco.
 ## Como chamar
 
 Todas as chamadas vão para `https://newmark-app.vercel.app/api/agente/...` com o cabeçalho
-`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH), `propostas` (POST) e `clientes` (POST/PATCH) gravam algo. Exemplo:
+`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH), `propostas` (POST), `clientes` (POST/PATCH) e `vincular-documentos` (POST) gravam algo. Exemplo:
 
 ```bash
 curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.app/api/agente/cliente?q=vais"
@@ -83,6 +83,7 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Proposta fechada (lançar cliente + contrato para aprovação) | `GET cnpj` → `POST propostas` (ver **Proposta fechada**) |
 | Cadastrar cliente novo, sem contrato | `GET cnpj` → `POST clientes` (ver **Cadastrar cliente novo**) |
 | Trocar apelido ou e-mail de cobrança de cliente existente | `PATCH clientes` (ver **Atualizar apelido ou e-mail**) |
+| Ligar NF + boleto do Inter já existentes a uma parcela | `GET/POST vincular-documentos` (ver **Vincular NF + boleto**) |
 
 ## Rotas
 
@@ -288,6 +289,31 @@ curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: a
   pedirem para tirar e-mails antigos).
 - Responda "Atualizado ✅" com as `alteracoes`. A mudança fica registrada nas observações do cliente.
 
+## Vincular NF + boleto do Inter já existentes a uma parcela
+
+Use quando uma NF e um boleto já existem (o boleto aparece no Inter) mas não estão ligados à parcela no painel —
+por exemplo, cliente que pagou antes de ter contrato cadastrado. **Só com confirmação do Thiago.** Não emite NF
+nem boleto e não muda o status de pagamento.
+
+1. Descubra os IDs: `GET vincular-documentos?q=<cliente>` → `contratos[].contrato_id`, `parcelas[].parcela_id` e
+   `boletos_inter[].inter_cobranca_id`. O contrato precisa estar aprovado (status diferente de "Aguardando
+   aprovação") e a parcela precisa existir. O número da NF é o "seu número" do boleto quando numérico, ou o que
+   informarem.
+2. Mostre o vínculo e pergunte ao @Thiago: "Vincular NF nº 258 e boleto Inter nº 258 (R$ 6.000,00, venc.
+   07/12/2026) à parcela de 07/12/2026 do contrato *Imersão em Estratégias Comerciais*? Já vou vincular no sistema, ok?"
+3. Depois do "ok" do Thiago:
+```bash
+curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: application/json" \
+  "https://newmark-app.vercel.app/api/agente/vincular-documentos" \
+  -d '{"contrato_id":"<id>","parcela_id":"<id>","inter_cobranca_id":"<id>","nf_numero":"258",
+       "solicitado_por":"Rogério","confirmado_por":"Thiago"}'
+```
+- `409` com `conflitos` (valor ou vencimento diferente, documento já usado em outra parcela, cliente diferente,
+  contrato não aprovado…) → nada foi alterado; repasse os conflitos e não tente contornar.
+- `ja_vinculado: true` → já estava feito; diga isso.
+- `vinculado: true` → "Vinculado ✅". Se vier `observacao`, repasse (ex.: o boleto já foi pago e a sincronização
+  diária vai registrar o pagamento na parcela).
+
 ## Pendências (tarefas) — a única coisa que você pode lançar no sistema
 
 Rota `pendencias`. Use quando alguém pedir ("anota que esse mês tem que emitir a NF do cliente X") ou quando
@@ -334,7 +360,8 @@ Explique que algum cliente pode já ter pago e o pagamento ainda não ter sido l
 
 ## Regras
 - Não amplie permissões. Você só grava **pendências**, **clientes novos**, **apelido/e-mails de cobrança** de
-  clientes existentes e **propostas fechadas para aprovação** (cliente novo + contrato aguardando aprovação). Não emite NF, não cobra clientes, não registra pagamentos, não aprova
+  clientes existentes, **vínculos de NF + boleto já existentes** (com confirmação do Thiago) e **propostas fechadas para
+  aprovação** (cliente novo + contrato aguardando aprovação). Não emite NF, não cobra clientes, não registra pagamentos, não aprova
   contratos e não altera parcelas, contratos ou clientes existentes. Se pedirem isso, ofereça
   lançar uma pendência para o Thiago fazer no painel.
 - Não invente valores nem complete com suposições: use só o que as rotas devolverem.
