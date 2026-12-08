@@ -11,6 +11,7 @@ export default function ContratosModule() {
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [mostrarArquivados, setMostrarArquivados] = useState(false);
+  const [busca, setBusca] = useState('');
   
   // Alloc Modal State
   const [allocModalState, setAllocModalState] = useState({ isOpen: false, contrato: null, atendentes: [] });
@@ -633,7 +634,7 @@ export default function ContratosModule() {
     <section className="content-area active">
       <AprovacaoContratos onMudou={fetchData} />
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '24px', alignItems: 'center' }}>
-        <input type="text" className="form-control" placeholder="Buscar contratos..." style={{ width: '300px' }} />
+        <input type="search" className="form-control" placeholder="Buscar por cliente ou serviço…" aria-label="Buscar contratos" value={busca} onChange={e => setBusca(e.target.value)} style={{ width: '300px' }} />
         
         <div style={{display: 'flex', gap: '16px', alignItems: 'center'}}>
            <label style={{display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '14px', color: 'var(--text-muted)'}}>
@@ -665,6 +666,13 @@ export default function ContratosModule() {
               contratos
                 .filter(c => c.status !== 'Aguardando aprovação') // rascunhos do Teco ficam no quadro de aprovação
                 .filter(c => mostrarArquivados ? true : !c.arquivado)
+                .filter(c => {
+                  // Busca por cliente (apelido ou razão social) ou serviço, sem acento
+                  const t = busca.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                  if (!t) return true;
+                  const alvo = `${c.clientes?.apelido || ''} ${c.clientes?.nome || ''} ${c.titulo || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+                  return alvo.includes(t);
+                })
                 .map(c => (
                 <tr key={c.id} style={{ opacity: c.arquivado ? 0.6 : 1 }}>
                   <td><strong>{c.clientes?.apelido || c.clientes?.nome}</strong></td>

@@ -15,6 +15,13 @@ import ReembolsosModule from '@/components/ReembolsosModule';
 import SiteModule from '@/components/SiteModule';
 import ExtratoModule from '@/components/ExtratoModule';
 
+// Nome exibido no topo de cada tela (a chave interna da aba não tem acentos)
+const TITULOS_ABA = {
+  dashboard: 'Dashboard', clientes: 'Clientes', contratos: 'Contratos', parcelas: 'Parcelas',
+  alocacoes: 'Alocações', emissoes: 'Emissões', extrato: 'Extrato', agenda: 'Agenda',
+  site: 'Site', usuarios: 'Usuários', reembolsos: 'Reembolsos',
+};
+
 export default function Home() {
   const [session, setSession] = useState(null);
   const [currentProfile, setCurrentProfile] = useState(null);
@@ -127,47 +134,50 @@ export default function Home() {
     <div className="app-container">
       {/* Sidebar */}
       <aside className="sidebar">
-        <img src="/logo.png" alt="Newmark" className="brand-logo" />
+        <img src="/logo.png" alt="Newmark" className="brand-logo" width="124" height="25" />
         
-        <div className="nav-links">
-          {canSee('dashboard')  && <div className={`nav-item ${activeTab === 'dashboard'  ? 'active' : ''}`} onClick={() => setActiveTab('dashboard')}>Dashboard</div>}
-          {canSee('clientes')   && <div className={`nav-item ${activeTab === 'clientes'   ? 'active' : ''}`} onClick={() => setActiveTab('clientes')}>Clientes</div>}
-          {canSee('contratos')  && <div className={`nav-item ${activeTab === 'contratos'  ? 'active' : ''}`} onClick={() => setActiveTab('contratos')}>Contratos</div>}
-          {canSee('parcelas')   && <div className={`nav-item ${activeTab === 'parcelas'   ? 'active' : ''}`} onClick={() => setActiveTab('parcelas')}>Parcelas</div>}
-          {canSee('alocacoes')  && <div className={`nav-item ${activeTab === 'alocacoes'  ? 'active' : ''}`} onClick={() => setActiveTab('alocacoes')}>Alocações</div>}
-          {canSee('emissoes')   && <div className={`nav-item ${activeTab === 'emissoes'   ? 'active' : ''}`} onClick={() => setActiveTab('emissoes')}>Emissões</div>}
-          {canSee('extrato')    && <div className={`nav-item ${activeTab === 'extrato'    ? 'active' : ''}`} onClick={() => setActiveTab('extrato')}>Extrato</div>}
-          {canSee('agenda')     && <div className={`nav-item ${activeTab === 'agenda'     ? 'active' : ''}`} onClick={() => setActiveTab('agenda')}>Agenda</div>}
+        <nav className="nav-links" aria-label="Menu do portal">
+          {canSee('dashboard')  && <button type="button" className={`nav-item ${activeTab === 'dashboard'  ? 'active' : ''}`} aria-current={activeTab === 'dashboard' ? 'page' : undefined} onClick={() => setActiveTab('dashboard')}>Dashboard</button>}
+          {canSee('clientes')   && <button type="button" className={`nav-item ${activeTab === 'clientes'   ? 'active' : ''}`} aria-current={activeTab === 'clientes' ? 'page' : undefined} onClick={() => setActiveTab('clientes')}>Clientes</button>}
+          {canSee('contratos')  && <button type="button" className={`nav-item ${activeTab === 'contratos'  ? 'active' : ''}`} aria-current={activeTab === 'contratos' ? 'page' : undefined} onClick={() => setActiveTab('contratos')}>Contratos</button>}
+          {canSee('parcelas')   && <button type="button" className={`nav-item ${activeTab === 'parcelas'   ? 'active' : ''}`} aria-current={activeTab === 'parcelas' ? 'page' : undefined} onClick={() => setActiveTab('parcelas')}>Parcelas</button>}
+          {canSee('alocacoes')  && <button type="button" className={`nav-item ${activeTab === 'alocacoes'  ? 'active' : ''}`} aria-current={activeTab === 'alocacoes' ? 'page' : undefined} onClick={() => setActiveTab('alocacoes')}>Alocações</button>}
+          {canSee('emissoes')   && <button type="button" className={`nav-item ${activeTab === 'emissoes'   ? 'active' : ''}`} aria-current={activeTab === 'emissoes' ? 'page' : undefined} onClick={() => setActiveTab('emissoes')}>Emissões</button>}
+          {canSee('extrato')    && <button type="button" className={`nav-item ${activeTab === 'extrato'    ? 'active' : ''}`} aria-current={activeTab === 'extrato' ? 'page' : undefined} onClick={() => setActiveTab('extrato')}>Extrato</button>}
+          {canSee('agenda')     && <button type="button" className={`nav-item ${activeTab === 'agenda'     ? 'active' : ''}`} aria-current={activeTab === 'agenda' ? 'page' : undefined} onClick={() => setActiveTab('agenda')}>Agenda</button>}
           {canSee('site')       && (
-            <div className={`nav-item ${activeTab === 'site' ? 'active' : ''}`}
+            <button type="button" className={`nav-item ${activeTab === 'site' ? 'active' : ''}`}
+              aria-current={activeTab === 'site' ? 'page' : undefined}
               onClick={() => setActiveTab('site')}
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              style={{ justifyContent: 'space-between' }}>
               Site
               {siteContatosBadge > 0 && (
-                <span style={{ width: '9px', height: '9px', borderRadius: '50%', backgroundColor: '#ef4444', display: 'inline-block' }} />
+                <span aria-label="Novos contatos do site" style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: 'var(--danger)', display: 'inline-block' }} />
               )}
-            </div>
+            </button>
           )}
-          {canSee('usuarios')   && <div className={`nav-item ${activeTab === 'usuarios'   ? 'active' : ''}`} onClick={() => setActiveTab('usuarios')}>Usuários</div>}
+          {canSee('usuarios')   && <button type="button" className={`nav-item ${activeTab === 'usuarios'   ? 'active' : ''}`} aria-current={activeTab === 'usuarios' ? 'page' : undefined} onClick={() => setActiveTab('usuarios')}>Usuários</button>}
           {canSee('reembolsos') && (
-            <div className={`nav-item ${activeTab === 'reembolsos' ? 'active' : ''}`}
+            <button type="button" className={`nav-item ${activeTab === 'reembolsos' ? 'active' : ''}`}
+              aria-current={activeTab === 'reembolsos' ? 'page' : undefined}
               onClick={() => { setActiveTab('reembolsos'); fetchReembolsosBadge(); }}
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              style={{ justifyContent: 'space-between' }}>
               Reembolsos
               {reembolsosBadge > 0 && (
-                <span style={{ background: '#ef4444', color: '#fff', borderRadius: '50%', fontSize: '10px', fontWeight: 700, minWidth: '17px', height: '17px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}>
+                <span aria-label={`${reembolsosBadge} reembolsos pendentes`} style={{ color: 'var(--danger)', fontSize: '12px', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
                   {reembolsosBadge}
                 </span>
               )}
-            </div>
+            </button>
           )}
-        </div>
+        </nav>
 
-        <div className="user-profile" style={{ cursor: 'pointer' }} onClick={openContaModal} title="Minha Conta">
+        <div className="user-profile" style={{ cursor: 'pointer' }} onClick={openContaModal} title="Minha conta"
+          role="button" tabIndex={0} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openContaModal(); } }}>
           <div className="avatar">{(currentProfile?.nome || 'U').charAt(0).toUpperCase()}</div>
           <div className="user-info" style={{flex: 1}}>
             <span className="user-name">{currentProfile?.nome || 'Usuário'}</span>
-            <span className="user-role" style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{session?.user?.email}</span>
+            <span className="user-role">{session?.user?.email}</span>
           </div>
           <button className="btn btn-secondary" style={{padding: '4px 8px'}} onClick={e => { e.stopPropagation(); handleLogout(); }}>Sair</button>
         </div>
@@ -176,7 +186,7 @@ export default function Home() {
       {/* Main Content */}
       <main className="main-content">
         <header className="header">
-          <h1 id="header-title" style={{textTransform: 'capitalize'}}>{activeTab}</h1>
+          <h1 id="header-title">{TITULOS_ABA[activeTab] || activeTab}</h1>
           <div className="header-actions" style={{display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center'}}>
             <button 
               className="btn btn-primary" 

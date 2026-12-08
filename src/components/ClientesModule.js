@@ -6,6 +6,8 @@ import { apiFetch } from '@/lib/apiFetch';
 
 export default function ClientesModule() {
   const [clientes, setClientes] = useState([]);
+  const [busca, setBusca] = useState('');
+  const [filtroStatus, setFiltroStatus] = useState('');
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClienteId, setEditingClienteId] = useState(null);
@@ -179,12 +181,23 @@ export default function ClientesModule() {
 
   // ─── render ───────────────────────────────────────────────────────────────
 
+  // Busca por apelido, razão social ou CNPJ (com ou sem pontuação), sem acento
+  const semAcento = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const termo = semAcento(busca.trim());
+  const termoDigitos = busca.replace(/\D/g, '');
+  const clientesFiltrados = clientes.filter(c => {
+    if (filtroStatus && c.status !== filtroStatus) return false;
+    if (!termo) return true;
+    return semAcento(c.apelido).includes(termo) || semAcento(c.nome).includes(termo) ||
+      (termoDigitos.length >= 3 && (c.cnpj || '').replace(/\D/g, '').includes(termoDigitos));
+  });
+
   return (
     <section className="content-area active">
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '24px' }}>
         <div style={{ display: 'flex', gap: '16px' }}>
-          <input type="text" className="form-control" placeholder="Buscar por nome ou CNPJ..." style={{ width: '300px' }} />
-          <select className="form-control" style={{ width: '180px' }}>
+          <input type="search" className="form-control" placeholder="Buscar por nome ou CNPJ…" aria-label="Buscar clientes" value={busca} onChange={e => setBusca(e.target.value)} style={{ width: '300px' }} />
+          <select className="form-control" aria-label="Filtrar por status" value={filtroStatus} onChange={e => setFiltroStatus(e.target.value)} style={{ width: '180px' }}>
             <option value="">Todos os Status</option>
             <option value="Ativo">Ativos</option>
             <option value="Inativo">Inativos</option>
@@ -212,14 +225,16 @@ export default function ClientesModule() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan="7" style={{ textAlign: 'center' }}>Carregando...</td></tr>
+              <tr><td colSpan="7" style={{ textAlign: 'center' }}>Carregando…</td></tr>
             ) : clientes.length === 0 ? (
               <tr><td colSpan="7" style={{ textAlign: 'center' }}>Nenhum cliente cadastrado.</td></tr>
-            ) : clientes.map(cliente => (
+            ) : clientesFiltrados.length === 0 ? (
+              <tr><td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>Nenhum cliente encontrado para essa busca.</td></tr>
+            ) : clientesFiltrados.map(cliente => (
               <tr key={cliente.id}>
                 <td><strong>{cliente.apelido || '-'}</strong></td>
                 <td>{cliente.nome}</td>
-                <td>{cliente.cnpj || '-'}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>{cliente.cnpj || '-'}</td>
                 <td>
                   {cliente.email_cobranca
                     ? cliente.email_cobranca.split(',').map((email, idx) => (
