@@ -1895,13 +1895,13 @@ export default function EmissoesModule() {
                   {validacao && (
                     <div style={{ marginBottom: '16px', padding: '14px', backgroundColor: validacao.temAviso ? '#fffbeb' : '#f0fdf4', border: `1px solid ${validacao.temAviso ? '#fde68a' : '#bbf7d0'}`, borderRadius: '8px' }}>
                       <div style={{ fontSize: '13px', fontWeight: 700, color: validacao.temAviso ? '#92400e' : '#166534', marginBottom: '10px' }}>
-                        {validacao.temAviso ? '⚠️ Atenção: divergências encontradas' : '✅ Dados cruzados e conferidos'}
+                        {validacao.temAviso ? 'Atenção: divergências encontradas' : 'Dados cruzados e conferidos'}
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                         {validacao.itens.map((item, i) => (
                           <div key={i} style={{ fontSize: '12px', display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                             <span style={{ flexShrink: 0, fontSize: '13px' }}>
-                              {item.ok === true ? '✅' : item.ok === false ? '❌' : '⚪'}
+                              <span className={`state ${item.ok === true ? 'state-ok' : item.ok === false ? 'state-late' : 'state-todo'}`} aria-label={item.ok === true ? 'Confere' : item.ok === false ? 'Diverge' : 'Não verificado'} />
                             </span>
                             <div>
                               <span style={{ fontWeight: 600, color: 'var(--secondary)' }}>{item.label}</span>
@@ -1930,7 +1930,7 @@ export default function EmissoesModule() {
                     <div style={{ marginBottom: '16px', padding: '14px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
                         <span style={{ fontSize: '13px', fontWeight: 700, color: '#dc2626', flex: 1 }}>
-                          ⚠️ {parcelasAtrasadas.length} parcela(s) em atraso deste cliente
+                          {parcelasAtrasadas.length} parcela(s) em atraso deste cliente
                         </span>
                         <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '12px', fontWeight: 600, color: '#dc2626', whiteSpace: 'nowrap' }}>
                           <input type="checkbox" checked={incluirCobranca} onChange={e => handleToggleCobranca(e.target.checked)} />
@@ -2047,9 +2047,9 @@ export default function EmissoesModule() {
             {bulkResultados.length > 0 && !bulkProcessando && (
               <>
                 <div style={{ marginBottom: '10px', display: 'flex', gap: '12px', fontSize: '12px' }}>
-                  <span style={{ color: '#10b981' }}>✅ {bulkResultados.filter(r => r.status === 'pronto').length} prontos</span>
-                  <span style={{ color: '#d97706' }}>⚠️ {bulkResultados.filter(r => r.status === 'confirmar').length} precisam de confirmação</span>
-                  <span style={{ color: '#ef4444' }}>❌ {bulkResultados.filter(r => r.status === 'nao_encontrado').length} não localizados</span>
+                  <span className="state state-ok">{bulkResultados.filter(r => r.status === 'pronto').length} prontos</span>
+                  <span className="state state-wait">{bulkResultados.filter(r => r.status === 'confirmar').length} precisam de confirmação</span>
+                  <span className="state state-late">{bulkResultados.filter(r => r.status === 'nao_encontrado').length} não localizados</span>
                   {bulkResultados.filter(r => r.status === 'salvo').length > 0 && (
                     <span style={{ color: '#10b981', fontWeight: 700 }}>💾 {bulkResultados.filter(r => r.status === 'salvo').length} salvos</span>
                   )}
@@ -2128,11 +2128,11 @@ export default function EmissoesModule() {
                             )}
                           </td>
                           <td style={{ padding: '8px 10px', textAlign: 'center' }}>
-                            {r.status === 'pronto'        && <span style={{ color: '#10b981', fontWeight: 700 }}>✅</span>}
+                            {r.status === 'pronto'        && <span className="state state-ok">Pronto</span>}
                             {r.status === 'confirmar'     && (
-                              <span style={{ color: '#d97706', fontWeight: 700 }} title={r.conferencias?.some(c => !c.ok) ? "Inconsistências detectadas" : "Selecione a parcela"}>⚠️</span>
+                              <span className="state state-wait" title={r.conferencias?.some(c => !c.ok) ? "Inconsistências detectadas" : "Selecione a parcela"}>Confirmar</span>
                             )}
-                            {r.status === 'nao_encontrado'&& <span style={{ color: '#ef4444', fontWeight: 700 }}>❌</span>}
+                            {r.status === 'nao_encontrado'&& <span className="state state-late">Não localizado</span>}
                             {r.status === 'salvo'         && <span style={{ color: '#10b981', fontWeight: 700 }}>💾</span>}
                             {r.status === 'erro'          && <span style={{ color: '#ef4444', fontSize: '11px' }}>{r.erro}</span>}
 
@@ -2424,7 +2424,7 @@ export default function EmissoesModule() {
                           onMouseEnter={e => e.currentTarget.style.opacity = '1'}
                           onMouseLeave={e => e.currentTarget.style.opacity = '0.75'}
                         >
-                          📎 {anexo.label.trim()}
+                          {anexo.label.trim()}
                         </a>
                       ))}
                     </div>

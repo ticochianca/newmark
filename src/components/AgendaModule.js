@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { getPersonColor } from '@/lib/personColors';
+import { IconeCalendario } from '@/components/Icones';
 
 const SLOT_H = 40;     // px por slot de 30min
 const START_H = 7;     // 07:00
@@ -274,8 +275,8 @@ export default function AgendaModule({ permissao = 'ver_tudo', userId = null }) 
         </button>
         <button className="btn btn-secondary" style={{ padding: '6px 10px', fontSize: '13px' }}
           onClick={handleGetIcalLink}
-          title="Sincronizar com iPhone / Outlook">
-          📅
+          title="Sincronizar com iPhone / Outlook" aria-label="Sincronizar agenda com iPhone ou Outlook">
+          <IconeCalendario />
         </button>
       </div>
 

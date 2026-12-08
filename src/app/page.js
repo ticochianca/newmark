@@ -208,7 +208,7 @@ export default function Home() {
             >
               + Emitir Nota/Boleto
             </button>
-            <button className="btn btn-secondary">Notificações <span className="badge badge-danger" style={{marginLeft: '8px'}}>0</span></button>
+            <button className="btn btn-secondary">Notificações</button>
           </div>
         </header>
 

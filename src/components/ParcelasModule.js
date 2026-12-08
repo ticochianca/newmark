@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { getPersonColor } from '@/lib/personColors';
+import { IconeImprimir, IconeMensagem } from '@/components/Icones';
 
 export default function ParcelasModule() {
   const currentYear = new Date().getFullYear();
@@ -803,7 +804,7 @@ export default function ParcelasModule() {
           title="Gera mensagem com as parcelas do mês agrupadas pelo responsável de maior alocação"
           onClick={() => gerarMensagemResponsaveis(new Date().toISOString().slice(0, 7))}
         >
-          💬 Mensagem Responsáveis
+          <IconeMensagem />Mensagem para responsáveis
         </button>
 
         {!isPivotView && (
@@ -819,7 +820,7 @@ export default function ParcelasModule() {
               window.open(`/relatorio/parcelas?${params.toString()}`, '_blank');
             }}
           >
-            🖨 Imprimir
+            <IconeImprimir />Imprimir
           </button>
         )}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginLeft: 'auto' }}>
@@ -864,7 +865,7 @@ export default function ParcelasModule() {
               value={anoSelecionado}
               onChange={(e) => setAnoSelecionado(parseInt(e.target.value, 10))}
             >
-              {(anosDisponiveis.length > 0 ? anosDisponiveis : [currentYear - 1, currentYear, currentYear, currentYear + 1, currentYear + 2]).map(year => (
+              {(anosDisponiveis.length > 0 ? anosDisponiveis : [currentYear - 1, currentYear, currentYear + 1, currentYear + 2]).map(year => (
                 <option key={year} value={year}>{year}</option>
               ))}
             </select>
@@ -901,7 +902,7 @@ export default function ParcelasModule() {
                 {loadingAtrasadas ? (
                   <tr><td colSpan="6" style={{ textAlign: 'center', padding: '40px' }}>Carregando...</td></tr>
                 ) : atrasadasFiltradas.length === 0 ? (
-                  <tr><td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>🎉 Nenhuma parcela em atraso.</td></tr>
+                  <tr><td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>Nenhuma parcela em atraso.</td></tr>
                 ) : (
                   atrasadasFiltradas.map(p => {
                     const dias = getDiasAtraso(p.data_vencimento);
@@ -956,7 +957,7 @@ export default function ParcelasModule() {
                 window.open(`/relatorio/trimestral?${params.toString()}`, '_blank');
               }}
             >
-              🖨 Imprimir
+              <IconeImprimir />Imprimir
             </button>
           </div>
 
@@ -1086,7 +1087,7 @@ export default function ParcelasModule() {
                 window.open(`/relatorio/mensal?${params.toString()}`, '_blank');
               }}
             >
-              🖨 Imprimir
+              <IconeImprimir />Imprimir
             </button>
           </div>
 
@@ -1633,7 +1634,7 @@ export default function ParcelasModule() {
       <div className={`modal-overlay ${modalState.isOpen ? 'active' : ''}`}>
         <div className="modal" style={{maxWidth: '400px'}}>
           <div className="modal-header">
-            <h2>{modalState.mode === 'emitir_pontual' ? '❄ Emitir Parcela Pontualmente' : 'Gerenciar Parcela'}</h2>
+            <h2>{modalState.mode === 'emitir_pontual' ? 'Emitir parcela pontualmente' : 'Gerenciar Parcela'}</h2>
             <button className="close-modal" onClick={() => setModalState({isOpen: false, parcela: null})}>&times;</button>
           </div>
           <div className="modal-body">
@@ -1895,7 +1896,7 @@ export default function ParcelasModule() {
       <div className={`modal-overlay ${mensagemModal.isOpen ? 'active' : ''}`}>
         <div className="modal" style={{maxWidth: '640px'}}>
           <div className="modal-header">
-            <h2>💬 Mensagem para Responsáveis</h2>
+            <h2>Mensagem para responsáveis</h2>
             <button className="close-modal" onClick={() => setMensagemModal(m => ({ ...m, isOpen: false }))}>&times;</button>
           </div>
           <div className="modal-body">

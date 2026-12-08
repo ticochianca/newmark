@@ -229,8 +229,8 @@ function CasesTab({ podeAlterar }) {
                 <td style={{ maxWidth: '480px' }}>{item.descricao}</td>
                 {podeAlterar && (
                   <td style={{ display: 'flex', gap: '8px' }}>
-                    <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => openEdit(item)}>✏️ Editar</button>
-                    <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => handleDelete(item.id)}>🗑️ Excluir</button>
+                    <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => openEdit(item)}>Editar</button>
+                    <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => handleDelete(item.id)}>Excluir</button>
                   </td>
                 )}
               </tr>
@@ -404,8 +404,8 @@ function ArtigosTab({ podeAlterar }) {
                 <td><strong>{item.titulo}</strong></td>
                 {podeAlterar && (
                   <td style={{ display: 'flex', gap: '8px' }}>
-                    <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => openEdit(item)}>✏️ Editar</button>
-                    <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => handleDelete(item.id)}>🗑️ Excluir</button>
+                    <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => openEdit(item)}>Editar</button>
+                    <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => handleDelete(item.id)}>Excluir</button>
                   </td>
                 )}
               </tr>
@@ -590,8 +590,8 @@ function ClientesTab({ podeAlterar }) {
                 <td><strong>{item.nome}</strong></td>
                 {podeAlterar && (
                   <td style={{ display: 'flex', gap: '8px' }}>
-                    <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => openEdit(item)}>✏️ Editar</button>
-                    <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => handleDelete(item.id)}>🗑️ Excluir</button>
+                    <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => openEdit(item)}>Editar</button>
+                    <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => handleDelete(item.id)}>Excluir</button>
                   </td>
                 )}
               </tr>
@@ -707,7 +707,7 @@ function ContatosTab({ podeAlterar }) {
                       className="btn btn-secondary"
                       style={{ padding: '4px 8px', fontSize: '12px' }}
                       onClick={(e) => { e.stopPropagation(); handleDelete(item.id); }}
-                    >🗑️ Excluir</button>
+                    >Excluir</button>
                   </td>
                 )}
               </tr>

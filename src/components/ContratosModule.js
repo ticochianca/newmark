@@ -1087,7 +1087,7 @@ export default function ContratosModule() {
                   <label style={{color: '#d97706'}}>A partir de qual mês o novo valor será aplicado?</label>
                   <input type="month" className="form-control" value={editForm.data_aplicacao} onChange={e => setEditForm({...editForm, data_aplicacao: e.target.value})} required />
                   <span style={{fontSize: '11px', color: '#d97706', marginTop: '4px', display: 'block'}}>
-                    ⚠️ As parcelas "Pendentes" com vencimento original a partir deste mês serão reajustadas automaticamente.
+                    As parcelas "Pendentes" com vencimento original a partir deste mês serão reajustadas automaticamente.
                   </span>
                 </div>
               )}
@@ -1117,7 +1117,7 @@ export default function ContratosModule() {
                     </div>
                     <div style={{display: 'flex', flexDirection: 'column', alignItems: 'flex-end'}}>
                       <span className={`badge ${editModalState.contrato?.prospeccao_status === 'Pago' ? 'badge-success' : 'badge-warning'}`} style={{marginBottom: '12px'}}>
-                        {editModalState.contrato?.prospeccao_status === 'Pago' ? '✅ Pago' : '⏳ Pendente'}
+                        {editModalState.contrato?.prospeccao_status === 'Pago' ? 'Pago' : 'Pendente'}
                       </span>
                       <button 
                         type="button" 
@@ -1207,7 +1207,7 @@ export default function ContratosModule() {
               {/* PREVISÃO DE CONCLUSÃO */}
               <div className="form-group" style={{marginTop: '24px', borderTop: '1px solid var(--border)', paddingTop: '16px', backgroundColor: '#fffbeb', borderRadius: '8px', padding: '16px', border: '1px solid #fde68a'}}>
                 <label style={{color: '#92400e', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '12px'}}>
-                  📅 Previsão de Conclusão do Serviço
+                  Previsão de conclusão do serviço
                 </label>
                 <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px'}}>
                   <div>
@@ -1220,7 +1220,7 @@ export default function ContratosModule() {
                     />
                     {editForm.previsao_conclusao && (
                       <span style={{fontSize: '11px', color: '#b45309', marginTop: '4px', display: 'block'}}>
-                        ⚠️ Ao salvar, parcelas pendentes após esta data serão removidas.
+                        Ao salvar, parcelas pendentes após esta data serão removidas.
                       </span>
                     )}
                   </div>

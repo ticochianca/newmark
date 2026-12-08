@@ -6,11 +6,11 @@ import { supabase } from '@/lib/supabase';
 function KPI({ label, value, color }) {
   return (
     <div style={{
-      flex: 1, background: '#fff', border: '1px solid #e2e8f0',
-      borderRadius: '10px', padding: '14px 18px',
+      flex: 1, background: 'var(--bg-panel)', border: '1px solid var(--border)',
+      borderRadius: '8px', padding: '14px 18px',
     }}>
-      <div style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 500, marginBottom: '8px' }}>{label}</div>
-      <div style={{ fontSize: '20px', fontWeight: 700, color: color || 'var(--secondary)', lineHeight: 1 }}>{value}</div>
+      <div style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '8px' }}>{label}</div>
+      <div style={{ fontSize: '24px', fontWeight: 800, color: color || 'var(--secondary)', lineHeight: 1, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
     </div>
   );
 }
@@ -230,11 +230,11 @@ export default function DashboardModule() {
 
       {/* KPI chips */}
       <div style={{ display: 'flex', gap: '12px', marginBottom: '16px' }}>
-        <KPI label="Clientes Ativos"    value={metrics.clientesAtivos} />
-        <KPI label="Contratos Ativos"   value={metrics.contratosAtivos} />
-        <KPI label={`Recebido · ${mesLabel}`}  value={fmtK(metrics.recebidoMes)}  color="#10b981" />
-        <KPI label={`A Receber · ${mesLabel}`} value={fmtK(metrics.aReceberMes)}  color="#f59e0b" />
-        <KPI label="Em Atraso"           value={metrics.atrasadasCount}           color={metrics.atrasadasCount > 0 ? '#ef4444' : 'var(--secondary)'} />
+        <KPI label="Clientes ativos"    value={metrics.clientesAtivos} />
+        <KPI label="Contratos ativos"   value={metrics.contratosAtivos} />
+        <KPI label={`Recebido em ${mesLabel}`}  value={fmtK(metrics.recebidoMes)}  color="var(--success)" />
+        <KPI label={`A receber em ${mesLabel}`} value={fmtK(metrics.aReceberMes)}  color="var(--warning)" />
+        <KPI label="Parcelas em atraso"           value={metrics.atrasadasCount}           color={metrics.atrasadasCount > 0 ? 'var(--danger)' : 'var(--secondary)'} />
       </div>
 
       {/* Chart */}
@@ -251,7 +251,7 @@ export default function DashboardModule() {
 
           <div className="table-container">
             <div className="table-header">
-              <span className="table-title" style={{ color: 'var(--danger)' }}>🚨 Alertas de Atraso</span>
+              <span className="table-title">Parcelas em atraso</span>
             </div>
             <table>
               <thead><tr><th>Cliente / Contrato</th><th>Vencimento</th><th>Valor</th><th>Status</th></tr></thead>
@@ -279,7 +279,7 @@ export default function DashboardModule() {
         <div style={{ flex: 1, minWidth: '280px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div className="table-container">
             <div className="table-header">
-              <span className="table-title" style={{ color: '#7c3aed' }}>📅 Reajuste IPCA (Partido Fixo)</span>
+              <span className="table-title">Reajuste IPCA (partido fixo)</span>
             </div>
             <table>
               <thead><tr><th>Cliente / Contrato</th><th style={{ textAlign: 'center' }}>Meses</th><th>Situação</th></tr></thead>
@@ -294,13 +294,13 @@ export default function DashboardModule() {
                         <span style={{ fontSize: '11px', color: '#64748b' }}>desde {a.firstDate.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' })}</span>
                       </td>
                       <td style={{ textAlign: 'center' }}>
-                        <span style={{ fontWeight: 700, fontSize: '20px', color: a.overdue ? '#ef4444' : '#f59e0b', lineHeight: 1, display: 'block' }}>{a.monthsElapsed}</span>
-                        <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>de 12</span>
+                        <span style={{ fontWeight: 800, fontSize: '20px', color: a.overdue ? 'var(--danger)' : 'var(--warning)', lineHeight: 1, display: 'block', fontVariantNumeric: 'tabular-nums' }}>{a.monthsElapsed}</span>
+                        <span className="sub-text">de 12</span>
                       </td>
                       <td>
                         {a.overdue
-                          ? <span style={{ background: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '6px', padding: '3px 8px', fontSize: '11px', fontWeight: 700 }}>🔴 Atrasado</span>
-                          : <span style={{ background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', borderRadius: '6px', padding: '3px 8px', fontSize: '11px', fontWeight: 700 }}>⚠️ Negociar</span>
+                          ? <span className="state state-late">Atrasado</span>
+                          : <span className="state state-wait">Negociar</span>
                         }
                       </td>
                     </tr>

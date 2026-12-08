@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import { IconeRecarregar } from '@/components/Icones';
 
 // Extrato da conta no Banco Inter (entradas e saídas), do mais novo para o mais antigo.
 // Entradas mostram como foram tratadas pela conciliação (cliente / serviço / NF / competência) ou se estão pendentes.
@@ -31,12 +32,12 @@ const fimMes = (deslocamento = 0) => {
 };
 
 const STATUS_VISUAL = {
-  vinculado:        { label: 'Conciliado',        bg: '#ecfdf5', color: '#047857' },
-  pendente:         { label: '⚠️ Pendente',        bg: '#fef3c7', color: '#b45309' },
-  nao_sincronizado: { label: '⚠️ Não conciliado',  bg: '#fef3c7', color: '#b45309' },
-  nao_cliente:      { label: 'Não é cliente',     bg: '#f1f5f9', color: '#64748b' },
-  ignorado:         { label: 'Ignorado',          bg: '#f1f5f9', color: '#64748b' },
-  nao_conciliado:   { label: 'Outra entrada',     bg: '#f1f5f9', color: '#64748b' },
+  vinculado:        { label: 'Conciliado',        bg: 'var(--success-bg)', color: 'var(--success)' },
+  pendente:         { label: 'Pendente',          bg: 'var(--warning-bg)', color: 'var(--warning)' },
+  nao_sincronizado: { label: 'Não conciliado',    bg: 'var(--warning-bg)', color: 'var(--warning)' },
+  nao_cliente:      { label: 'Não é cliente',     bg: 'var(--navy-soft)',  color: 'var(--text-muted)' },
+  ignorado:         { label: 'Ignorado',          bg: 'var(--navy-soft)',  color: 'var(--text-muted)' },
+  nao_conciliado:   { label: 'Outra entrada',     bg: 'var(--navy-soft)',  color: 'var(--text-muted)' },
 };
 
 export default function ExtratoModule() {
@@ -101,7 +102,7 @@ export default function ExtratoModule() {
             <span style={{ fontSize: '11px', fontWeight: 600, color: '#64748b' }}>Até:</span>
             <input type="date" className="form-control" style={{ width: '130px', padding: '2px 4px', fontSize: '12px' }} value={ate} min={de} onChange={e => e.target.value && setAte(e.target.value)} />
           </div>
-          <button className="btn btn-secondary" style={{ fontSize: '12px', padding: '4px 10px' }} onClick={() => carregar(de, ate)} title="Recarregar do Inter">↻</button>
+          <button className="btn btn-secondary" style={{ fontSize: '12px', padding: '4px 10px' }} onClick={() => carregar(de, ate)} title="Recarregar do Inter" aria-label="Recarregar extrato do Inter"><IconeRecarregar /></button>
         </div>
       </div>
 
@@ -132,7 +133,7 @@ export default function ExtratoModule() {
 
           {dados.pendentes > 0 && (
             <div style={{ padding: '10px 16px', marginBottom: '16px', borderRadius: '8px', backgroundColor: '#fffbeb', color: '#92400e', border: '1px solid #fcd34d', fontSize: '13px', fontWeight: 600 }}>
-              ⚠️ {dados.pendentes} {dados.pendentes === 1 ? 'entrada pendente' : 'entradas pendentes'} de tratamento neste período.
+              {dados.pendentes} {dados.pendentes === 1 ? 'entrada pendente' : 'entradas pendentes'} de tratamento neste período.
               <span style={{ fontWeight: 400 }}> Trate em Emissões → Pendências do Inter (ou rode “Sincronizar com Inter” se estiver como não conciliada).</span>
             </div>
           )}

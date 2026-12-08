@@ -11,3 +11,7 @@ export const IconeLapis = (p) => <svg {...base} {...p}><path d="M4 20h4L19 9a2.8
 export const IconeEmail = (p) => <svg {...base} {...p}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>;
 export const IconeFechar = (p) => <svg {...base} {...p}><path d="M6 6l12 12M18 6 6 18" /></svg>;
 export const IconeMais = (p) => <svg {...base} {...p}><path d="M12 5v14M5 12h14" /></svg>;
+export const IconeImprimir = (p) => <svg {...base} {...p}><path d="M6 9V3h12v6" /><rect x="3" y="9" width="18" height="8" rx="2" /><path d="M7 14h10v7H7z" /></svg>;
+export const IconeCalendario = (p) => <svg {...base} {...p}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>;
+export const IconeMensagem = (p) => <svg {...base} {...p}><path d="M4 5h16v11H9l-5 4V5Z" /></svg>;
+export const IconeRecarregar = IconeSincronizar;
