@@ -177,6 +177,17 @@ export default function EmissoesModule() {
     await Promise.all([fetchInterPendentes(), fetchParcelas()]);
   };
 
+  // Pagador não é cliente: cadastra com os dados da Receita (o e-mail fica para completar em Clientes)
+  const [pagadoresCadastrados, setPagadoresCadastrados] = useState({}); // { [chave]: { apelido, faltando } }
+  const cadastrarPagador = async (item) => {
+    const cnpj = (item.pagador_cpf_cnpj || '').replace(/\D/g, '');
+    if (!confirm(`Cadastrar ${item.pagador_nome} como cliente, com os dados da Receita?`)) return;
+    const res = await apiFetch('/api/clientes/cadastrar-cnpj', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cnpj }) });
+    const json = await res.json();
+    if (!res.ok) { alert('Não foi possível cadastrar: ' + json.error); return; }
+    setPagadoresCadastrados(prev => ({ ...prev, [item.chave]: { apelido: json.cliente.apelido || json.cliente.nome, faltando: json.faltando || [], existente: json.existente } }));
+  };
+
   const ignorarPendenciaInter = async (item) => {
     if (!confirm('Ignorar esta pendência? Ela sai da lista e nenhuma parcela é alterada.')) return;
     const { error } = item.tipo === 'boleto'
@@ -1485,6 +1496,13 @@ export default function EmissoesModule() {
                   {item.data && <span className="att-meta" style={{ fontWeight: 600 }}>{item.recebido ? ', recebido em ' : ', '}{fmtDataBR(item.data)}</span>}
                 </span>
                 <span className="att-meta">{item.detalhe}</span>
+                {pagadoresCadastrados[item.chave] && (
+                  <span className="att-meta" style={{ color: 'var(--success)', fontWeight: 700 }} aria-live="polite">
+                    {pagadoresCadastrados[item.chave].existente ? 'Esse CNPJ já estava cadastrado' : 'Cliente cadastrado'} como {pagadoresCadastrados[item.chave].apelido}.
+                    {pagadoresCadastrados[item.chave].faltando.length > 0 && ` Falta completar em Clientes: ${pagadoresCadastrados[item.chave].faltando.join(', ')}.`}
+                    {' '}Para vincular este pagamento, crie o contrato em Contratos.
+                  </span>
+                )}
                 <select className="form-control" aria-label="Parcela correspondente" style={{ marginTop: '6px', maxWidth: '560px' }} value={interEscolha[item.chave] || ''} onChange={e => setInterEscolha(prev => ({ ...prev, [item.chave]: e.target.value }))}>
                   <option value="">{doCliente.length ? 'Escolha a parcela correspondente…' : 'Cliente não encontrado: escolha a parcela…'}</option>
                   {opcoes.map(p => (
@@ -1495,6 +1513,11 @@ export default function EmissoesModule() {
                 </select>
               </div>
               <div className="att-actions">
+                {!doCliente.length && doc.length === 14 && !pagadoresCadastrados[item.chave] && (
+                  <button className="btn btn-secondary" onClick={() => cadastrarPagador(item)} title="Cria o cliente com razão social, endereço e telefone da Receita">
+                    <IconeMais />Cadastrar cliente
+                  </button>
+                )}
                 <button className="btn btn-secondary" onClick={() => ignorarPendenciaInter(item)}>Ignorar</button>
                 <button className="btn btn-primary" onClick={() => resolverPendenciaInter(item)}>
                   {item.recebido ? 'Vincular e marcar paga' : 'Vincular'}

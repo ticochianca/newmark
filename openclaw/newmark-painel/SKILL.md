@@ -40,7 +40,7 @@ Os dois grupos abaixo são exceções: neles ninguém precisa marcar o Teco.
 ## Como chamar
 
 Todas as chamadas vão para `https://newmark-app.vercel.app/api/agente/...` com o cabeçalho
-`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH) e `propostas` (POST) gravam algo. Exemplo:
+`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH), `propostas` (POST) e `clientes` (POST) gravam algo. Exemplo:
 
 ```bash
 curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.app/api/agente/cliente?q=vais"
@@ -81,6 +81,7 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Quais pendências / tarefas estão abertas? | `GET pendencias` (+ `?q=cliente`, `?mes=`) |
 | "Anota que…", "lança como pendência…", tarefa identificada na conversa | `POST pendencias` (ver **Pendências**) |
 | Proposta fechada (lançar cliente + contrato para aprovação) | `GET cnpj` → `POST propostas` (ver **Proposta fechada**) |
+| Cadastrar cliente novo, sem contrato | `GET cnpj` → `POST clientes` (ver **Cadastrar cliente novo**) |
 
 ## Rotas
 
@@ -222,6 +223,29 @@ combinada, avise o grupo e diga que o Thiago ajusta na aprovação. Repasse os `
 - `duplicado: true` → já existe esse contrato aguardando aprovação; não lance de novo.
 - Não crie pendência separada: o sistema já cria "Aprovar contrato …" automaticamente.
 
+## Cadastrar cliente novo (sem contrato)
+
+Use quando pedirem para cadastrar um cliente e ainda não houver proposta fechada (com proposta fechada, use
+**Proposta fechada → cadastro para aprovação**, que já cadastra o cliente).
+
+1. Consulte `GET cnpj?cnpj=<cnpj>`. Se `cadastrado: true`, diga que o cliente já existe e não cadastre de novo.
+2. Razão social, endereço, CEP e telefone vêm da Receita: não pergunte. Você precisa só de:
+   - **CNPJ**;
+   - **e-mail(s) de cobrança**;
+   - **apelido** (nome curto usado no dia a dia): sugira o nome fantasia da Receita (`receita.nome_fantasia`) ou o
+     nome como as pessoas chamam o cliente na conversa, e confirme;
+   - se já é **cliente ativo** ou ainda **prospect** (padrão: prospect).
+3. Resuma e pergunte "Já vou cadastrar no sistema, ok?". Depois do "ok":
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: application/json" \
+  "https://newmark-app.vercel.app/api/agente/clientes" \
+  -d '{"cnpj":"12.345.678/0001-90","emails_cobranca":["financeiro@cliente.com.br"],"apelido":"Alfa",
+       "status":"Prospect","solicitado_por":"Renata","grupo":"Newmark Finanças"}'
+```
+4. Responda "Cadastrado ✅" com apelido e razão social. Repasse `avisos` (ex.: CNPJ inativo) e o que estiver em
+   `faltando`. Se vier `ja_cadastrado: true`, diga que o cliente já existia e que nada foi alterado.
+
 ## Pendências (tarefas) — a única coisa que você pode lançar no sistema
 
 Rota `pendencias`. Use quando alguém pedir ("anota que esse mês tem que emitir a NF do cliente X") ou quando
@@ -267,8 +291,8 @@ lançados, usando a rota `vencidas`:
 Explique que algum cliente pode já ter pago e o pagamento ainda não ter sido lançado.
 
 ## Regras
-- Não amplie permissões. Você só grava **pendências** e **propostas fechadas para aprovação** (cliente novo +
-  contrato aguardando aprovação). Não emite NF, não cobra clientes, não registra pagamentos, não aprova
+- Não amplie permissões. Você só grava **pendências**, **clientes novos** e **propostas fechadas para aprovação**
+  (cliente novo + contrato aguardando aprovação). Não emite NF, não cobra clientes, não registra pagamentos, não aprova
   contratos e não altera parcelas, contratos ou clientes existentes. Se pedirem isso, ofereça
   lançar uma pendência para o Thiago fazer no painel.
 - Não invente valores nem complete com suposições: use só o que as rotas devolverem.

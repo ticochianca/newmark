@@ -34,6 +34,9 @@ export default function ClientesModule() {
 
   // Quick prospect modal state
   const [prospectModal, setProspectModal] = useState(false);
+  // Preenchimento automático (Receita / NF / cartão CNPJ)
+  const [autoPreenchendo, setAutoPreenchendo] = useState(false);
+  const [autoMsg, setAutoMsg] = useState(null); // { tipo: 'ok' | 'erro', texto }
   const [prospectApelido, setProspectApelido] = useState('');
   const [prospectFile, setProspectFile] = useState(null);
   const [prospectSaving, setProspectSaving] = useState(false);
@@ -96,7 +99,54 @@ export default function ClientesModule() {
     setBairro(''); setCidade(''); setEstado(''); setCep(''); setTelefone('');
     setPropostaFile(null); setPropostaUrlAtual('');
     setEditingClienteId(null);
+    setAutoMsg(null);
     setIsModalOpen(true);
+  };
+
+  // Preenche o formulário com os dados da Receita; só sobrescreve campos vazios de e-mail
+  const aplicarDadosReceita = (dados, emailsDoc = []) => {
+    const c = dados?.cliente || {};
+    if (c.nome) setNome(c.nome);
+    if (c.cnpj) setCnpj(c.cnpj);
+    if (!apelido && c.apelido_sugerido) setApelido(c.apelido_sugerido);
+    setEndereco(c.endereco || ''); setNumeroEndereco(c.numero_endereco || ''); setComplementoEndereco(c.complemento_endereco || '');
+    setBairro(c.bairro || ''); setCidade(c.cidade || ''); setEstado(c.estado || ''); setCep(c.cep || ''); setTelefone(c.telefone || '');
+    const atuais = emailsCobranca.filter(e => e.trim());
+    const novos = emailsDoc.filter(e => !atuais.includes(e));
+    if (novos.length) setEmailsCobranca([...atuais, ...novos]);
+  };
+
+  const buscarNaReceita = async () => {
+    setAutoPreenchendo(true); setAutoMsg(null);
+    try {
+      const res = await apiFetch('/api/clientes/receita', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cnpj }) });
+      const json = await res.json();
+      if (!res.ok) { setAutoMsg({ tipo: 'erro', texto: json.error }); return; }
+      aplicarDadosReceita(json);
+      setAutoMsg(json.existente
+        ? { tipo: 'erro', texto: `Este CNPJ já está cadastrado como ${json.existente.apelido || json.existente.nome}.` }
+        : { tipo: 'ok', texto: `Dados da Receita preenchidos${json.situacao && json.situacao !== 'ATIVA' ? ` (situação: ${json.situacao})` : ''}. Confira e complete o e-mail de cobrança.` });
+    } finally { setAutoPreenchendo(false); }
+  };
+
+  const lerDocumento = async (file) => {
+    if (!file) return;
+    setAutoPreenchendo(true); setAutoMsg(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await apiFetch('/api/clientes/documento', { method: 'POST', body: fd });
+      const json = await res.json();
+      if (!res.ok) { setAutoMsg({ tipo: 'erro', texto: json.error }); return; }
+      if (json.receita) aplicarDadosReceita(json.receita, json.emails || []);
+      else { setCnpj(json.cnpj); if (json.emails?.length) setEmailsCobranca(json.emails); }
+      const origem = json.tipo === 'nf' ? 'da NF' : json.tipo === 'cartao_cnpj' ? 'do cartão CNPJ' : 'do documento';
+      setAutoMsg(json.existente
+        ? { tipo: 'erro', texto: `O CNPJ ${origem} já está cadastrado como ${json.existente.apelido || json.existente.nome}.` }
+        : { tipo: json.receita ? 'ok' : 'erro', texto: json.receita
+            ? `CNPJ ${origem} lido e dados da Receita preenchidos.${json.emails?.length ? '' : ' Complete o e-mail de cobrança.'}`
+            : `Li o CNPJ ${origem}, mas a Receita não respondeu (${json.aviso}). Preencha o restante manualmente.` });
+    } finally { setAutoPreenchendo(false); }
   };
 
   const openEditModal = (cliente) => {
@@ -322,6 +372,21 @@ export default function ClientesModule() {
           </div>
           <div className="modal-body">
             <form id="form-cliente" onSubmit={handleSaveCliente}>
+              {!editingClienteId && (
+                <div style={{ border: '1px dashed var(--border-strong)', borderRadius: '8px', padding: '12px 14px', marginBottom: '18px', background: 'var(--bg-subtle)', display: 'grid', gap: '10px' }}>
+                  <div style={{ fontWeight: 700, color: 'var(--secondary)' }}>Preencher automaticamente</div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <label className="btn btn-secondary" style={{ marginBottom: 0 }}>
+                      Enviar NF ou cartão CNPJ (PDF)
+                      <input type="file" accept="application/pdf,.pdf" style={{ display: 'none' }} disabled={autoPreenchendo}
+                        onChange={e => { lerDocumento(e.target.files[0]); e.target.value = ''; }} />
+                    </label>
+                    <span className="sub-text">ou digite o CNPJ abaixo e clique em “Buscar na Receita”.</span>
+                  </div>
+                  {autoPreenchendo && <div className="sub-text" aria-live="polite">Lendo e consultando a Receita…</div>}
+                  {autoMsg && <div aria-live="polite" style={{ fontSize: '13px', fontWeight: 600, color: autoMsg.tipo === 'ok' ? 'var(--success)' : 'var(--warning)' }}>{autoMsg.texto}</div>}
+                </div>
+              )}
               <div className="form-group">
                 <label>Apelido</label>
                 <input type="text" className="form-control" placeholder="Nome curto ou fantasia" value={apelido} onChange={e => setApelido(e.target.value)} required />
@@ -331,9 +396,16 @@ export default function ClientesModule() {
                 <input type="text" className="form-control" placeholder="Razão social completa" value={nome} onChange={e => setNome(e.target.value)} required />
               </div>
               <div className="form-row">
-                <div className="form-group">
-                  <label>CNPJ</label>
-                  <input type="text" className="form-control" placeholder="00.000.000/0000-00" value={cnpj} onChange={e => setCnpj(e.target.value)} />
+                <div className="form-group" style={{ flex: 2 }}>
+                  <label htmlFor="cliente-cnpj">CNPJ</label>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <input id="cliente-cnpj" type="text" inputMode="numeric" className="form-control" style={{ minWidth: '170px' }} placeholder="00.000.000/0000-00" value={cnpj} onChange={e => setCnpj(e.target.value)} />
+                    {!editingClienteId && (
+                      <button type="button" className="btn btn-secondary" disabled={autoPreenchendo || cnpj.replace(/\D/g, '').length !== 14} onClick={buscarNaReceita}>
+                        Buscar na Receita
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="form-group">
                   <label>Status</label>
