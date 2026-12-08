@@ -4,6 +4,7 @@
 import { useState, useEffect, useMemo, Fragment } from 'react';
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiFetch';
+import { IconeCopiar, IconeRelogio, IconeSincronizar, IconeBaixar, IconeEnviar, IconeLapis, IconeEmail, IconeFechar, IconeMais } from '@/components/Icones';
 
 const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 
@@ -119,12 +120,12 @@ export default function EmissoesModule() {
         chave: 'b-' + b.id, tipo: 'boleto', id: b.id, pagador_nome: b.pagador_nome, pagador_cpf_cnpj: b.pagador_cpf_cnpj,
         valor: Number(b.valor_recebido ?? b.valor_nominal ?? 0), data: b.data_situacao, recebido: ['RECEBIDO', 'MARCADO_RECEBIDO'].includes(b.situacao),
         forma: b.origem_recebimento === 'PIX' ? 'Pix' : 'Boleto', raw: b,
-        detalhe: `Boleto nº ${b.seu_numero || '-'} · venc. ${b.data_vencimento ? new Date(b.data_vencimento + 'T12:00:00').toLocaleDateString('pt-BR') : '-'} · ${b.situacao}`,
+        detalhe: `Boleto nº ${b.seu_numero || '-'}${b.data_vencimento ? `, vence ${new Date(b.data_vencimento + 'T12:00:00').toLocaleDateString('pt-BR')}` : ''}${['RECEBIDO', 'MARCADO_RECEBIDO'].includes(b.situacao) ? '' : `, situação no Inter: ${b.situacao.toLowerCase().replace(/_/g, ' ')}`}. Sem NF ou parcela correspondente no painel.`,
       })),
       ...((pix.error ? [] : pix.data) || []).map(x => ({
         chave: 'p-' + x.id, tipo: 'pix', id: x.id, pagador_nome: x.pagador_nome, pagador_cpf_cnpj: x.pagador_cpf_cnpj,
         valor: Number(x.valor), data: x.data_transacao, recebido: true, forma: 'Pix', raw: x,
-        detalhe: `Pix recebido${x.descricao ? ' · ' + x.descricao : ''} · nenhuma parcela em aberto nesse valor`,
+        detalhe: `${x.descricao ? `“${x.descricao}”. ` : ''}Nenhuma parcela em aberto desse cliente nesse valor.`,
       })),
     ].sort((a, b) => (a.data || '').localeCompare(b.data || ''));
     setInterPendentes(itens);
@@ -1379,192 +1380,172 @@ export default function EmissoesModule() {
 
   // ─── render ───────────────────────────────────────────────────────────────
 
+  // Rótulos da tela (só apresentação)
+  const FILTROS_STATUS = [
+    { valor: 'pendentes', label: 'Todos pendentes' },
+    { valor: 'sem_nf', label: 'Sem NF', n: countSemNF },
+    { valor: 'sem_nf_autorizada', label: 'Sem NF, emissão autorizada' },
+    { valor: 'nf_ok', label: 'NF ok, sem boleto', n: countNFok },
+    { valor: 'todos', label: 'Todos, incluindo pagos' },
+  ];
+  const fmtReais = (v) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtDataBR = (d) => new Date(d + 'T12:00:00').toLocaleDateString('pt-BR');
+  const totalAtencao = pendencias.length + interPendentes.length;
+
   return (
     <section className="content-area active">
 
-      {/* Header */}
-      <div style={{ display: 'flex', gap: '12px', marginBottom: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
-        <h2 style={{ marginRight: 'auto', color: 'var(--secondary)', fontSize: '18px' }}>Controle de Emissões</h2>
-        <button className="btn btn-secondary" style={{ fontSize: '13px' }} onClick={sincronizarInter} disabled={interSincronizando} title="Busca no Banco Inter os boletos e Pix dos últimos 45 dias e registra os pagamentos identificados">
-          {interSincronizando ? 'Sincronizando...' : '🔄 Sincronizar com Inter'}
+      {/* Ações */}
+      <div className="toolbar" style={{ justifyContent: 'flex-end' }}>
+        <button className="btn btn-secondary" onClick={sincronizarInter} disabled={interSincronizando} title="Busca no Banco Inter os boletos e Pix dos últimos 45 dias e registra os pagamentos identificados">
+          <IconeSincronizar />{interSincronizando ? 'Sincronizando…' : 'Sincronizar com Inter'}
         </button>
-        <button className="btn btn-secondary" style={{ fontSize: '13px', backgroundColor: '#f97316', borderColor: '#ea580c', color: '#fff' }} onClick={handleAbrirExportModal}>
-          ⬇ Exportar Lote Inter (Excel)
-        </button>
-        <label className="btn btn-secondary" style={{ fontSize: '13px', cursor: 'pointer', marginBottom: 0 }}>
-          {importando ? 'Importando...' : '⬆ Importar Preenchido'}
+        <label className="btn btn-secondary" style={{ marginBottom: 0 }}>
+          <IconeEnviar />{importando ? 'Importando…' : 'Importar planilha preenchida'}
           <input type="file" accept=".csv,.xlsx" style={{ display: 'none' }} onChange={e => { handleImportarParcelas(e.target.files[0]); e.target.value = ''; }} disabled={importando} />
         </label>
-        <button className="btn btn-secondary" style={{ fontSize: '13px' }} onClick={() => openBulkModal('nf')}>
-          ⬆ Upload NFs em Lote
+        <button className="btn btn-secondary" onClick={() => openBulkModal('nf')}>
+          <IconeEnviar />NFs em lote
         </button>
-        <button className="btn btn-secondary" style={{ fontSize: '13px' }} onClick={() => openBulkModal('boleto')}>
-          ⬆ Upload Boletos em Lote
+        <button className="btn btn-secondary" onClick={() => openBulkModal('boleto')}>
+          <IconeEnviar />Boletos em lote
         </button>
-        <button className="btn btn-secondary" style={{ fontSize: '13px' }} onClick={openAjustarModal}>
-          ✏️ Ajustar Lançamentos
+        <button className="btn btn-secondary" onClick={openAjustarModal}>
+          <IconeLapis />Ajustar lançamentos
         </button>
-        {countSemNF > 0 && (
-          <span style={{ backgroundColor: '#fef2f2', color: '#ef4444', border: '1px solid #fecaca', borderRadius: '12px', padding: '2px 12px', fontSize: '12px', fontWeight: 600 }}>
-            {countSemNF} sem NF
-          </span>
-        )}
-        {countNFok > 0 && (
-          <span style={{ backgroundColor: '#fffbeb', color: '#d97706', border: '1px solid #fde68a', borderRadius: '12px', padding: '2px 12px', fontSize: '12px', fontWeight: 600 }}>
-            {countNFok} sem boleto
-          </span>
-        )}
+        <button className="btn btn-primary" onClick={handleAbrirExportModal}>
+          <IconeBaixar />Exportar lote para o Inter
+        </button>
       </div>
 
-      {/* Filtros + toggle de visão */}
-      <div style={{ display: 'flex', gap: '12px', marginBottom: '20px', alignItems: 'center', flexWrap: 'wrap' }}>
-        <select className="form-control" style={{ width: '150px' }} value={mes} onChange={e => setMes(Number(e.target.value))}>
+      {/* Precisa de atenção: pendências (tarefas) e pendências do Banco Inter */}
+      <div className="attention">
+        <div className="attention-head">
+          <h3>Precisa de atenção</h3>
+          <span className="sub">{totalAtencao === 0 ? 'Nada pendente' : `${totalAtencao} ${totalAtencao === 1 ? 'item' : 'itens'}`}</span>
+          <button className="btn btn-secondary" onClick={() => setNovaPendencia(novaPendencia ? null : { titulo: '', cliente: '', mes: '', valor: '' })}>
+            {novaPendencia ? 'Fechar' : <><IconeMais />Nova pendência</>}
+          </button>
+        </div>
+
+        {novaPendencia && (
+          <div className="attention-form">
+            <input className="form-control" aria-label="O que fazer" style={{ flex: 2, minWidth: '220px' }} placeholder="O que fazer, ex.: Emitir NF da 1ª parcela" value={novaPendencia.titulo} onChange={e => setNovaPendencia({ ...novaPendencia, titulo: e.target.value })} />
+            <input className="form-control" aria-label="Cliente" style={{ flex: 1, minWidth: '150px' }} placeholder="Cliente" value={novaPendencia.cliente} onChange={e => setNovaPendencia({ ...novaPendencia, cliente: e.target.value })} />
+            <input type="month" className="form-control" aria-label="Mês de referência" style={{ width: '160px' }} value={novaPendencia.mes} onChange={e => setNovaPendencia({ ...novaPendencia, mes: e.target.value })} />
+            <input className="form-control" aria-label="Valor" inputMode="decimal" style={{ width: '120px' }} placeholder="Valor" value={novaPendencia.valor} onChange={e => setNovaPendencia({ ...novaPendencia, valor: e.target.value })} />
+            <button className="btn btn-primary" onClick={salvarNovaPendencia}>Salvar pendência</button>
+          </div>
+        )}
+
+        {pendencias.map(p => {
+          const cliente = p.clientes ? (p.clientes.apelido || p.clientes.nome) : p.cliente_nome;
+          const detalhes = [
+            cliente && `${cliente}${p.clientes ? '' : ' (não cadastrado)'}`,
+            p.mes_referencia && new Date(p.mes_referencia + '-01T12:00:00').toLocaleString('pt-BR', { month: 'long', year: 'numeric' }),
+            p.valor != null && `R$ ${fmtReais(p.valor)}`,
+          ].filter(Boolean).join(', ');
+          const origem = `${p.origem === 'teco' ? 'Lançada pelo Teco' : 'Lançada no painel'}${p.solicitado_por ? ` a pedido de ${p.solicitado_por}` : ''}${p.grupo ? ` em ${p.grupo}` : ''}, ${new Date(p.created_at).toLocaleDateString('pt-BR')}`;
+          return (
+            <div key={p.id} className="att-row">
+              <span className={`kind ${p.tipo === 'aprovar_contrato' ? 'kind-contract' : 'kind-task'}`}>
+                {p.tipo === 'aprovar_contrato' ? 'Contrato novo' : 'Pendência'}
+              </span>
+              <div className="att-main">
+                <span className="att-title">{p.titulo}{detalhes ? `: ${detalhes}` : ''}</span>
+                <span className="att-meta">{origem}{p.detalhes ? `. ${p.detalhes}` : ''}</span>
+              </div>
+              <div className="att-actions">
+                {p.tipo === 'aprovar_contrato' ? (
+                  <span className="hint">Revise e aprove em Contratos</span>
+                ) : (
+                  <>
+                    <button className="btn btn-secondary" onClick={() => fecharPendencia(p, 'cancelada')}>Cancelar</button>
+                    <button className="btn btn-primary" onClick={() => fecharPendencia(p, 'concluida')}>Concluir</button>
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })}
+
+        {interPendentes.map(item => {
+          const doc = (item.pagador_cpf_cnpj || '').replace(/\D/g, '');
+          const doCliente = interParcelasAbertas.filter(p => {
+            const c = (p.contratos?.clientes?.cnpj || '').replace(/\D/g, '');
+            return doc && c && (c === doc || c.slice(0, 8) === doc.slice(0, 8));
+          });
+          const opcoes = doCliente.length ? doCliente : interParcelasAbertas;
+          return (
+            <div key={item.chave} className="att-row">
+              <span className="kind kind-bank">{item.tipo === 'pix' ? 'Pix no Inter' : 'Boleto no Inter'}</span>
+              <div className="att-main">
+                <span className="att-title">
+                  {item.pagador_nome}: <span className="money"><span className="cur">R$</span>{fmtReais(item.valor)}</span>
+                  {item.data && <span className="att-meta" style={{ fontWeight: 600 }}>{item.recebido ? ', recebido em ' : ', '}{fmtDataBR(item.data)}</span>}
+                </span>
+                <span className="att-meta">{item.detalhe}</span>
+                <select className="form-control" aria-label="Parcela correspondente" style={{ marginTop: '6px', maxWidth: '560px' }} value={interEscolha[item.chave] || ''} onChange={e => setInterEscolha(prev => ({ ...prev, [item.chave]: e.target.value }))}>
+                  <option value="">{doCliente.length ? 'Escolha a parcela correspondente…' : 'Cliente não encontrado: escolha a parcela…'}</option>
+                  {opcoes.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.contratos?.clientes?.apelido || p.contratos?.clientes?.nome}, {p.contratos?.titulo}, vence {fmtDataBR(p.data_vencimento)}, R$ {fmtReais(p.valor)}{p.nf_numero ? `, NF ${p.nf_numero}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="att-actions">
+                <button className="btn btn-secondary" onClick={() => ignorarPendenciaInter(item)}>Ignorar</button>
+                <button className="btn btn-primary" onClick={() => resolverPendenciaInter(item)}>
+                  {item.recebido ? 'Vincular e marcar paga' : 'Vincular'}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Período e situação */}
+      <div className="toolbar" style={{ marginBottom: '14px' }}>
+        <select className="form-control" aria-label="Mês" style={{ width: '150px' }} value={mes} onChange={e => setMes(Number(e.target.value))}>
           {MESES.map((m, i) => <option key={i + 1} value={i + 1}>{m}</option>)}
         </select>
-        <select className="form-control" style={{ width: '90px' }} value={ano} onChange={e => setAno(Number(e.target.value))}>
+        <select className="form-control" aria-label="Ano" style={{ width: '96px' }} value={ano} onChange={e => setAno(Number(e.target.value))}>
           {anosDisponiveis.map(y => <option key={y} value={y}>{y}</option>)}
         </select>
-        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px', color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
+        <label className="check-label">
           <input type="checkbox" checked={incluirAtrasadas} onChange={e => setIncluirAtrasadas(e.target.checked)} />
           Incluir em atraso
         </label>
-        <select className="form-control" style={{ width: '200px' }} value={filtroStatus} onChange={e => setFiltroStatus(e.target.value)}>
-          <option value="pendentes">Todos pendentes</option>
-          <option value="sem_nf">Sem NF</option>
-          <option value="sem_nf_autorizada">Sem NF, emissão autorizada</option>
-          <option value="nf_ok">NF ok, sem boleto</option>
-          <option value="todos">Todos (incl. pagos)</option>
-        </select>
-      </div>
-
-      {/* ── Pendências (tarefas) ───────────────────────────────────────────────────────────────── */}
-      <div className="table-container" style={{ marginBottom: '16px', border: '1px solid #c7d2fe', backgroundColor: '#eef2ff', padding: '12px 16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: pendencias.length || novaPendencia ? '8px' : 0 }}>
-          <div style={{ fontWeight: 700, color: '#3730a3', fontSize: '14px' }}>📝 Pendências ({pendencias.length})</div>
-          <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '2px 8px', marginLeft: 'auto' }} onClick={() => setNovaPendencia(novaPendencia ? null : { titulo: '', cliente: '', mes: '', valor: '' })}>
-            {novaPendencia ? 'Fechar' : '+ Nova'}
-          </button>
+        <div className="seg" role="group" aria-label="Filtrar parcelas por situação" style={{ marginBottom: 0, marginLeft: '8px' }}>
+          {FILTROS_STATUS.map(f => (
+            <button key={f.valor} type="button" aria-pressed={filtroStatus === f.valor} onClick={() => setFiltroStatus(f.valor)}>
+              {f.label}{f.n > 0 && <span className="n">{f.n}</span>}
+            </button>
+          ))}
         </div>
-        {novaPendencia && (
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
-            <input className="form-control" style={{ flex: 2, minWidth: '200px', fontSize: '12px' }} placeholder="O que fazer (ex.: Emitir NF da 1ª parcela)" value={novaPendencia.titulo} onChange={e => setNovaPendencia({ ...novaPendencia, titulo: e.target.value })} />
-            <input className="form-control" style={{ flex: 1, minWidth: '140px', fontSize: '12px' }} placeholder="Cliente" value={novaPendencia.cliente} onChange={e => setNovaPendencia({ ...novaPendencia, cliente: e.target.value })} />
-            <input type="month" className="form-control" style={{ width: '150px', fontSize: '12px' }} value={novaPendencia.mes} onChange={e => setNovaPendencia({ ...novaPendencia, mes: e.target.value })} />
-            <input className="form-control" style={{ width: '110px', fontSize: '12px' }} placeholder="Valor" value={novaPendencia.valor} onChange={e => setNovaPendencia({ ...novaPendencia, valor: e.target.value })} />
-            <button className="btn btn-primary" style={{ fontSize: '12px', padding: '4px 12px' }} onClick={salvarNovaPendencia}>Salvar</button>
-          </div>
-        )}
-        {pendencias.map(p => (
-          <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 0', borderTop: '1px solid #c7d2fe', fontSize: '12px' }}>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontWeight: 600, color: 'var(--secondary)' }}>
-                {p.titulo}
-                {(p.clientes || p.cliente_nome) && <span> · {p.clientes ? (p.clientes.apelido || p.clientes.nome) : p.cliente_nome}{!p.clientes && <span style={{ fontSize: '10px', color: '#b45309' }}> (não cadastrado)</span>}</span>}
-                {p.mes_referencia && <span> · {new Date(p.mes_referencia + '-01T12:00:00').toLocaleString('pt-BR', { month: 'long', year: 'numeric' })}</span>}
-                {p.valor != null && <span> · R$ {Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>}
-              </div>
-              <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                {p.origem === 'teco' ? '🤖 Lançada pelo Teco' : 'Lançada no painel'}{p.solicitado_por ? ` · pedido de ${p.solicitado_por}` : ''}{p.grupo ? ` · ${p.grupo}` : ''} · {new Date(p.created_at).toLocaleDateString('pt-BR')}
-                {p.detalhes ? ` · ${p.detalhes}` : ''}
-              </div>
-            </div>
-            {p.tipo === 'aprovar_contrato' ? (
-              <span style={{ fontSize: '11px', fontWeight: 600, color: '#3730a3' }}>Revise e aprove na tela de Contratos</span>
-            ) : (
-              <>
-                <button className="btn btn-primary" style={{ fontSize: '11px', padding: '2px 8px' }} onClick={() => fecharPendencia(p, 'concluida')}>Concluir</button>
-                <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '2px 8px' }} onClick={() => fecharPendencia(p, 'cancelada')}>Cancelar</button>
-              </>
-            )}
-          </div>
-        ))}
       </div>
-
-      {/* ── Pendências do Inter ────────────────────────────────────────────────────────────────── */}
-      {interPendentes.length > 0 && (
-        <div className="table-container" style={{ marginBottom: '16px', border: '1px solid #fcd34d', backgroundColor: '#fffbeb', padding: '12px 16px' }}>
-          <div style={{ fontWeight: 700, color: '#92400e', fontSize: '14px', marginBottom: '4px' }}>
-            ⚠️ Pendências do Inter ({interPendentes.length})
-          </div>
-          <div style={{ fontSize: '11px', color: '#92400e', marginBottom: '8px' }}>
-            Boletos sem NF/parcela correspondente no painel e Pix de clientes sem parcela em aberto no mesmo valor. Escolha a parcela ou ignore.
-          </div>
-          <table style={{ width: '100%', fontSize: '12px' }}>
-            <thead>
-              <tr>
-                <th style={{ textAlign: 'left' }}>Pagador (Inter)</th>
-                <th style={{ textAlign: 'right' }}>Valor</th>
-                <th style={{ textAlign: 'center' }}>{'Data'}</th>
-                <th style={{ textAlign: 'left' }}>Parcela no painel</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {interPendentes.map(item => {
-                const doc = (item.pagador_cpf_cnpj || '').replace(/\D/g, '');
-                const doCliente = interParcelasAbertas.filter(p => {
-                  const c = (p.contratos?.clientes?.cnpj || '').replace(/\D/g, '');
-                  return doc && c && (c === doc || c.slice(0, 8) === doc.slice(0, 8));
-                });
-                const opcoes = doCliente.length ? doCliente : interParcelasAbertas;
-                return (
-                  <tr key={item.chave}>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>
-                        {item.pagador_nome}{' '}
-                        <span style={{ fontSize: '9px', fontWeight: 700, padding: '1px 5px', borderRadius: '4px', backgroundColor: item.tipo === 'pix' ? '#ccfbf1' : '#e0e7ff', color: item.tipo === 'pix' ? '#0f766e' : '#3730a3' }}>{item.tipo === 'pix' ? 'PIX' : 'BOLETO'}</span>
-                      </div>
-                      <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{item.detalhe}</div>
-                    </td>
-                    <td style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>R$ {item.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</td>
-                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      {item.data ? new Date(item.data + 'T12:00:00').toLocaleDateString('pt-BR') : '-'}
-                      {item.recebido && <div style={{ fontSize: '9px', color: '#15803d', fontWeight: 700 }}>RECEBIDO</div>}
-                    </td>
-                    <td>
-                      <select className="form-control" style={{ fontSize: '12px', padding: '2px 4px' }} value={interEscolha[item.chave] || ''} onChange={e => setInterEscolha(prev => ({ ...prev, [item.chave]: e.target.value }))}>
-                        <option value="">{doCliente.length ? 'Escolha a parcela...' : 'Cliente não encontrado — escolha a parcela...'}</option>
-                        {opcoes.map(p => (
-                          <option key={p.id} value={p.id}>
-                            {p.contratos?.clientes?.apelido || p.contratos?.clientes?.nome} · {p.contratos?.titulo} · venc. {new Date(p.data_vencimento + 'T12:00:00').toLocaleDateString('pt-BR')} · R$ {Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}{p.nf_numero ? ` · NF ${p.nf_numero}` : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <button className="btn btn-primary" style={{ fontSize: '11px', padding: '2px 8px', marginRight: '4px' }} onClick={() => resolverPendenciaInter(item)}>
-                        {item.recebido ? 'Vincular e marcar paga' : 'Vincular'}
-                      </button>
-                      <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '2px 8px' }} onClick={() => ignorarPendenciaInter(item)}>Ignorar</button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
 
       {/* ── Tabela Unificada (Agrupada por Cliente) ───────────────────────────────────────────────── */}
       <div className="table-container">
         <table>
           <thead>
             <tr>
-              <th>Cliente / Parcela</th>
-              <th style={{ textAlign: 'center' }}>Competência</th>
+              <th>Serviço</th>
+              <th>Competência</th>
               <th style={{ textAlign: 'right' }}>Valor</th>
-              <th style={{ textAlign: 'center' }}>Vencimento</th>
-              <th style={{ textAlign: 'center' }}>Nota Fiscal</th>
-              <th style={{ textAlign: 'center' }}>Boleto</th>
-              <th style={{ textAlign: 'center' }}>E-mail</th>
-              <th></th>
+              <th>Vencimento</th>
+              <th>Nota fiscal</th>
+              <th>Boleto</th>
+              <th>E-mail</th>
+              <th><span className="sr-only">Ações</span></th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan="8" style={{ textAlign: 'center', padding: '40px' }}>Carregando...</td></tr>
+              <tr><td colSpan="8" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>Carregando parcelas…</td></tr>
             ) : parcelasFiltradas.length === 0 ? (
-              <tr><td colSpan="8" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>Nenhuma parcela encontrada para este período.</td></tr>
+              <tr><td colSpan="8" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>Nenhuma parcela neste período com esse filtro.</td></tr>
             ) : (() => {
               // Agrupa parcelas filtradas
               const grouped = {};
@@ -1595,156 +1576,135 @@ export default function EmissoesModule() {
 
               return groupedArray.map(grupo => {
                 const { cliente, parcelas: gParcelas } = grupo;
+                const semNF = gParcelas.filter(p => !p.nf_numero && p.status !== 'Paga');
+                const aguardando = semNF.some(p => p.aguardando_confirmacao_emissao);
                 return (
                   <Fragment key={cliente?.id || Math.random()}>
-                    {/* Linha do Cliente (Header) */}
-                    <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid var(--border)' }}>
-                      <td colSpan="7" style={{ padding: '6px 16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <strong style={{ color: 'var(--secondary)', fontSize: '13px' }}>{cliente?.apelido || cliente?.nome}</strong>
-                          <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>({gParcelas.length})</span>
+                    {/* Linha do cliente */}
+                    <tr className="grp-row">
+                      <td colSpan="7">
+                        <div className="grp-head">
+                          <span className="grp-name">{cliente?.apelido || cliente?.nome}</span>
+                          <span className="grp-count">{gParcelas.length} {gParcelas.length === 1 ? 'parcela' : 'parcelas'}</span>
                           {cliente?.cnpj ? (
-                            <span style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                              CNPJ: <span style={{ fontFamily: 'monospace', color: 'var(--text-main)' }}>{formatCnpj(cliente.cnpj)}</span>
-                              <button
-                                title="Copiar CNPJ (só números)"
-                                onClick={() => navigator.clipboard.writeText(cliente.cnpj.replace(/\D/g, ''))}
-                                style={{ background: '#f1f5f9', border: '1px solid var(--border)', borderRadius: '4px', cursor: 'pointer', padding: '1px 5px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1 }}
-                              >
-                                ⎘
+                            <span className="grp-doc">
+                              CNPJ {formatCnpj(cliente.cnpj)}
+                              <button type="button" className="icon-btn" aria-label="Copiar CNPJ (só números)" title="Copiar CNPJ (só números)" onClick={() => navigator.clipboard.writeText(cliente.cnpj.replace(/\D/g, ''))}>
+                                <IconeCopiar />
                               </button>
                             </span>
                           ) : (
-                            <span style={{ fontSize: '10px', color: '#b45309' }}>sem CNPJ cadastrado</span>
+                            <span className="tag tag-warn">Sem CNPJ cadastrado</span>
                           )}
-                          {(() => {
-                            const semNF = gParcelas.filter(p => !p.nf_numero && p.status !== 'Paga');
-                            if (semNF.length === 0) return null;
-                            const aguardando = semNF.some(p => p.aguardando_confirmacao_emissao);
-                            return (
-                              <>
-                                <button
-                                  title={aguardando ? 'Aguardando confirmação para emissão — clique para autorizar' : 'Marcar como aguardando confirmação para emissão'}
-                                  onClick={() => toggleAguardandoConfirmacao(gParcelas)}
-                                  style={{ background: aguardando ? '#fef3c7' : '#f1f5f9', border: `1px solid ${aguardando ? '#fcd34d' : 'var(--border)'}`, borderRadius: '4px', cursor: 'pointer', padding: '1px 5px', fontSize: '11px', lineHeight: 1, filter: aguardando ? 'none' : 'grayscale(1)', opacity: aguardando ? 1 : 0.6 }}
-                                >
-                                  🕒
-                                </button>
-                                {aguardando && (
-                                  <span style={{ fontSize: '9px', color: '#b45309', fontWeight: 700, backgroundColor: '#fef3c7', padding: '1px 5px', borderRadius: '4px' }}>AGUARDANDO CONFIRMAÇÃO</span>
-                                )}
-                              </>
-                            );
-                          })()}
-                          {gParcelas.some(p => isOverdue(p)) && (
-                            <span style={{ fontSize: '9px', color: '#ef4444', fontWeight: 700, backgroundColor: '#fef2f2', padding: '1px 5px', borderRadius: '4px' }}>EM ATRASO</span>
+                          {semNF.length > 0 && (
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              aria-pressed={aguardando}
+                              aria-label={aguardando ? 'Aguardando confirmação para emissão. Clique para autorizar' : 'Marcar como aguardando confirmação para emissão'}
+                              title={aguardando ? 'Aguardando confirmação para emissão. Clique para autorizar' : 'Marcar como aguardando confirmação para emissão'}
+                              onClick={() => toggleAguardandoConfirmacao(gParcelas)}
+                            >
+                              <IconeRelogio />
+                            </button>
                           )}
+                          {aguardando && semNF.length > 0 && <span className="tag tag-warn">Aguardando confirmação</span>}
+                          {gParcelas.some(p => isOverdue(p)) && <span className="tag tag-late">Em atraso</span>}
                         </div>
                       </td>
-                      <td style={{ textAlign: 'right', padding: '4px 16px' }}>
+                      <td style={{ textAlign: 'right' }}>
                         <button
-                          className="btn btn-primary"
-                          style={{ fontSize: '10px', padding: '2px 8px', whiteSpace: 'nowrap' }}
+                          className="btn btn-secondary"
+                          style={{ padding: '4px 10px', fontSize: '13px' }}
                           onClick={() => openEmailModal({ cliente, parcelas: parcelasGroupedByCliente.find(g => g.cliente?.id === cliente?.id)?.parcelas || gParcelas })}
                         >
-                          ✉ E-mail Geral
+                          <IconeEmail />E-mail geral
                         </button>
                       </td>
                     </tr>
-                    {/* Linhas das Parcelas */}
+                    {/* Parcelas do cliente */}
                     {gParcelas.map(p => {
                       const nfSt = getNFStatus(p);
                       const bolSt = getBoletoStatus(p);
                       const overdue = isOverdue(p);
                       const { numeroParcela, totalParcelas } = parcelaIndexMap[p.id] || {};
                       const descricaoNF = resolveDescricaoNF(p, numeroParcela, totalParcelas);
+                      const ret = getRetencaoNF(p);
                       return (
                         <tr key={p.id} style={{ opacity: p.status === 'Paga' ? 0.55 : 1 }}>
-                          <td style={{ padding: '6px 8px 6px 24px' }}>
-                            <span style={{ fontSize: '12px', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <span style={{ color: 'var(--border)' }}>└</span>
-                              {p.contratos?.titulo}
-                              {(() => {
-                                const ret = getRetencaoNF(p);
-                                return (
-                                  <span
-                                    title="Como marcar o imposto ao emitir a NF. Depois que a NF é lida, mostra o valor e o % efetivamente retidos nela."
-                                    style={{ marginLeft: '6px', fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', whiteSpace: 'nowrap',
-                                      backgroundColor: ret.retido ? '#fef3c7' : '#f1f5f9', color: ret.retido ? '#b45309' : '#64748b', border: `1px solid ${ret.retido ? '#fcd34d' : 'var(--border)'}` }}
-                                  >
-                                    ISS: {ret.label}
-                                  </span>
-                                );
-                              })()}
-                            </span>
+                          <td style={{ minWidth: '260px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <span style={{ fontWeight: 700 }}>{p.contratos?.titulo}</span>
+                              <span
+                                className={`tag ${ret.retido ? 'tag-warn' : 'tag-neutral'}`}
+                                title="Como marcar o imposto ao emitir a NF. Depois que a NF é lida, mostra o valor e o % efetivamente retidos nela."
+                              >
+                                ISS: {ret.label}
+                              </span>
+                            </div>
                             {descricaoNF && (
-                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '6px', marginTop: '3px', marginLeft: '16px' }}>
-                                <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontStyle: 'italic', flex: 1, whiteSpace: 'pre-wrap', lineHeight: 1.4 }}>{descricaoNF}</span>
-                                <button
-                                  title="Copiar descrição"
-                                  onClick={() => navigator.clipboard.writeText(descricaoNF)}
-                                  style={{ background: '#f1f5f9', border: '1px solid var(--border)', borderRadius: '4px', cursor: 'pointer', padding: '3px 7px', fontSize: '13px', color: 'var(--text-muted)', flexShrink: 0, lineHeight: 1 }}
-                                  onMouseEnter={e => { e.currentTarget.style.background = 'var(--secondary)'; e.currentTarget.style.color = '#fff'; }}
-                                  onMouseLeave={e => { e.currentTarget.style.background = '#f1f5f9'; e.currentTarget.style.color = 'var(--text-muted)'; }}
-                                >
-                                  ⎘
+                              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '4px', marginTop: '4px' }}>
+                                <span className="sub-text" style={{ flex: 1, whiteSpace: 'pre-wrap', maxWidth: '62ch' }}>{descricaoNF}</span>
+                                <button type="button" className="icon-btn" aria-label="Copiar descrição da NF" title="Copiar descrição da NF" onClick={() => navigator.clipboard.writeText(descricaoNF)}>
+                                  <IconeCopiar />
                                 </button>
                               </div>
                             )}
                           </td>
-                          <td style={{ textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>{getMesPrestacao(p)}</td>
-                          <td style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap', fontSize: '12px' }}>
-                            R$ {Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                            <button
-                              title="Copiar valor da NF"
-                              onClick={() => navigator.clipboard.writeText(Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}
-                              style={{ marginLeft: '6px', background: '#f1f5f9', border: '1px solid var(--border)', borderRadius: '4px', cursor: 'pointer', padding: '1px 5px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1, fontWeight: 400 }}
-                            >
-                              ⎘
+                          <td style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{getMesPrestacao(p)}</td>
+                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <span className="money"><span className="cur">R$</span>{fmtReais(p.valor)}</span>
+                            <button type="button" className="icon-btn" aria-label="Copiar valor da NF" title="Copiar valor da NF" onClick={() => navigator.clipboard.writeText(fmtReais(p.valor))}>
+                              <IconeCopiar />
                             </button>
                           </td>
-                          <td style={{ textAlign: 'center' }}>
-                            <div style={{ fontSize: '12px' }}>{new Date(p.data_vencimento + 'T12:00:00').toLocaleDateString('pt-BR')}</div>
-                            {overdue && <div style={{ fontSize: '9px', color: '#ef4444', fontWeight: 700 }}>EM ATRASO</div>}
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            {fmtDataBR(p.data_vencimento)}
+                            {overdue && <div className="state state-late" style={{ fontSize: '12px' }}>Em atraso</div>}
                           </td>
-                          <td style={{ textAlign: 'center' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                              <span style={{ fontSize: '10px', fontWeight: 600, color: nfSt.color, backgroundColor: nfSt.bg, border: `1px solid ${nfSt.color}40`, borderRadius: '4px', padding: '0px 6px' }}>{nfSt.label}</span>
-                              {p.nf_numero && <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600 }}>#{p.nf_numero}</span>}
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <span className={`state ${p.nf_numero ? 'state-ok' : 'state-todo'}`}>{nfSt.label}</span>
+                              {p.nf_numero && <span className="sub-text">nº {p.nf_numero}</span>}
                               {p.nf_arquivo_url && (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                  <a href={p.nf_arquivo_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '10px', color: 'var(--secondary)', textDecoration: 'underline' }}>PDF</a>
-                                  <button type="button" onClick={(e) => { e.stopPropagation(); handleRemoverArquivo('nf', p); }} style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '12px', padding: '0 2px' }} title="Remover">&times;</button>
-                                </div>
+                                <>
+                                  <a className="file-link" href={p.nf_arquivo_url} target="_blank" rel="noopener noreferrer">PDF</a>
+                                  <button type="button" className="icon-btn danger" aria-label="Remover PDF da NF" title="Remover PDF da NF" onClick={(e) => { e.stopPropagation(); handleRemoverArquivo('nf', p); }}>
+                                    <IconeFechar />
+                                  </button>
+                                </>
                               )}
                             </div>
                           </td>
-                          <td style={{ textAlign: 'center' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                              <span style={{ fontSize: '10px', fontWeight: 600, color: bolSt.color, backgroundColor: bolSt.bg, border: `1px solid ${bolSt.color}40`, borderRadius: '4px', padding: '0px 6px' }}>{bolSt.label}</span>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <span className={`state ${p.boleto_arquivo_url ? 'state-ok' : 'state-todo'}`}>{bolSt.label}</span>
                               {p.boleto_arquivo_url && (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                  <a href={p.boleto_arquivo_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '10px', color: 'var(--secondary)', textDecoration: 'underline' }}>PDF</a>
-                                  <button type="button" onClick={(e) => { e.stopPropagation(); handleRemoverArquivo('boleto', p); }} style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '12px', padding: '0 2px' }} title="Remover">&times;</button>
-                                </div>
+                                <>
+                                  <a className="file-link" href={p.boleto_arquivo_url} target="_blank" rel="noopener noreferrer">PDF</a>
+                                  <button type="button" className="icon-btn danger" aria-label="Remover PDF do boleto" title="Remover PDF do boleto" onClick={(e) => { e.stopPropagation(); handleRemoverArquivo('boleto', p); }}>
+                                    <IconeFechar />
+                                  </button>
+                                </>
                               )}
                             </div>
                           </td>
-                          <td style={{ textAlign: 'center' }}>
-                            {p.email_enviado
-                              ? <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', fontSize: '11px', fontWeight: 600, color: '#10b981', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '4px', padding: '2px 8px', lineHeight: 1.3 }}>
-                                  <span>Enviado</span>
-                                  {p.email_enviado_em && (
-                                    <span style={{ fontWeight: 400, color: '#6ee7b7', fontSize: '10px' }}>
-                                      {new Date(p.email_enviado_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'America/Sao_Paulo' })}
-                                    </span>
-                                  )}
-                                </span>
-                              : <span style={{ fontSize: '11px', color: '#94a3b8', backgroundColor: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: '4px', padding: '1px 8px' }}>—</span>
-                            }
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            {p.email_enviado ? (
+                              <div style={{ display: 'grid' }}>
+                                <span className="state state-ok">Enviado</span>
+                                {p.email_enviado_em && (
+                                  <span className="sub-text" style={{ paddingLeft: '13px' }}>
+                                    {new Date(p.email_enviado_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', timeZone: 'America/Sao_Paulo' })}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="state state-todo">Não enviado</span>
+                            )}
                           </td>
-                          <td style={{ textAlign: 'right', padding: '8px 16px' }}>
-                            <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '2px 8px', whiteSpace: 'nowrap' }} onClick={() => openModal(p)}>
+                          <td style={{ textAlign: 'right' }}>
+                            <button className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => openModal(p)}>
                               Gerenciar
                             </button>
                           </td>
