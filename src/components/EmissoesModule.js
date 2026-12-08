@@ -80,7 +80,7 @@ export default function EmissoesModule() {
     const start = `${ano}-${mesStr}-01`;
     const daysInMonth = new Date(ano, mes, 0).getDate();
     const end = `${ano}-${mesStr}-${String(daysInMonth).padStart(2, '0')}`;
-    const sel = '*, contratos(id, titulo, cliente_id, cobranca_mesmo_mes, congelado, congelado_desde, descricao_nf, percentual_retencao, clientes(id, nome, apelido, email_cobranca, cnpj))';
+    const sel = '*, contratos(id, titulo, cliente_id, data_inicio, cobranca_mesmo_mes, congelado, congelado_desde, descricao_nf, percentual_retencao, clientes(id, nome, apelido, email_cobranca, cnpj))';
 
     const [{ data: monthData, error: err1 }, { data: overdueData, error: err2 }] = await Promise.all([
       supabase.from('parcelas').select(sel)
@@ -109,6 +109,7 @@ export default function EmissoesModule() {
   const [interParcelasAbertas, setInterParcelasAbertas] = useState([]);
   const [interEscolha, setInterEscolha] = useState({}); // { [chave]: parcela_id }
   const [interSincronizando, setInterSincronizando] = useState(false);
+  const [interClientes, setInterClientes] = useState([]);
 
   const fetchInterPendentes = async () => {
     const [bol, pix] = await Promise.all([
@@ -130,6 +131,8 @@ export default function EmissoesModule() {
     ].sort((a, b) => (a.data || '').localeCompare(b.data || ''));
     setInterPendentes(itens);
     if (itens.length) {
+      const { data: cls } = await supabase.from('clientes').select('id, apelido, nome, cnpj');
+      setInterClientes(cls || []);
       const { data: abertas } = await supabase
         .from('parcelas')
         .select('id, valor, data_vencimento, nf_numero, contratos(titulo, cobranca_mesmo_mes, clientes(apelido, nome, cnpj))')
@@ -177,15 +180,26 @@ export default function EmissoesModule() {
     await Promise.all([fetchInterPendentes(), fetchParcelas()]);
   };
 
-  // Pagador não é cliente: cadastra com os dados da Receita (o e-mail fica para completar em Clientes)
-  const [pagadoresCadastrados, setPagadoresCadastrados] = useState({}); // { [chave]: { apelido, faltando } }
-  const cadastrarPagador = async (item) => {
-    const cnpj = (item.pagador_cpf_cnpj || '').replace(/\D/g, '');
-    if (!confirm(`Cadastrar ${item.pagador_nome} como cliente, com os dados da Receita?`)) return;
-    const res = await apiFetch('/api/clientes/cadastrar-cnpj', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cnpj }) });
+  // Pagador não é cliente: cadastra com os dados da Receita, pedindo apelido e e-mail (que a Receita não tem)
+  const [cadastroPagador, setCadastroPagador] = useState({}); // { [chave]: { apelido, emails, salvando, erro } }
+  const salvarCadastroPagador = async (item) => {
+    const f = cadastroPagador[item.chave] || {};
+    if (!(f.apelido || '').trim()) { setCadastroPagador(prev => ({ ...prev, [item.chave]: { ...f, erro: 'Informe o apelido do cliente.' } })); return; }
+    setCadastroPagador(prev => ({ ...prev, [item.chave]: { ...f, salvando: true, erro: null } }));
+    const emails = (f.emails || '').split(/[;,\s]+/).map(e => e.trim()).filter(Boolean);
+    const res = await apiFetch('/api/clientes/cadastrar-cnpj', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cnpj: (item.pagador_cpf_cnpj || '').replace(/\D/g, ''), apelido: f.apelido.trim(), emails }),
+    });
     const json = await res.json();
-    if (!res.ok) { alert('Não foi possível cadastrar: ' + json.error); return; }
-    setPagadoresCadastrados(prev => ({ ...prev, [item.chave]: { apelido: json.cliente.apelido || json.cliente.nome, faltando: json.faltando || [], existente: json.existente } }));
+    if (!res.ok) { setCadastroPagador(prev => ({ ...prev, [item.chave]: { ...f, salvando: false, erro: json.error } })); return; }
+    setCadastroPagador(prev => { const n = { ...prev }; delete n[item.chave]; return n; });
+    await fetchInterPendentes();
+  };
+
+  // Pagador já é cliente mas não tem contrato/parcela em aberto: abre o novo contrato em Contratos
+  const cadastrarContratoPara = (clienteId) => {
+    window.dispatchEvent(new CustomEvent('global:novoContratoCliente', { detail: { clienteId } }));
   };
 
   const ignorarPendenciaInter = async (item) => {
@@ -275,6 +289,29 @@ export default function EmissoesModule() {
       .replace('. de ', '/').replace('.', '');
   };
 
+  // Período de serviço da competência: começa no dia em que o serviço começou (data_inicio) e vai até a
+  // véspera desse dia no mês seguinte. Ex.: início dia 16 → "16/10/2026 a 15/11/2026". Início no dia 1 → mês cheio.
+  const periodoServico = (p) => {
+    const dataBase = p.data_original || p.data_vencimento;
+    if (!dataBase) return { inicio: '', fim: '' };
+    let [ano, mes] = dataBase.split('-').map(Number);
+    if (!p.contratos?.cobranca_mesmo_mes) { mes -= 1; if (mes === 0) { mes = 12; ano -= 1; } }
+    const diaIni = Number((p.contratos?.data_inicio || '').slice(8, 10)) || 1;
+    const ultimoDia = (a, m) => new Date(Date.UTC(a, m, 0)).getUTCDate();
+    const fmt = (a, m, d) => `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${a}`;
+    const inicio = fmt(ano, mes, Math.min(diaIni, ultimoDia(ano, mes)));
+    if (diaIni === 1) return { inicio, fim: fmt(ano, mes, ultimoDia(ano, mes)) };
+    const [aF, mF] = mes === 12 ? [ano + 1, 1] : [ano, mes + 1];
+    return { inicio, fim: fmt(aF, mF, Math.min(diaIni - 1, ultimoDia(aF, mF))) };
+  };
+  const aplicarPeriodo = (texto, p) => {
+    const { inicio, fim } = periodoServico(p);
+    return texto
+      .replace(/\{per[ií]odo\}/gi, `${inicio} a ${fim}`)
+      .replace(/\{inicio_periodo\}/gi, inicio)
+      .replace(/\{fim_periodo\}/gi, fim);
+  };
+
   const getMesPrestacaoLong = (p) => {
     const isMesmoMes = p.contratos?.cobranca_mesmo_mes;
     const dataBase = p.data_original || p.data_vencimento;
@@ -332,7 +369,8 @@ export default function EmissoesModule() {
       .replace(/\{vencimento\}/gi, p.data_vencimento ? new Date(p.data_vencimento + 'T12:00:00').toLocaleDateString('pt-BR') : '')
       .replace(/\{competencia\}/gi, getMesPrestacaoLong(p))
       .replace(/\{nf\}/gi, p.nf_numero || '[nº da NF]')
-      .replace(/\{boleto\}/gi, p.boleto_numero || '[nº do boleto]');
+      .replace(/\{boleto\}/gi, p.boleto_numero || '[nº do boleto]')
+      .replace(/\{per[ií]odo\}|\{inicio_periodo\}|\{fim_periodo\}/gi, m => aplicarPeriodo(m, p));
   };
 
   const isOverdue = (p) => {
@@ -349,7 +387,8 @@ export default function EmissoesModule() {
       .replace(/\{competência\}/gi, getMesPrestacaoLong(p))
       .replace(/\{numero_parcela\}/gi, numeroParcela != null ? String(numeroParcela) : '?')
       .replace(/\{total_parcelas\}/gi, totalParcelas != null ? String(totalParcelas) : '?')
-      .replace(/\{valor\}/gi, `R$ ${Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`);
+      .replace(/\{valor\}/gi, `R$ ${Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`)
+      .replace(/\{per[ií]odo\}|\{inicio_periodo\}|\{fim_periodo\}/gi, m => aplicarPeriodo(m, p));
   };
 
   const getNFStatus = (p) => p.nf_numero
@@ -1487,6 +1526,10 @@ export default function EmissoesModule() {
             return doc && c && (c === doc || c.slice(0, 8) === doc.slice(0, 8));
           });
           const opcoes = doCliente.length ? doCliente : interParcelasAbertas;
+          const clienteCad = doc ? interClientes.find(c => {
+            const d = (c.cnpj || '').replace(/\D/g, '');
+            return d && (d === doc || (d.length === 14 && doc.length === 14 && d.slice(0, 8) === doc.slice(0, 8)));
+          }) : null;
           return (
             <div key={item.chave} className="att-row">
               <span className="kind kind-bank">{item.tipo === 'pix' ? 'Pix no Inter' : 'Boleto no Inter'}</span>
@@ -1496,15 +1539,26 @@ export default function EmissoesModule() {
                   {item.data && <span className="att-meta" style={{ fontWeight: 600 }}>{item.recebido ? ', recebido em ' : ', '}{fmtDataBR(item.data)}</span>}
                 </span>
                 <span className="att-meta">{item.detalhe}</span>
-                {pagadoresCadastrados[item.chave] && (
-                  <span className="att-meta" style={{ color: 'var(--success)', fontWeight: 700 }} aria-live="polite">
-                    {pagadoresCadastrados[item.chave].existente ? 'Esse CNPJ já estava cadastrado' : 'Cliente cadastrado'} como {pagadoresCadastrados[item.chave].apelido}.
-                    {pagadoresCadastrados[item.chave].faltando.length > 0 && ` Falta completar em Clientes: ${pagadoresCadastrados[item.chave].faltando.join(', ')}.`}
-                    {' '}Para vincular este pagamento, crie o contrato em Contratos.
+                {!doCliente.length && clienteCad && (
+                  <span className="att-meta" style={{ color: 'var(--secondary)', fontWeight: 700 }}>
+                    {clienteCad.apelido || clienteCad.nome} já está cadastrado, mas não tem contrato com parcela em aberto. Cadastre o contrato para vincular este pagamento.
                   </span>
                 )}
+                {cadastroPagador[item.chave] && (
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginTop: '6px' }}>
+                    <input className="form-control" aria-label="Apelido do cliente" style={{ width: '200px' }} placeholder="Apelido (nome curto)"
+                      value={cadastroPagador[item.chave].apelido || ''} onChange={e => setCadastroPagador(prev => ({ ...prev, [item.chave]: { ...prev[item.chave], apelido: e.target.value } }))} />
+                    <input className="form-control" type="email" aria-label="E-mail de cobrança" spellCheck={false} style={{ width: '260px' }} placeholder="E-mail de cobrança"
+                      value={cadastroPagador[item.chave].emails || ''} onChange={e => setCadastroPagador(prev => ({ ...prev, [item.chave]: { ...prev[item.chave], emails: e.target.value } }))} />
+                    <button className="btn btn-primary" disabled={cadastroPagador[item.chave].salvando} onClick={() => salvarCadastroPagador(item)}>
+                      {cadastroPagador[item.chave].salvando ? 'Cadastrando…' : 'Cadastrar com dados da Receita'}
+                    </button>
+                    <button className="btn btn-secondary" onClick={() => setCadastroPagador(prev => { const n = { ...prev }; delete n[item.chave]; return n; })}>Cancelar</button>
+                    {cadastroPagador[item.chave].erro && <span className="att-meta" style={{ color: 'var(--danger)', fontWeight: 700 }} aria-live="polite">{cadastroPagador[item.chave].erro}</span>}
+                  </div>
+                )}
                 <select className="form-control" aria-label="Parcela correspondente" style={{ marginTop: '6px', maxWidth: '560px' }} value={interEscolha[item.chave] || ''} onChange={e => setInterEscolha(prev => ({ ...prev, [item.chave]: e.target.value }))}>
-                  <option value="">{doCliente.length ? 'Escolha a parcela correspondente…' : 'Cliente não encontrado: escolha a parcela…'}</option>
+                  <option value="">{doCliente.length ? 'Escolha a parcela correspondente…' : clienteCad ? 'Sem parcela deste cliente: escolha outra parcela…' : 'Cliente não encontrado: escolha a parcela…'}</option>
                   {opcoes.map(p => (
                     <option key={p.id} value={p.id}>
                       {p.contratos?.clientes?.apelido || p.contratos?.clientes?.nome}, {p.contratos?.titulo}, vence {fmtDataBR(p.data_vencimento)}, R$ {fmtReais(p.valor)}{p.nf_numero ? `, NF ${p.nf_numero}` : ''}
@@ -1513,8 +1567,13 @@ export default function EmissoesModule() {
                 </select>
               </div>
               <div className="att-actions">
-                {!doCliente.length && doc.length === 14 && !pagadoresCadastrados[item.chave] && (
-                  <button className="btn btn-secondary" onClick={() => cadastrarPagador(item)} title="Cria o cliente com razão social, endereço e telefone da Receita">
+                {!doCliente.length && clienteCad && (
+                  <button className="btn btn-secondary" onClick={() => cadastrarContratoPara(clienteCad.id)} title="Abre o cadastro de contrato já com este cliente">
+                    <IconeMais />Cadastrar contrato
+                  </button>
+                )}
+                {!doCliente.length && !clienteCad && doc.length === 14 && !cadastroPagador[item.chave] && (
+                  <button className="btn btn-secondary" onClick={() => setCadastroPagador(prev => ({ ...prev, [item.chave]: { apelido: '', emails: '' } }))} title="Cria o cliente com razão social, endereço e telefone da Receita">
                     <IconeMais />Cadastrar cliente
                   </button>
                 )}

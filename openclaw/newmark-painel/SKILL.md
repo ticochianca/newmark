@@ -173,6 +173,18 @@ Reembolsos de despesas e comissões de prospecção (`tipo: comissao_prospeccao`
 Quando uma proposta é fechada, você lança o **cliente** (se ainda não existir) e o **contrato** já preenchidos.
 O contrato fica **"Aguardando aprovação"**, sem parcelas, até o Thiago revisar e aprovar no painel.
 
+**0. Leia a proposta com cuidado e confirme os valores.**
+- As propostas da Newmark não seguem um modelo único, e o PDF pode ter **texto escondido de versões anteriores**
+  (ex.: o mesmo slide de honorários duas vezes, um com R$ 6.500/mês e outro com R$ 7.000/mês; um valor "2x R$ 7.750"
+  sobrando; outro nome de cliente escondido). Nunca escolha sozinho entre valores conflitantes: mostre o que
+  encontrou e peça para quem fechou confirmar.
+- **Quase toda proposta tem duas fases**: **Fase 1** (projeto/setup com valor fechado, parcelado: "2x", "1 + 1",
+  "1 + 2", "em até 3x") e **Fase 2** (mensalidade recorrente: monitoramento, ciclo, suporte). Cada fase vira **um
+  contrato separado** do mesmo cliente. Ex. de título: "Planejamento Estratégico (Fase 1)" e "Monitoramento (Fase 2)".
+- Confirme no grupo antes de seguir, por exemplo:
+  "Pela proposta: *Fase 1* R$ 20.000 em 1 + 1 de R$ 10.000; *Fase 2* R$ 7.000/mês após a Fase 1. Confere? Fechou as duas fases?"
+  Se fechou só uma fase, lance só ela.
+
 **1. Consulte o CNPJ:** `GET cnpj?cnpj=<cnpj>`.
 - `cadastrado: true` → cliente já existe: use o cadastro existente (não pergunte razão social nem endereço) e
   confira se os e-mails de cobrança informados já estão lá.
@@ -182,15 +194,22 @@ O contrato fica **"Aguardando aprovação"**, sem parcelas, até o Thiago revisa
 **2. Pergunte só o que faltar** — à pessoa que confirmou o fechamento (salvo se indicarem outra), numa única
 mensagem quando possível:
 - CNPJ (se ainda não informado) e e-mail(s) de cobrança;
-- data de início do contrato e data da 1ª cobrança;
-- dia do vencimento (ex.: dia 10);
-- se cobra **no mesmo mês** do serviço ou **no mês seguinte**;
-- em "1 + X": se o "1" é entrada (valor e data);
+- **"Quando o serviço começou / vai começar?"** → `data_inicio`;
+- **"Quando vence o primeiro boleto?"** → `primeiro_vencimento` (com isso o sistema já sabe se a cobrança é no
+  mesmo mês ou no mês seguinte ao serviço; não pergunte isso);
+- **"Os próximos boletos vencem sempre no dia X de cada mês?"** (X = dia do primeiro boleto) → `dia_vencimento`;
+  se não, pergunte qual dia;
+- em "1 + X": se o "1" é entrada (valor e data de vencimento da entrada) e quando vence a primeira parcela depois dela;
 - quem vai atender e com que % (alocação; deve somar 100%).
 
 **3. Pergunte ao Thiago no privado** (nunca no grupo):
 - "Teve prospecção? Quem e qual comissão?"
 - "O cliente retém ISS?"
+
+**Duas fases = duas rodadas das perguntas de cobrança.** As perguntas do passo 2 sobre início, primeiro boleto e
+dia dos próximos boletos são feitas **para cada fase**. Para a Fase 2, sugira começar logo depois da Fase 1, mas
+confirme: "A Fase 2 começa quando? Quando vence o primeiro boleto dela?". CNPJ, e-mails, alocação, prospecção e ISS
+se perguntam uma vez só, a menos que digam que a alocação muda entre as fases.
 
 **4. Confirme e lance.** Resuma no grupo (cliente, serviço, valor, cobrança, 1ª cobrança, alocação) e termine com
 "Já vou lançar no sistema, ok?". Depois do "ok":
@@ -200,7 +219,7 @@ curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: ap
   "https://newmark-app.vercel.app/api/agente/propostas" -d '{
   "cnpj":"12.345.678/0001-90", "apelido":"Alfa", "emails_cobranca":["financeiro@alfa.com.br"],
   "servico":"Consultoria",
-  "cobranca":{"modalidade":"partido_fixo","valor_mensal":5000,"data_inicio":"2027-01-01","dia_vencimento":10,"cobranca_mesmo_mes":false},
+  "cobranca":{"modalidade":"partido_fixo","valor_mensal":5000,"data_inicio":"2027-01-15","primeiro_vencimento":"2027-02-10","dia_vencimento":10},
   "alocacao":[{"pessoa":"Erika","percentual":70},{"pessoa":"Jadde","percentual":30}],
   "prospeccao":{"pessoa":"Renata","valor":1500},
   "retem_iss":false,
@@ -208,13 +227,17 @@ curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: ap
   "solicitado_por":"Renata","grupo":"Propostas NM","mensagem_origem":"<trecho>"}'
 ```
 Formatos de `cobranca`:
-- Mensal recorrente: `{"modalidade":"partido_fixo","valor_mensal":N,"data_inicio":"YYYY-MM-DD","dia_vencimento":D,"cobranca_mesmo_mes":true|false}`
-  — a 1ª parcela vence no mês seguinte ao início (ou no próprio mês, se `cobranca_mesmo_mes`).
-- Projeto em parcelas mensais iguais: `{"modalidade":"projeto_fechado","tipo_cobranca":"mensal","valor_total":N,"num_parcelas":X,"data_inicio":"YYYY-MM-DD","dia_vencimento":D}`
-  — 1ª parcela no mês seguinte ao início.
+- Mensal recorrente: `{"modalidade":"partido_fixo","valor_mensal":N,"data_inicio":"YYYY-MM-DD","primeiro_vencimento":"YYYY-MM-DD","dia_vencimento":D}`
+  — 1ª parcela no `primeiro_vencimento`; as seguintes no dia `D` dos meses seguintes. Se o serviço começa no
+  meio do mês (ex.: dia 15), cada competência vai do dia 15 ao dia 14 do mês seguinte.
+- Projeto em parcelas mensais iguais: `{"modalidade":"projeto_fechado","tipo_cobranca":"mensal","valor_total":N,"num_parcelas":X,"data_inicio":"YYYY-MM-DD","primeiro_vencimento":"YYYY-MM-DD","dia_vencimento":D}`
 - Entrada + X parcelas ("1 + X"): `{"modalidade":"projeto_fechado","tipo_cobranca":"entrada_mais_parcelas","valor_total":N,"entrada":{"valor":E,"data_vencimento":"YYYY-MM-DD"},"num_parcelas":X,"primeiro_vencimento":"YYYY-MM-DD","dia_vencimento":D}`
 - Por etapas: `{"modalidade":"projeto_fechado","tipo_cobranca":"etapas","valor_total":N,"etapas":[{"valor":V,"data_vencimento":"YYYY-MM-DD"}]}` (soma = total)
 - `prospeccao`: `null` se não houve. `retem_iss`: obrigatório (`true`/`false`); se souber o %, mande `percentual_retencao`.
+
+Com duas fases, faça **dois POST** em `propostas`, um por fase, cada um com o próprio `servico` e a própria
+`cobranca` (Fase 1 normalmente `entrada_mais_parcelas` ou `mensal`; Fase 2 `partido_fixo`). O cliente é criado na
+primeira chamada e reaproveitado na segunda. Em `condicoes`, diga a fase e o resumo das condições.
 
 **5. Depois de lançar:** responda "Lançado ✅ — aguardando aprovação do Thiago" com a prévia
 (`previa_parcelas.primeira`: vencimento e valor). Se a 1ª parcela da prévia não bater com a 1ª cobrança
@@ -231,17 +254,15 @@ Use quando pedirem para cadastrar um cliente e ainda não houver proposta fechad
 1. Consulte `GET cnpj?cnpj=<cnpj>`. Se `cadastrado: true`, diga que o cliente já existe e não cadastre de novo.
 2. Razão social, endereço, CEP e telefone vêm da Receita: não pergunte. Você precisa só de:
    - **CNPJ**;
-   - **e-mail(s) de cobrança**;
-   - **apelido** (nome curto usado no dia a dia): sugira o nome fantasia da Receita (`receita.nome_fantasia`) ou o
-     nome como as pessoas chamam o cliente na conversa, e confirme;
-   - se já é **cliente ativo** ou ainda **prospect** (padrão: prospect).
+   - **e-mail(s) de cobrança**: **pergunte** se ainda não foi informado. Não use o e-mail da Receita;
+   - **apelido** (nome curto usado no dia a dia): **pergunte**. Não deduza da razão social nem do nome fantasia;
 3. Resuma e pergunte "Já vou cadastrar no sistema, ok?". Depois do "ok":
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: application/json" \
   "https://newmark-app.vercel.app/api/agente/clientes" \
   -d '{"cnpj":"12.345.678/0001-90","emails_cobranca":["financeiro@cliente.com.br"],"apelido":"Alfa",
-       "status":"Prospect","solicitado_por":"Renata","grupo":"Newmark Finanças"}'
+       "solicitado_por":"Renata","grupo":"Newmark Finanças"}'
 ```
 4. Responda "Cadastrado ✅" com apelido e razão social. Repasse `avisos` (ex.: CNPJ inativo) e o que estiver em
    `faltando`. Se vier `ja_cadastrado: true`, diga que o cliente já existia e que nada foi alterado.

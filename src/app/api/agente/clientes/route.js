@@ -1,5 +1,5 @@
 // POST /api/agente/clientes — o Teco cadastra um cliente novo a partir do CNPJ.
-// { cnpj, emails_cobranca: [...], apelido?, status?: 'Prospect'|'Ativo', solicitado_por, grupo? }
+// { cnpj, emails_cobranca: [...], apelido, solicitado_por, grupo? } — cliente entra como Ativo (só se cadastra quem fechou)
 // Razão social, endereço, CEP e telefone vêm da Receita. Não duplica: se o CNPJ já existe, avisa.
 import { supabaseAdmin, verificarChave } from '@/lib/agenteApi';
 import { criarClienteDoCnpj } from '@/lib/clientesCadastro';
@@ -15,7 +15,7 @@ export async function POST(request) {
     cnpj: b.cnpj,
     apelido: b.apelido,
     emails: b.emails_cobranca || [],
-    status: b.status === 'Ativo' ? 'Ativo' : 'Prospect',
+    status: 'Ativo',
     observacoes: `Cadastrado pelo Teco a pedido de ${b.solicitado_por.trim()}${b.grupo ? ` (${b.grupo})` : ''}.`,
   });
   if (r.erro) return Response.json({ error: r.erro }, { status: 400 });

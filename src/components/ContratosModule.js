@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import AprovacaoContratos from '@/components/AprovacaoContratos';
+import { gerarParcelas, cobraNoMesmoMes } from '@/lib/contratoParcelas';
 
 export default function ContratosModule() {
   const [contratos, setContratos] = useState([]);
@@ -18,7 +19,7 @@ export default function ContratosModule() {
   
   // Edit Modal State
   const [editModalState, setEditModalState] = useState({ isOpen: false, contrato: null });
-  const [editForm, setEditForm] = useState({ titulo: '', cliente_id: '', status: '', data_fim: '', valor_total: '', data_aplicacao: '', novaObservacao: '', historico_observacoes: [], arquivado: false, previsao_conclusao: '', obs_termino: '', mensagem_padrao: '', descricao_nf: '' });
+  const [editForm, setEditForm] = useState({ titulo: '', cliente_id: '', status: '', data_fim: '', valor_total: '', data_aplicacao: '', novaObservacao: '', historico_observacoes: [], arquivado: false, previsao_conclusao: '', obs_termino: '', mensagem_padrao: '', descricao_nf: '', data_inicio: '' });
 
   // Freeze Modal State
   const [congelarModal, setCongelarModal] = useState({ open: false, contrato: null, parcelas: [] });
@@ -50,6 +51,7 @@ export default function ContratosModule() {
   const [numParcelasMensais, setNumParcelasMensais] = useState('');
   const [diaVencimento, setDiaVencimento] = useState('10');
   const [cobrancaMesmoMes, setCobrancaMesmoMes] = useState(false);
+  const [primeiroVencimento, setPrimeiroVencimento] = useState('');
   const [numEtapas, setNumEtapas] = useState('');
   const [temProspeccao, setTemProspeccao] = useState('nao');
   const [etapasForm, setEtapasForm] = useState([]);
@@ -116,7 +118,10 @@ export default function ContratosModule() {
   useEffect(() => {
     fetchData();
 
-    const handleGlobalNovoContrato = () => setIsModalOpen(true);
+    const handleGlobalNovoContrato = (e) => {
+      if (e?.detail?.clienteId) setClienteId(e.detail.clienteId);
+      setIsModalOpen(true);
+    };
     window.addEventListener('global:novoContrato', handleGlobalNovoContrato);
     return () => window.removeEventListener('global:novoContrato', handleGlobalNovoContrato);
   }, []);
@@ -186,7 +191,9 @@ export default function ContratosModule() {
       tipo_cobranca: isPartidoFixo ? 'partido_fixo' : tipoCobranca,
       tem_prospeccao: temProspeccao === 'sim',
       status: 'Em andamento',
-      cobranca_mesmo_mes: isPartidoFixo ? cobrancaMesmoMes : false,
+      cobranca_mesmo_mes: (isPartidoFixo || tipoCobranca === 'mensal') && primeiroVencimento
+        ? cobraNoMesmoMes({ data_inicio: dataInicio, primeiro_vencimento: primeiroVencimento })
+        : (isPartidoFixo ? cobrancaMesmoMes : false),
       prospeccao_usuario_id: temProspeccao === 'sim' ? prospeccaoUsuarioId : null,
       prospeccao_valor: temProspeccao === 'sim' && prospeccaoValor ? parseFloat(prospeccaoValor.replace(/\./g, '').replace(',', '.')) : null,
       prospeccao_data: temProspeccao === 'sim' && prospeccaoData ? prospeccaoData : null,
@@ -218,7 +225,13 @@ export default function ContratosModule() {
        });
     }
 
-    if (isPartidoFixo || tipoCobranca === 'mensal' || tipoCobranca === 'hibrido') {
+    if ((isPartidoFixo || tipoCobranca === 'mensal') && primeiroVencimento) {
+       // 1º boleto na data informada; os seguintes no dia escolhido dos meses seguintes
+       gerarParcelas(isPartidoFixo
+         ? { modalidade: 'partido_fixo', valor_mensal: valorNum, data_inicio: dataInicio, primeiro_vencimento: primeiroVencimento, dia_vencimento: diaVencimento }
+         : { modalidade: 'projeto_fechado', tipo_cobranca: 'mensal', valor_total: valorNum, num_parcelas: numParcelasMensais, data_inicio: dataInicio, primeiro_vencimento: primeiroVencimento, dia_vencimento: diaVencimento }
+       ).forEach(p => parcelas.push({ ...p, contrato_id: contratoSalvo.id, data_original: p.data_vencimento, historico_reprogramacao: [], status: 'Pendente' }));
+    } else if (isPartidoFixo || tipoCobranca === 'mensal' || tipoCobranca === 'hibrido') {
        let qtd = 1;
        if (isPartidoFixo) {
          const inicioObj = new Date(dataInicio);
@@ -278,7 +291,7 @@ export default function ContratosModule() {
     // Clear Form
     setClienteId(''); setTitulo(''); setDataInicio(''); setValorTotal(''); setValorMensal('');
     setModalidade('partido_fixo'); setTipoCobranca(''); setNumParcelasMensais(''); 
-    setDiaVencimento('10'); setCobrancaMesmoMes(false); setNumEtapas(''); setTemProspeccao('nao'); setEtapasForm([]);
+    setDiaVencimento('10'); setCobrancaMesmoMes(false); setPrimeiroVencimento(''); setNumEtapas(''); setTemProspeccao('nao'); setEtapasForm([]);
     setProspeccaoUsuarioId(''); setProspeccaoValor(''); setProspeccaoData(''); setProspeccaoObs('');
     setPercentualRetencao('0');
 
@@ -302,6 +315,7 @@ export default function ContratosModule() {
       obs_termino: contrato.obs_termino || '',
       mensagem_padrao: contrato.mensagem_padrao || '',
       descricao_nf: contrato.descricao_nf || '',
+      data_inicio: contrato.data_inicio || '',
       percentual_retencao: contrato.percentual_retencao != null ? String(contrato.percentual_retencao) : '0',
     });
   };
@@ -359,6 +373,7 @@ export default function ContratosModule() {
       arquivado: editForm.arquivado,
       mensagem_padrao: editForm.mensagem_padrao || null,
       descricao_nf: editForm.descricao_nf || null,
+      ...(editForm.data_inicio ? { data_inicio: editForm.data_inicio } : {}),
       percentual_retencao: parseFloat(editForm.percentual_retencao) || 0,
     };
     
@@ -870,8 +885,8 @@ export default function ContratosModule() {
               </div>
               <div className="form-row">
                 <div className="form-group">
-                  <label>Data de Início</label>
-                  <input type="date" className="form-control" value={dataInicio} onChange={e => setDataInicio(e.target.value)} required />
+                  <label htmlFor="contrato-inicio">Quando o serviço começou / vai começar?</label>
+                  <input id="contrato-inicio" type="date" className="form-control" value={dataInicio} onChange={e => setDataInicio(e.target.value)} required />
                 </div>
                 {modalidade === 'projeto_fechado' ? (
                   <div className="form-group">
@@ -911,7 +926,33 @@ export default function ContratosModule() {
                 </div>
               )}
               
-              {(modalidade === 'projeto_fechado' && (tipoCobranca === 'mensal' || tipoCobranca === 'hibrido')) && (
+              {(modalidade === 'projeto_fechado' && tipoCobranca === 'mensal') && (
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Qtd. de parcelas</label>
+                    <input type="number" className="form-control" min="1" value={numParcelasMensais} onChange={e => setNumParcelasMensais(e.target.value)} required />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="contrato-primeiro-venc">Quando vence o primeiro boleto?</label>
+                    <input id="contrato-primeiro-venc" type="date" className="form-control" min={dataInicio || undefined} value={primeiroVencimento}
+                      onChange={e => { setPrimeiroVencimento(e.target.value); if (e.target.value) setDiaVencimento(String(Number(e.target.value.slice(8, 10)))); }} required />
+                    {primeiroVencimento && dataInicio && (
+                      <span className="sub-text" style={{ display: 'block', marginTop: '4px' }}>
+                        Cobrança {cobraNoMesmoMes({ data_inicio: dataInicio, primeiro_vencimento: primeiroVencimento }) ? 'no mesmo mês' : 'no mês seguinte'} ao serviço.
+                      </span>
+                    )}
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="contrato-dia-venc">Os próximos boletos vencem todo dia</label>
+                    <input id="contrato-dia-venc" type="number" className="form-control" min="1" max="31" placeholder="Ex.: 10" value={diaVencimento} onChange={e => setDiaVencimento(e.target.value)} required />
+                    <span className="sub-text" style={{ display: 'block', marginTop: '4px' }}>
+                      {primeiroVencimento ? `Mesmo dia do 1º boleto, nos meses seguintes. Troque se for outro dia.` : 'Preenchido com o dia do 1º boleto.'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {(modalidade === 'projeto_fechado' && tipoCobranca === 'hibrido') && (
                 <div className="form-row">
                   <div className="form-group">
                     <label>Qtd. de Parcelas</label>
@@ -926,15 +967,22 @@ export default function ContratosModule() {
 
               {modalidade === 'partido_fixo' && (
                 <div className="form-row">
-                  <div className="form-group" style={{flex: 1}}>
-                    <label>Dia do Vencimento da Mensalidade</label>
-                    <input type="number" className="form-control" min="1" max="31" placeholder="Ex: 10" value={diaVencimento} onChange={e => setDiaVencimento(e.target.value)} required />
+                  <div className="form-group">
+                    <label htmlFor="contrato-primeiro-venc">Quando vence o primeiro boleto?</label>
+                    <input id="contrato-primeiro-venc" type="date" className="form-control" min={dataInicio || undefined} value={primeiroVencimento}
+                      onChange={e => { setPrimeiroVencimento(e.target.value); if (e.target.value) setDiaVencimento(String(Number(e.target.value.slice(8, 10)))); }} required />
+                    {primeiroVencimento && dataInicio && (
+                      <span className="sub-text" style={{ display: 'block', marginTop: '4px' }}>
+                        Cobrança {cobraNoMesmoMes({ data_inicio: dataInicio, primeiro_vencimento: primeiroVencimento }) ? 'no mesmo mês' : 'no mês seguinte'} ao serviço.
+                      </span>
+                    )}
                   </div>
-                  <div className="form-group" style={{flex: 1, display: 'flex', alignItems: 'center'}}>
-                    <label style={{display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', margin: 0, marginTop: '24px'}}>
-                      <input type="checkbox" checked={cobrancaMesmoMes} onChange={e => setCobrancaMesmoMes(e.target.checked)} />
-                      Cobrar no mesmo mês de prestação
-                    </label>
+                  <div className="form-group">
+                    <label htmlFor="contrato-dia-venc">Os próximos boletos vencem todo dia</label>
+                    <input id="contrato-dia-venc" type="number" className="form-control" min="1" max="31" placeholder="Ex.: 10" value={diaVencimento} onChange={e => setDiaVencimento(e.target.value)} required />
+                    <span className="sub-text" style={{ display: 'block', marginTop: '4px' }}>
+                      {primeiroVencimento ? `Mesmo dia do 1º boleto, nos meses seguintes. Troque se for outro dia.` : 'Preenchido com o dia do 1º boleto.'}
+                    </span>
                   </div>
                 </div>
               )}
@@ -1177,10 +1225,21 @@ export default function ContratosModule() {
                 />
                 <div style={{marginTop: '6px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.6}}>
                   Variáveis disponíveis:{' '}
-                  {['{cliente}','{contrato}','{valor}','{vencimento}','{competencia}','{nf}','{boleto}'].map(v => (
+                  {['{cliente}','{contrato}','{valor}','{vencimento}','{competencia}','{periodo}','{nf}','{boleto}'].map(v => (
                     <code key={v} style={{backgroundColor: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: '3px', padding: '0 4px', marginRight: '4px', fontSize: '11px'}}>{v}</code>
                   ))}
                 </div>
+              </div>
+
+              {/* INÍCIO DO SERVIÇO (define o período por extenso da NF, ex.: 16/10 a 15/11) */}
+              <div className="form-group" style={{marginTop: '16px', borderTop: '1px solid var(--border)', paddingTop: '16px'}}>
+                <label htmlFor="edit-inicio" style={{color: 'var(--secondary)', fontWeight: 700, marginBottom: '6px', display: 'block'}}>
+                  Quando o serviço começou
+                </label>
+                <input id="edit-inicio" type="date" className="form-control" style={{ maxWidth: '220px' }} value={editForm.data_inicio} onChange={e => setEditForm({ ...editForm, data_inicio: e.target.value })} />
+                <span className="sub-text" style={{ display: 'block', marginTop: '4px' }}>
+                  O dia define o período de cada competência na variável {'{periodo}'} da NF (ex.: começou dia 16 → “16/10 a 15/11”). Não altera parcelas já geradas.
+                </span>
               </div>
 
               {/* DESCRIÇÃO DA NF */}
@@ -1198,7 +1257,7 @@ export default function ContratosModule() {
                 />
                 <div style={{marginTop: '6px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.6}}>
                   Variáveis disponíveis:{' '}
-                  {['{competencia}','{numero_parcela}','{total_parcelas}','{valor}'].map(v => (
+                  {['{competencia}','{periodo}','{numero_parcela}','{total_parcelas}','{valor}'].map(v => (
                     <code key={v} style={{backgroundColor: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: '3px', padding: '0 4px', marginRight: '4px', fontSize: '11px'}}>{v}</code>
                   ))}
                 </div>

@@ -84,6 +84,16 @@ export default function Home() {
     setContaLoading(false);
   };
 
+  // Outras telas (ex.: pendências do Inter em Emissões) pedem para abrir um novo contrato já com o cliente
+  useEffect(() => {
+    const abrirNovoContrato = (e) => {
+      setActiveTab('contratos');
+      setTimeout(() => window.dispatchEvent(new CustomEvent('global:novoContrato', { detail: e.detail })), 150);
+    };
+    window.addEventListener('global:novoContratoCliente', abrirNovoContrato);
+    return () => window.removeEventListener('global:novoContratoCliente', abrirNovoContrato);
+  }, []);
+
   useEffect(() => {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (!session) {

@@ -42,6 +42,10 @@ export async function POST(request) {
   if (!(b.solicitado_por || '').trim()) erros.push('solicitado_por é obrigatório');
   if (typeof b.retem_iss !== 'boolean') erros.push('retem_iss (true/false) é obrigatório — pergunte ao Thiago no privado');
   erros.push(...validarCobranca(b.cobranca));
+  // Mensal recorrente e projeto mensal: o Teco sempre informa quando vence o primeiro boleto
+  if ((b.cobranca?.modalidade === 'partido_fixo' || b.cobranca?.tipo_cobranca === 'mensal') && !b.cobranca?.primeiro_vencimento) {
+    erros.push('primeiro_vencimento é obrigatório — pergunte "Quando vence o primeiro boleto?"');
+  }
 
   const { data: profiles } = await supabaseAdmin.from('profiles').select('id, nome, ativo');
   const alocacao = [];
@@ -83,7 +87,7 @@ export async function POST(request) {
       apelido: (b.apelido || '').trim() || r.nome_fantasia || r.razao_social,
       cnpj: formatarCnpj(cnpj),
       email_cobranca: emails.join(', ') || null,
-      status: 'Prospect',
+      status: 'Ativo',
       endereco: r.endereco || null,
       numero_endereco: r.numero_endereco || null,
       complemento_endereco: r.complemento_endereco || null,

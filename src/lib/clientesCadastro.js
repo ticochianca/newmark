@@ -36,7 +36,7 @@ export async function clientePorCnpj(supabaseAdmin, cnpj) {
 
 // Cria o cliente com os dados da Receita. Não duplica: se o CNPJ já existe, devolve o existente.
 // Retorna { criado, existente, cliente, faltando, avisos } ou { erro }.
-export async function criarClienteDoCnpj(supabaseAdmin, { cnpj, apelido, emails = [], status = 'Prospect', observacoes }) {
+export async function criarClienteDoCnpj(supabaseAdmin, { cnpj, apelido, emails = [], status = 'Ativo', observacoes }) {
   const d = soDigitos(cnpj);
   if (d.length !== 14) return { erro: 'CNPJ deve ter 14 dígitos' };
 

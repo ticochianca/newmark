@@ -26,20 +26,12 @@ export default function ClientesModule() {
   const [nome, setNome] = useState('');
   const [cnpj, setCnpj] = useState('');
   const [emailsCobranca, setEmailsCobranca] = useState(['']);
-  const [status, setStatus] = useState('Prospect');
+  const [status, setStatus] = useState('Ativo');
   const [observacoes, setObservacoes] = useState('');
   const [propostaFile, setPropostaFile] = useState(null);
   const [propostaUrlAtual, setPropostaUrlAtual] = useState('');
   const [uploadingProposta, setUploadingProposta] = useState(false);
 
-  // Quick prospect modal state
-  const [prospectModal, setProspectModal] = useState(false);
-  // Preenchimento automático (Receita / NF / cartão CNPJ)
-  const [autoPreenchendo, setAutoPreenchendo] = useState(false);
-  const [autoMsg, setAutoMsg] = useState(null); // { tipo: 'ok' | 'erro', texto }
-  const [prospectApelido, setProspectApelido] = useState('');
-  const [prospectFile, setProspectFile] = useState(null);
-  const [prospectSaving, setProspectSaving] = useState(false);
 
   const fetchClientes = async () => {
     setLoading(true);
@@ -54,47 +46,9 @@ export default function ClientesModule() {
 
   useEffect(() => { fetchClientes(); }, []);
 
-  // ─── Prospect rápido ──────────────────────────────────────────────────────
-
-  const openProspectModal = () => {
-    setProspectApelido('');
-    setProspectFile(null);
-    setProspectModal(true);
-  };
-
-  const handleSaveProspect = async (e) => {
-    e.preventDefault();
-    if (!prospectApelido.trim()) return;
-    setProspectSaving(true);
-
-    const { data: inserted, error: insertError } = await supabase
-      .from('clientes')
-      .insert([{ apelido: prospectApelido.trim(), nome: prospectApelido.trim(), status: 'Prospect', cnpj: '' }])
-      .select('id')
-      .single();
-
-    if (insertError) { alert('Erro ao salvar: ' + insertError.message); setProspectSaving(false); return; }
-
-    if (prospectFile) {
-      const fd = new FormData();
-      fd.append('file', prospectFile);
-      fd.append('clienteId', inserted.id);
-      const res = await apiFetch('/api/clientes/upload', { method: 'POST', body: fd });
-      const json = await res.json();
-      if (json.error) { alert('Erro no upload: ' + json.error); setProspectSaving(false); return; }
-      await supabase.from('clientes').update({ proposta_url: json.url }).eq('id', inserted.id);
-    }
-
-    setProspectSaving(false);
-    setProspectModal(false);
-    fetchClientes();
-  };
-
-  // ─── Cadastro completo ────────────────────────────────────────────────────
-
   const openNewModal = () => {
     setApelido(''); setNome(''); setCnpj(''); setEmailsCobranca(['']);
-    setStatus('Prospect'); setObservacoes('');
+    setStatus('Ativo'); setObservacoes('');
     setEndereco(''); setNumeroEndereco(''); setComplementoEndereco('');
     setBairro(''); setCidade(''); setEstado(''); setCep(''); setTelefone('');
     setPropostaFile(null); setPropostaUrlAtual('');
@@ -154,7 +108,7 @@ export default function ClientesModule() {
     setNome(cliente.nome);
     setCnpj(cliente.cnpj || '');
     setEmailsCobranca(cliente.email_cobranca ? cliente.email_cobranca.split(',').map(e => e.trim()) : ['']);
-    setStatus(cliente.status || 'Prospect');
+    setStatus(cliente.status || 'Ativo');
     setObservacoes(cliente.observacoes || '');
     setEndereco(cliente.endereco || '');
     setNumeroEndereco(cliente.numero_endereco || '');
@@ -251,10 +205,8 @@ export default function ClientesModule() {
           <option value="">Todos os status</option>
           <option value="Ativo">Ativos</option>
           <option value="Inativo">Inativos</option>
-          <option value="Prospect">Prospects</option>
         </select>
         <span className="spacer" />
-        <button className="btn btn-secondary" onClick={openProspectModal}><IconeMais />Novo prospect</button>
         <button className="btn btn-primary" onClick={openNewModal}><IconeMais />Novo cliente</button>
       </div>
 
@@ -315,54 +267,6 @@ export default function ClientesModule() {
         </table>
       </div>
 
-      {/* ── Modal Novo Prospect ───────────────────────────────────────────────── */}
-      <div className={`modal-overlay ${prospectModal ? 'active' : ''}`}>
-        <div className="modal" style={{ maxWidth: '420px' }}>
-          <div className="modal-header">
-            <h2>Novo Prospect</h2>
-            <button className="close-modal" onClick={() => setProspectModal(false)}>&times;</button>
-          </div>
-          <div className="modal-body">
-            <form id="form-prospect" onSubmit={handleSaveProspect}>
-              <div className="form-group">
-                <label>Apelido / Nome do cliente</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder="Ex: Empresa XYZ"
-                  value={prospectApelido}
-                  onChange={e => setProspectApelido(e.target.value)}
-                  required
-                  autoFocus
-                />
-              </div>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  Proposta enviada
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 400 }}>PDF — opcional, pode adicionar depois</span>
-                </label>
-                <input
-                  type="file"
-                  accept=".pdf"
-                  className="form-control"
-                  style={{ padding: '4px', fontSize: '12px', cursor: 'pointer' }}
-                  onChange={e => setProspectFile(e.target.files[0] || null)}
-                />
-              </div>
-              <div style={{ marginTop: '14px', padding: '10px 12px', backgroundColor: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '6px', fontSize: '12px', color: '#0369a1' }}>
-                O cliente será criado com status <strong>Prospect</strong>. Complete o cadastro (CNPJ, e-mail, etc.) depois em Editar.
-              </div>
-            </form>
-          </div>
-          <div className="modal-footer">
-            <button className="btn btn-secondary" onClick={() => setProspectModal(false)}>Cancelar</button>
-            <button type="submit" form="form-prospect" className="btn btn-primary" disabled={prospectSaving}>
-              {prospectSaving ? 'Salvando...' : 'Criar Prospect'}
-            </button>
-          </div>
-        </div>
-      </div>
-
       {/* ── Modal Cadastro Completo ───────────────────────────────────────────── */}
       <div className={`modal-overlay ${isModalOpen ? 'active' : ''}`}>
         <div className="modal">
@@ -410,7 +314,6 @@ export default function ClientesModule() {
                 <div className="form-group">
                   <label>Status</label>
                   <select className="form-control" value={status} onChange={e => setStatus(e.target.value)} required>
-                    <option value="Prospect">Prospect</option>
                     <option value="Ativo">Ativo</option>
                     <option value="Inativo">Inativo</option>
                   </select>

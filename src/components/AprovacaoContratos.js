@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiFetch';
-import { gerarParcelas, validarCobranca } from '@/lib/contratoParcelas';
+import { gerarParcelas, validarCobranca, cobraNoMesmoMes } from '@/lib/contratoParcelas';
 
 // Contratos lançados pelo Teco (status 'Aguardando aprovação'): revisão, ajustes e aprovação.
 // Na aprovação o servidor gera as parcelas e aplica alocação, prospecção e retenção.
@@ -78,8 +78,7 @@ export default function AprovacaoContratos({ onMudou }) {
   };
 
   const recusar = async (c) => {
-    const novo = c.rascunho?.cliente_criado;
-    if (!confirm(`Descartar o contrato "${c.titulo}"?${novo ? '\n\nO cliente foi criado pelo Teco só para esta proposta e também será apagado.' : ''}`)) return;
+    if (!confirm(`Descartar o contrato "${c.titulo}"? O cliente continua cadastrado.`)) return;
     setSalvando(c.id);
     const res = await apiFetch('/api/contratos/recusar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contrato_id: c.id }) });
     const json = await res.json();
@@ -136,17 +135,18 @@ export default function AprovacaoContratos({ onMudou }) {
               <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--secondary)', paddingBottom: '6px' }}>{MODALIDADES[tipo] || tipo}</div>
               {tipo === 'partido_fixo' && <>
                 {campo('Valor mensal', <input type="number" className="form-control" style={{ ...inp, width: '110px' }} value={cob.valor_mensal ?? ''} onChange={ev => setCob(c.id, 'valor_mensal', ev.target.value)} />)}
-                {campo('Início', <input type="date" className="form-control" style={inp} value={cob.data_inicio || ''} onChange={ev => setCob(c.id, 'data_inicio', ev.target.value)} />)}
-                {campo('Dia venc.', <input type="number" min="1" max="31" className="form-control" style={{ ...inp, width: '70px' }} value={cob.dia_vencimento ?? ''} onChange={ev => setCob(c.id, 'dia_vencimento', ev.target.value)} />)}
-                <label style={{ fontSize: '11px', display: 'flex', gap: '4px', alignItems: 'center', paddingBottom: '6px' }}>
-                  <input type="checkbox" checked={!!cob.cobranca_mesmo_mes} onChange={ev => setCob(c.id, 'cobranca_mesmo_mes', ev.target.checked)} /> cobra no mesmo mês
-                </label>
+                {campo('Serviço começou', <input type="date" className="form-control" style={inp} value={cob.data_inicio || ''} onChange={ev => setCob(c.id, 'data_inicio', ev.target.value)} />)}
+                {campo('1º boleto vence', <input type="date" className="form-control" style={inp} value={cob.primeiro_vencimento || ''} onChange={ev => { setCob(c.id, 'primeiro_vencimento', ev.target.value); }} />)}
+                {campo('Próximos todo dia', <input type="number" min="1" max="31" className="form-control" style={{ ...inp, width: '70px' }} value={cob.dia_vencimento ?? ''} onChange={ev => setCob(c.id, 'dia_vencimento', ev.target.value)} />)}
+                {cob.primeiro_vencimento && cob.data_inicio && <div className="sub-text" style={{ paddingBottom: '6px' }}>cobrança {cobraNoMesmoMes(cob) ? 'no mesmo mês' : 'no mês seguinte'}</div>}
               </>}
               {tipo === 'mensal' && <>
                 {campo('Valor total', <input type="number" className="form-control" style={{ ...inp, width: '110px' }} value={cob.valor_total ?? ''} onChange={ev => setCob(c.id, 'valor_total', ev.target.value)} />)}
                 {campo('Nº parcelas', <input type="number" min="1" className="form-control" style={{ ...inp, width: '70px' }} value={cob.num_parcelas ?? ''} onChange={ev => setCob(c.id, 'num_parcelas', ev.target.value)} />)}
-                {campo('Início', <input type="date" className="form-control" style={inp} value={cob.data_inicio || ''} onChange={ev => setCob(c.id, 'data_inicio', ev.target.value)} />)}
-                {campo('Dia venc.', <input type="number" min="1" max="31" className="form-control" style={{ ...inp, width: '70px' }} value={cob.dia_vencimento ?? ''} onChange={ev => setCob(c.id, 'dia_vencimento', ev.target.value)} />)}
+                {campo('Serviço começou', <input type="date" className="form-control" style={inp} value={cob.data_inicio || ''} onChange={ev => setCob(c.id, 'data_inicio', ev.target.value)} />)}
+                {campo('1º boleto vence', <input type="date" className="form-control" style={inp} value={cob.primeiro_vencimento || ''} onChange={ev => { setCob(c.id, 'primeiro_vencimento', ev.target.value); }} />)}
+                {campo('Próximos todo dia', <input type="number" min="1" max="31" className="form-control" style={{ ...inp, width: '70px' }} value={cob.dia_vencimento ?? ''} onChange={ev => setCob(c.id, 'dia_vencimento', ev.target.value)} />)}
+                {cob.primeiro_vencimento && cob.data_inicio && <div className="sub-text" style={{ paddingBottom: '6px' }}>cobrança {cobraNoMesmoMes(cob) ? 'no mesmo mês' : 'no mês seguinte'}</div>}
               </>}
               {tipo === 'entrada_mais_parcelas' && <>
                 {campo('Valor total', <input type="number" className="form-control" style={{ ...inp, width: '110px' }} value={cob.valor_total ?? ''} onChange={ev => setCob(c.id, 'valor_total', ev.target.value)} />)}

@@ -2,9 +2,12 @@
 // (handleSaveContrato em ContratosModule). Função pura: usada pela aprovação de contratos lançados
 // pelo Teco (servidor) e pela prévia na tela de aprovação (navegador).
 //
-// cobranca:
-//   { modalidade: 'partido_fixo', valor_mensal, data_inicio, dia_vencimento, cobranca_mesmo_mes }
-//   { modalidade: 'projeto_fechado', tipo_cobranca: 'mensal', valor_total, num_parcelas, data_inicio, dia_vencimento }
+// cobranca (data_inicio = quando o serviço começou / vai começar):
+//   { modalidade: 'partido_fixo', valor_mensal, data_inicio, primeiro_vencimento, dia_vencimento }
+//   { modalidade: 'projeto_fechado', tipo_cobranca: 'mensal', valor_total, num_parcelas, data_inicio, primeiro_vencimento, dia_vencimento }
+//   Com primeiro_vencimento, a 1ª parcela vence nessa data e as seguintes no dia_vencimento dos meses
+//   seguintes; "cobra no mesmo mês" é deduzido (1º boleto no mesmo mês do início). Sem primeiro_vencimento,
+//   vale a regra antiga do formulário (cobranca_mesmo_mes + dia_vencimento a partir do início).
 //   { modalidade: 'projeto_fechado', tipo_cobranca: 'etapas', valor_total, etapas: [{ valor, data_vencimento }] }
 //   Atalho "1 + X" (entrada + X parcelas mensais iguais), convertido em etapas:
 //   { modalidade: 'projeto_fechado', tipo_cobranca: 'entrada_mais_parcelas', valor_total,
@@ -51,12 +54,15 @@ export function validarCobranca(cobrancaOriginal) {
   if (c.modalidade === 'partido_fixo') {
     if (!(Number(c.valor_mensal) > 0)) erros.push('valor_mensal inválido');
     if (!data(c.data_inicio)) erros.push('data_inicio (YYYY-MM-DD) obrigatória');
+    if (c.primeiro_vencimento && !data(c.primeiro_vencimento)) erros.push('primeiro_vencimento deve ser YYYY-MM-DD');
+    if (c.primeiro_vencimento && c.primeiro_vencimento < c.data_inicio) erros.push('o primeiro boleto não pode vencer antes do início do serviço');
     if (!(parseInt(c.dia_vencimento, 10) >= 1 && parseInt(c.dia_vencimento, 10) <= 31)) erros.push('dia_vencimento (1–31) obrigatório');
   } else if (c.modalidade === 'projeto_fechado') {
     if (!(Number(c.valor_total) > 0)) erros.push('valor_total inválido');
     if (c.tipo_cobranca === 'mensal') {
       if (!(parseInt(c.num_parcelas, 10) >= 1)) erros.push('num_parcelas obrigatório');
       if (!data(c.data_inicio)) erros.push('data_inicio (YYYY-MM-DD) obrigatória');
+      if (c.primeiro_vencimento && !data(c.primeiro_vencimento)) erros.push('primeiro_vencimento deve ser YYYY-MM-DD');
       if (!(parseInt(c.dia_vencimento, 10) >= 1 && parseInt(c.dia_vencimento, 10) <= 31)) erros.push('dia_vencimento (1–31) obrigatório');
     } else if (c.tipo_cobranca === 'etapas') {
       if (!c.etapas?.length) erros.push('informe as etapas');
@@ -70,6 +76,12 @@ export function validarCobranca(cobrancaOriginal) {
   return erros;
 }
 
+// "Cobra no mesmo mês": 1º boleto no mesmo mês em que o serviço começou (senão, mês seguinte)
+export function cobraNoMesmoMes(c) {
+  if (c?.primeiro_vencimento && c?.data_inicio) return c.primeiro_vencimento.slice(0, 7) === c.data_inicio.slice(0, 7);
+  return c?.modalidade === 'partido_fixo' ? !!c.cobranca_mesmo_mes : false;
+}
+
 // Campos do contrato que dependem da cobrança
 export function camposContrato(cobrancaOriginal) {
   const c = normalizarCobranca(cobrancaOriginal);
@@ -77,7 +89,7 @@ export function camposContrato(cobrancaOriginal) {
   return {
     valor_total: Number(fixo ? c.valor_mensal : c.valor_total),
     tipo_cobranca: fixo ? 'partido_fixo' : c.tipo_cobranca,
-    cobranca_mesmo_mes: fixo ? !!c.cobranca_mesmo_mes : false,
+    cobranca_mesmo_mes: cobraNoMesmoMes(c),
   };
 }
 
@@ -100,6 +112,22 @@ export function gerarParcelas(cobrancaOriginal, hoje = new Date()) {
   } else qtd = parseInt(c.num_parcelas, 10) || 1;
 
   const valor = fixo ? Number(c.valor_mensal) : Number(c.valor_total) / qtd;
+
+  if (c.primeiro_vencimento) {
+    // 1ª parcela na data informada; as seguintes no dia_vencimento dos meses seguintes
+    const [a1, m1] = c.primeiro_vencimento.split('-').map(Number);
+    const diaSeg = parseInt(c.dia_vencimento, 10) || Number(c.primeiro_vencimento.slice(8, 10));
+    if (fixo) {
+      const mesesAteHoje = (hoje.getUTCFullYear() - a1) * 12 + (hoje.getUTCMonth() - (m1 - 1));
+      qtd = mesesAteHoje > 0 ? mesesAteHoje + 24 : 24;
+    }
+    for (let i = 0; i < qtd; i++) {
+      const alvo = somaMeses({ ano: a1, mes0: m1 - 1 }, i);
+      parcelas.push({ numero: i + 1, tipo: 'Mensal', valor, data_vencimento: i === 0 ? c.primeiro_vencimento : isoData(alvo.ano, alvo.mes0, diaSeg) });
+    }
+    return parcelas;
+  }
+
   const [ano, mes] = c.data_inicio.split('-').map(Number);
   const dia = parseInt(c.dia_vencimento, 10);
   const offset = fixo && c.cobranca_mesmo_mes ? -1 : 0;

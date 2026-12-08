@@ -14,7 +14,7 @@ export async function POST(request) {
     cnpj: b.cnpj,
     apelido: b.apelido,
     emails: b.emails || [],
-    status: ['Ativo', 'Prospect', 'Inativo'].includes(b.status) ? b.status : 'Ativo',
+    status: 'Ativo',
     observacoes: b.observacoes || 'Cadastrado a partir dos dados da Receita (pagamento identificado no Banco Inter).',
   });
   if (r.erro) return Response.json({ error: r.erro }, { status: 400 });
