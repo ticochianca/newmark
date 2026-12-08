@@ -98,9 +98,9 @@ export default function AprovacaoContratos({ onMudou }) {
 
   return (
     <div style={{ marginBottom: '20px' }}>
-      <div style={{ fontWeight: 700, color: '#3730a3', fontSize: '15px', marginBottom: '8px' }}>
-        🤖 Contratos lançados pelo Teco — aguardando aprovação ({rascunhos.length})
-      </div>
+      <h3 style={{ fontWeight: 800, color: 'var(--secondary)', fontSize: '15px', marginBottom: '8px' }}>
+        Contratos lançados pelo Teco para aprovar <span className="grp-count">({rascunhos.length})</span>
+      </h3>
       {rascunhos.map(c => {
         const e = edicao[c.id];
         if (!e) return null;
@@ -112,28 +112,28 @@ export default function AprovacaoContratos({ onMudou }) {
         const previa = errosCob.length ? [] : gerarParcelas(cob);
         const somaAloc = e.alocacao.reduce((s, a) => s + (Number(a.percentual) || 0), 0);
         return (
-          <div key={c.id} className="table-container" style={{ padding: '14px 16px', marginBottom: '12px', border: '1px solid #c7d2fe', backgroundColor: '#f8faff' }}>
+          <div key={c.id} className="table-container" style={{ padding: '14px 16px', marginBottom: '12px' }}>
             {/* Cliente */}
             <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap', marginBottom: '6px' }}>
               <strong style={{ fontSize: '14px', color: 'var(--secondary)' }}>{cli.apelido || cli.nome}</strong>
-              <span style={{ fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', backgroundColor: r.cliente_criado ? '#dcfce7' : '#e0e7ff', color: r.cliente_criado ? '#166534' : '#3730a3' }}>
-                {r.cliente_criado ? 'CLIENTE NOVO' : 'CLIENTE EXISTENTE'}
+              <span className={`tag ${r.cliente_criado ? 'tag-ok' : 'tag-neutral'}`}>
+                {r.cliente_criado ? 'Cliente novo' : 'Cliente existente'}
               </span>
               <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                {cli.nome} · CNPJ {cli.cnpj} · {cli.cidade ? `${cli.cidade}/${cli.estado}` : 'sem endereço'} · cobrança: {cli.email_cobranca || 'sem e-mail'}
+                {cli.nome}, CNPJ {cli.cnpj}, {cli.cidade ? `${cli.cidade}/${cli.estado}` : 'sem endereço'}. Cobrança: {cli.email_cobranca || 'sem e-mail'}
               </span>
             </div>
             <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '8px' }}>
-              Pedido de {r.solicitado_por || '-'}{r.grupo ? ` · ${r.grupo}` : ''} · lançado em {new Date(c.created_at).toLocaleDateString('pt-BR')}
+              Pedido de {r.solicitado_por || '-'}{r.grupo ? ` em ${r.grupo}` : ''}, lançado em {new Date(c.created_at).toLocaleDateString('pt-BR')}
               {r.condicoes && <div style={{ marginTop: '2px', color: 'var(--text-main)' }}><strong>Condições:</strong> {r.condicoes}</div>}
-              {r.emails_novos?.length > 0 && <div style={{ color: '#b45309' }}>E-mails informados que não estão no cadastro: {r.emails_novos.join(', ')}</div>}
-              {(r.avisos || []).map((a, i) => <div key={i} style={{ color: '#b45309' }}>⚠️ {a}</div>)}
+              {r.emails_novos?.length > 0 && <div style={{ color: 'var(--warning)', fontWeight: 600 }}>E-mails informados que não estão no cadastro: {r.emails_novos.join(', ')}</div>}
+              {(r.avisos || []).map((a, i) => <div key={i} style={{ color: 'var(--warning)', fontWeight: 600 }}>{a}</div>)}
             </div>
 
             {/* Contrato e cobrança */}
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: '8px' }}>
               {campo('Serviço', <input className="form-control" style={{ ...inp, width: '180px' }} value={e.titulo} onChange={ev => set(c.id, 'titulo', ev.target.value)} />)}
-              <div style={{ fontSize: '12px', fontWeight: 600, color: '#3730a3', paddingBottom: '6px' }}>{MODALIDADES[tipo] || tipo}</div>
+              <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--secondary)', paddingBottom: '6px' }}>{MODALIDADES[tipo] || tipo}</div>
               {tipo === 'partido_fixo' && <>
                 {campo('Valor mensal', <input type="number" className="form-control" style={{ ...inp, width: '110px' }} value={cob.valor_mensal ?? ''} onChange={ev => setCob(c.id, 'valor_mensal', ev.target.value)} />)}
                 {campo('Início', <input type="date" className="form-control" style={inp} value={cob.data_inicio || ''} onChange={ev => setCob(c.id, 'data_inicio', ev.target.value)} />)}

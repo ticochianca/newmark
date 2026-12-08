@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiFetch';
+import { IconeLapis, IconeMais } from '@/components/Icones';
 
 export default function ClientesModule() {
   const [clientes, setClientes] = useState([]);
@@ -194,20 +195,17 @@ export default function ClientesModule() {
 
   return (
     <section className="content-area active">
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '24px' }}>
-        <div style={{ display: 'flex', gap: '16px' }}>
-          <input type="search" className="form-control" placeholder="Buscar por nome ou CNPJ…" aria-label="Buscar clientes" value={busca} onChange={e => setBusca(e.target.value)} style={{ width: '300px' }} />
-          <select className="form-control" aria-label="Filtrar por status" value={filtroStatus} onChange={e => setFiltroStatus(e.target.value)} style={{ width: '180px' }}>
-            <option value="">Todos os Status</option>
-            <option value="Ativo">Ativos</option>
-            <option value="Inativo">Inativos</option>
-            <option value="Prospect">Prospects</option>
-          </select>
-        </div>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button className="btn btn-secondary" onClick={openProspectModal}>+ Novo Prospect</button>
-          <button className="btn btn-primary" onClick={openNewModal}>Novo Cliente</button>
-        </div>
+      <div className="toolbar">
+        <input type="search" className="form-control" placeholder="Buscar por nome ou CNPJ…" aria-label="Buscar clientes" value={busca} onChange={e => setBusca(e.target.value)} style={{ width: '300px' }} />
+        <select className="form-control" aria-label="Filtrar por status" value={filtroStatus} onChange={e => setFiltroStatus(e.target.value)} style={{ width: '170px' }}>
+          <option value="">Todos os status</option>
+          <option value="Ativo">Ativos</option>
+          <option value="Inativo">Inativos</option>
+          <option value="Prospect">Prospects</option>
+        </select>
+        <span className="spacer" />
+        <button className="btn btn-secondary" onClick={openProspectModal}><IconeMais />Novo prospect</button>
+        <button className="btn btn-primary" onClick={openNewModal}><IconeMais />Novo cliente</button>
       </div>
 
       <div className="table-container">
@@ -215,47 +213,50 @@ export default function ClientesModule() {
           <thead>
             <tr>
               <th>Apelido</th>
-              <th>Razão Social</th>
+              <th>Razão social</th>
               <th>CNPJ</th>
-              <th>E-mail de Cobrança</th>
-              <th style={{ textAlign: 'center' }}>Proposta</th>
+              <th>E-mail de cobrança</th>
+              <th>Proposta</th>
               <th>Status</th>
-              <th>Ações</th>
+              <th><span className="sr-only">Ações</span></th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan="7" style={{ textAlign: 'center' }}>Carregando…</td></tr>
+              <tr><td colSpan="7" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>Carregando clientes…</td></tr>
             ) : clientes.length === 0 ? (
-              <tr><td colSpan="7" style={{ textAlign: 'center' }}>Nenhum cliente cadastrado.</td></tr>
+              <tr><td colSpan="7" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>Nenhum cliente cadastrado. Use “Novo cliente” para começar.</td></tr>
             ) : clientesFiltrados.length === 0 ? (
-              <tr><td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>Nenhum cliente encontrado para essa busca.</td></tr>
+              <tr><td colSpan="7" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>Nenhum cliente encontrado para essa busca.</td></tr>
             ) : clientesFiltrados.map(cliente => (
               <tr key={cliente.id}>
-                <td><strong>{cliente.apelido || '-'}</strong></td>
+                <td style={{ fontWeight: 800, color: 'var(--secondary)' }}>{cliente.apelido || '—'}</td>
                 <td>{cliente.nome}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>{cliente.cnpj || '-'}</td>
-                <td>
+                <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                  {(() => {
+                    // Exibe o CNPJ sempre pontuado (alguns cadastros têm só os dígitos)
+                    const d = (cliente.cnpj || '').replace(/\D/g, '');
+                    return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : (cliente.cnpj || '—');
+                  })()}
+                </td>
+                <td className="sub-text" style={{ color: 'var(--text-main)' }}>
                   {cliente.email_cobranca
-                    ? cliente.email_cobranca.split(',').map((email, idx) => (
-                        <div key={idx} style={{ fontSize: '13px' }}>{email.trim()}</div>
-                      ))
-                    : '-'}
-                </td>
-                <td style={{ textAlign: 'center' }}>
-                  {cliente.proposta_url
-                    ? <a href={cliente.proposta_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '12px', color: 'var(--secondary)', textDecoration: 'underline' }}>Ver PDF</a>
-                    : <span style={{ fontSize: '11px', color: '#ef4444' }}>Sem proposta</span>
-                  }
+                    ? cliente.email_cobranca.split(',').map((email, idx) => <div key={idx}>{email.trim()}</div>)
+                    : <span className="tag tag-warn">Sem e-mail</span>}
                 </td>
                 <td>
-                  <span className={`badge badge-${cliente.status === 'Ativo' ? 'success' : cliente.status === 'Prospect' ? 'info' : 'neutral'}`}>
+                  {cliente.proposta_url
+                    ? <a className="file-link" href={cliente.proposta_url} target="_blank" rel="noopener noreferrer">Ver PDF</a>
+                    : <span className="sub-text" style={{ whiteSpace: 'nowrap' }}>Sem proposta</span>}
+                </td>
+                <td>
+                  <span className={`state ${cliente.status === 'Ativo' ? 'state-ok' : cliente.status === 'Prospect' ? 'state-wait' : 'state-todo'}`}>
                     {cliente.status}
                   </span>
                 </td>
-                <td>
-                  <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '12px' }} onClick={() => openEditModal(cliente)}>
-                    ✏️ Editar
+                <td style={{ textAlign: 'right' }}>
+                  <button type="button" className="icon-btn" aria-label={`Editar ${cliente.apelido || cliente.nome}`} title="Editar cliente" onClick={() => openEditModal(cliente)}>
+                    <IconeLapis />
                   </button>
                 </td>
               </tr>

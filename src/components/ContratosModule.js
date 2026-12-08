@@ -633,15 +633,13 @@ export default function ContratosModule() {
   return (
     <section className="content-area active">
       <AprovacaoContratos onMudou={fetchData} />
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '24px', alignItems: 'center' }}>
+      <div className="toolbar">
         <input type="search" className="form-control" placeholder="Buscar por cliente ou serviço…" aria-label="Buscar contratos" value={busca} onChange={e => setBusca(e.target.value)} style={{ width: '300px' }} />
-        
-        <div style={{display: 'flex', gap: '16px', alignItems: 'center'}}>
-           <label style={{display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '14px', color: 'var(--text-muted)'}}>
-             <input type="checkbox" checked={mostrarArquivados} onChange={e => setMostrarArquivados(e.target.checked)} />
-             Mostrar Arquivados
-           </label>
-        </div>
+        <span className="spacer" />
+        <label className="check-label">
+          <input type="checkbox" checked={mostrarArquivados} onChange={e => setMostrarArquivados(e.target.checked)} />
+          Mostrar arquivados
+        </label>
       </div>
 
       <div className="table-container">
@@ -652,16 +650,16 @@ export default function ContratosModule() {
               <th>Serviço</th>
               <th>Início</th>
               <th>Tipo</th>
-              <th>Valor</th>
-              <th>Alocação Atual</th>
-              <th>Ações</th>
+              <th style={{ textAlign: 'right' }}>Valor</th>
+              <th>Alocação atual</th>
+              <th><span className="sr-only">Ações</span></th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan="7" style={{textAlign: 'center'}}>Carregando...</td></tr>
+              <tr><td colSpan="7" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>Carregando contratos…</td></tr>
             ) : contratos.length === 0 ? (
-              <tr><td colSpan="7" style={{textAlign: 'center'}}>Nenhum contrato cadastrado.</td></tr>
+              <tr><td colSpan="7" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>Nenhum contrato cadastrado. Use “Novo contrato” no topo para começar.</td></tr>
             ) : (
               contratos
                 .filter(c => c.status !== 'Aguardando aprovação') // rascunhos do Teco ficam no quadro de aprovação
@@ -673,122 +671,64 @@ export default function ContratosModule() {
                   const alvo = `${c.clientes?.apelido || ''} ${c.clientes?.nome || ''} ${c.titulo || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
                   return alvo.includes(t);
                 })
-                .map(c => (
+                .map(c => {
+                  const TIPOS = { partido_fixo: 'Partido fixo', mensal: 'Projeto mensal', etapas: 'Projeto por etapas', hibrido: 'Projeto híbrido' };
+                  const ultReajuste = c.historico_valores && c.historico_valores.length > 0 ? c.historico_valores[c.historico_valores.length - 1] : null;
+                  const desde = ultReajuste?.data_aplicacao || c.data_inicio;
+                  const alocados = c.contrato_atendentes?.filter(a => !a.data_fim) || [];
+                  const nome = c.clientes?.apelido || c.clientes?.nome;
+                  return (
                 <tr key={c.id} style={{ opacity: c.arquivado ? 0.6 : 1 }}>
-                  <td><strong>{c.clientes?.apelido || c.clientes?.nome}</strong></td>
+                  <td style={{ fontWeight: 800, color: 'var(--secondary)' }}>{nome}</td>
                   <td>
-                    {c.titulo}
+                    <div style={{ fontWeight: 600 }}>{c.titulo}</div>
                     {c.congelado && (
-                      <div style={{ marginTop: '3px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <span style={{ fontSize: '10px', fontWeight: 700, color: '#0369a1', backgroundColor: '#e0f2fe', border: '1px solid #bae6fd', borderRadius: '4px', padding: '1px 6px', letterSpacing: '0.02em' }}>
-                          ❄ Congelado
-                        </span>
-                        {c.congelado_desde && (
-                          <span style={{ fontSize: '10px', color: '#0369a1' }}>
-                            desde {new Date(c.congelado_desde + 'T12:00:00').toLocaleDateString('pt-BR')}
-                          </span>
-                        )}
-                        {c.congelado_previsao_retorno && (
-                          <span style={{ fontSize: '10px', color: '#64748b' }}>
-                            · retorno previsto {new Date(c.congelado_previsao_retorno + 'T12:00:00').toLocaleDateString('pt-BR')}
-                          </span>
-                        )}
+                      <div className="sub-text" style={{ marginTop: '3px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <span className="tag tag-neutral" style={{ color: 'var(--info)', backgroundColor: 'var(--info-bg)' }}>Congelado</span>
+                        {c.congelado_desde && <span>desde {new Date(c.congelado_desde + 'T12:00:00').toLocaleDateString('pt-BR')}</span>}
+                        {c.congelado_previsao_retorno && <span>, retorno previsto em {new Date(c.congelado_previsao_retorno + 'T12:00:00').toLocaleDateString('pt-BR')}</span>}
                       </div>
                     )}
                   </td>
-                  <td>{new Date(c.data_inicio).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</td>
-                  <td>
-                    {(() => {
-                      switch (c.tipo_cobranca) {
-                        case 'partido_fixo':
-                          return <span style={{backgroundColor: '#fffbeb', color: '#f59e0b', border: '1px solid #fcd34d', padding: '4px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 700, whiteSpace: 'nowrap'}}>Partido Fixo</span>;
-                        case 'mensal':
-                          return <span style={{backgroundColor: '#eff6ff', color: '#3b82f6', border: '1px solid #bfdbfe', padding: '4px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 700, whiteSpace: 'nowrap'}}>Fechado (Mensal)</span>;
-                        case 'etapas':
-                          return <span style={{backgroundColor: '#f0fdf4', color: '#22c55e', border: '1px solid #bbf7d0', padding: '4px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 700, whiteSpace: 'nowrap'}}>Fechado (Etapas)</span>;
-                        case 'hibrido':
-                          return <span style={{backgroundColor: '#faf5ff', color: '#a855f7', border: '1px solid #e9d5ff', padding: '4px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 700, whiteSpace: 'nowrap'}}>Fechado (Híbrido)</span>;
-                        default:
-                          return <span style={{backgroundColor: '#f1f5f9', color: '#64748b', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 700, whiteSpace: 'nowrap'}}>Projeto Fechado</span>;
-                      }
-                    })()}
+                  <td style={{ whiteSpace: 'nowrap' }}>{new Date(c.data_inicio).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</td>
+                  <td><span className="tag tag-neutral">{TIPOS[c.tipo_cobranca] || 'Projeto fechado'}</span></td>
+                  <td style={{ textAlign: 'right' }}>
+                    <div className="money"><span className="cur">R$</span>{c.valor_total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</div>
+                    <div className="sub-text" style={{ whiteSpace: 'nowrap' }}>
+                      {c.tipo_cobranca === 'partido_fixo'
+                        ? `mensal desde ${new Date(desde).toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric', timeZone: 'UTC' })}`
+                        : 'valor total'}
+                    </div>
                   </td>
                   <td>
-                    {c.tipo_cobranca === 'partido_fixo' ? (
-                      <div style={{display: 'flex', flexDirection: 'column'}}>
-                        <strong style={{color: 'var(--success)'}}>R$ {c.valor_total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
-                        {(() => {
-                           const ultReajuste = c.historico_valores && c.historico_valores.length > 0 ? c.historico_valores[c.historico_valores.length - 1] : null;
-                           const dataExibicao = ultReajuste?.data_aplicacao || c.data_inicio;
-                           return (
-                             <span style={{fontSize: '10px', color: 'var(--text-muted)', backgroundColor: '#f1f5f9', padding: '2px 6px', borderRadius: '4px', display: 'inline-block', width: 'fit-content', marginTop: '4px'}}>
-                               Mensal desde {new Date(dataExibicao).toLocaleDateString('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' })}
-                             </span>
-                           );
-                        })()}
-                      </div>
-                    ) : (
-                      <div style={{display: 'flex', flexDirection: 'column'}}>
-                        <strong style={{color: 'var(--secondary)'}}>R$ {c.valor_total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
-                        <span style={{fontSize: '11px', color: 'var(--text-muted)'}}>Total</span>
-                      </div>
-                    )}
-                  </td>
-                  <td style={{fontSize: '12px'}}>
-                    {(() => {
-                      const actives = c.contrato_atendentes?.filter(a => !a.data_fim) || [];
-                      if (actives.length === 0) return <span style={{color: 'var(--text-muted)'}}>Sem alocação</span>;
-                      return actives.map(a => `${a.profiles?.nome} (${a.percentual}%)`).join(', ');
-                    })()}
+                    {alocados.length === 0
+                      ? <span className="tag tag-warn">Sem alocação</span>
+                      : alocados.map(a => <div key={a.id}>{a.profiles?.nome} <span className="sub-text">{a.percentual}%</span></div>)}
                   </td>
                   <td>
-                    <div style={{display: 'flex', gap: '6px'}}>
-                      <button
-                        className="btn btn-secondary"
-                        style={{padding: '6px 8px', display: 'flex', alignItems: 'center', justifyContent: 'center'}}
-                        onClick={() => openEditModal(c)}
-                        title="Editar Contrato"
-                      >
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg>
+                    <div style={{ display: 'flex', gap: '2px', justifyContent: 'flex-end' }}>
+                      <button type="button" className="icon-btn" onClick={() => openEditModal(c)} aria-label={`Editar contrato ${c.titulo} de ${nome}`} title="Editar contrato">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/></svg>
                       </button>
-                      <button
-                        className="btn btn-secondary"
-                        style={{ padding: '6px 8px', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: c.congelado ? '#e0f2fe' : '', borderColor: c.congelado ? '#7dd3fc' : '', color: c.congelado ? '#0369a1' : '' }}
-                        onClick={() => openCongelarModal(c)}
-                        title={c.congelado ? 'Gerenciar congelamento' : 'Congelar contrato'}
-                      >
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/></svg>
+                      <button type="button" className="icon-btn" aria-pressed={!!c.congelado} onClick={() => openCongelarModal(c)} aria-label={c.congelado ? `Gerenciar congelamento de ${nome}` : `Congelar contrato de ${nome}`} title={c.congelado ? 'Gerenciar congelamento' : 'Congelar contrato'}>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/></svg>
                       </button>
-                      <button
-                        className="btn btn-primary"
-                        style={{padding: '6px 8px', display: 'flex', alignItems: 'center', justifyContent: 'center'}}
-                        onClick={() => openAllocModal(c)}
-                        title="Alocação"
-                      >
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                      <button type="button" className="icon-btn" onClick={() => openAllocModal(c)} aria-label={`Alocação de ${nome}`} title="Alocação">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                       </button>
                       {!c.arquivado && (
-                        <button
-                          className="btn btn-secondary"
-                          style={{padding: '6px 8px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#92400e', borderColor: '#fde68a', backgroundColor: '#fffbeb'}}
-                          onClick={() => openEncerrarModal(c)}
-                          title="Encerrar / Arquivar Contrato"
-                        >
-                          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+                        <button type="button" className="icon-btn" onClick={() => openEncerrarModal(c)} aria-label={`Encerrar ou arquivar contrato de ${nome}`} title="Encerrar / arquivar contrato">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
                         </button>
                       )}
-                      <button
-                        className="btn btn-secondary"
-                        style={{color: 'var(--danger)', padding: '6px 8px', display: 'flex', alignItems: 'center', justifyContent: 'center'}}
-                        onClick={() => handleDeleteContrato(c.id)}
-                        title="Excluir Contrato"
-                      >
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                      <button type="button" className="icon-btn danger" onClick={() => handleDeleteContrato(c.id)} aria-label={`Excluir contrato de ${nome}`} title="Excluir contrato">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
                       </button>
                     </div>
                   </td>
                 </tr>
-              ))
+                  );
+                })
             )}
           </tbody>
         </table>
