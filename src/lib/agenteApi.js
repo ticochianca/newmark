@@ -69,3 +69,14 @@ export const nomeCliente = (c) => c?.apelido || c?.nome || 'Sem nome';
 
 // Filtra uma lista de clientes pelo termo (apelido ou razão social, sem acento)
 export const casaCliente = (cliente, termo) => !termo || normalizar(cliente?.apelido).includes(termo) || normalizar(cliente?.nome).includes(termo);
+
+// Pessoa da Newmark pelo nome (exato, primeiro nome ou trecho). Só devolve se for uma única pessoa ativa.
+export const resolverPessoa = (profiles, nome) => {
+  const termo = normalizar(nome);
+  if (!termo) return null;
+  const ativos = profiles.filter(p => p.ativo !== false);
+  const exatos = ativos.filter(p => normalizar(p.nome) === termo);
+  if (exatos.length === 1) return exatos[0];
+  const achados = ativos.filter(p => normalizar(p.nome).startsWith(termo + ' ') || normalizar(p.nome).includes(termo));
+  return achados.length === 1 ? achados[0] : null;
+};

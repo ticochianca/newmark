@@ -55,6 +55,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
   const [pagarData, setPagarData] = useState('');
   const [pagarObs, setPagarObs] = useState('');
   const [avaliarSaving, setAvaliarSaving] = useState(false);
+  const [avaliarModo, setAvaliarModo] = useState('pagar'); // 'pagar' | 'devolver'
 
   useEffect(() => {
     if (userId) {
@@ -190,10 +191,11 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
     setItens(prev => prev.map(x => x.id === r.id ? { ...x, status: 'Cancelado' } : x));
   };
 
-  const openAvaliar = (r) => {
+  const openAvaliar = (r, modo = 'pagar') => {
     setAvaliarModal(r);
+    setAvaliarModo(modo);
     setDevolverObs('');
-    setPagarData(new Date().toISOString().slice(0, 10));
+    setPagarData('');
     setPagarObs('');
   };
 
@@ -356,9 +358,16 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
                     <td>
                       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                         {r.status === 'Pendente' && podeAlterar && (
-                          <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '3px 8px' }} onClick={() => openAvaliar(r)}>
-                            Avaliar
-                          </button>
+                          <>
+                            <button className="btn btn-primary" style={{ fontSize: '11px', padding: '3px 8px', whiteSpace: 'nowrap' }} onClick={() => openAvaliar(r)}>
+                              Marcar pago
+                            </button>
+                            {!isProsp && (
+                              <button className="btn btn-secondary" style={{ fontSize: '11px', padding: '3px 8px' }} onClick={() => openAvaliar(r, 'devolver')}>
+                                Devolver
+                              </button>
+                            )}
+                          </>
                         )}
                         {r.status === 'Devolvido' && !isProsp && ehDono && (
                           <>
@@ -460,7 +469,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
         <div className="modal-overlay active" onClick={() => setAvaliarModal(null)}>
           <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: '480px' }}>
             <div className="modal-header">
-              <h2>Avaliar {avaliarModal._tipo === 'prospeccao' ? 'Prospecção' : 'Reembolso'}</h2>
+              <h2>{avaliarModo === 'devolver' ? 'Devolver reembolso' : `Marcar ${avaliarModal._tipo === 'prospeccao' ? 'comissão' : 'reembolso'} como pago`}</h2>
               <button className="close-modal" onClick={() => setAvaliarModal(null)}>×</button>
             </div>
             <div className="modal-body">
@@ -478,7 +487,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
                 )}
               </div>
 
-              {avaliarModal._tipo !== 'prospeccao' && (
+              {avaliarModo === 'devolver' && avaliarModal._tipo !== 'prospeccao' && (
                 <>
                   <div style={{ border: '1px solid rgba(239,68,68,0.25)', borderRadius: '8px', padding: '16px', marginBottom: '12px' }}>
                     <div style={{ fontWeight: 600, fontSize: '13px', marginBottom: '10px', color: '#dc2626' }}>Devolver para revisão</div>
@@ -500,15 +509,14 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
                       Devolver
                     </button>
                   </div>
-                  <div style={{ textAlign: 'center', fontSize: '11px', color: 'var(--text-muted)', margin: '4px 0 12px' }}>ou</div>
                 </>
               )}
 
-              <div style={{ border: '1px solid rgba(16,185,129,0.25)', borderRadius: '8px', padding: '16px' }}>
+              {avaliarModo === 'pagar' && <div style={{ border: '1px solid rgba(16,185,129,0.25)', borderRadius: '8px', padding: '16px' }}>
                 <div style={{ fontWeight: 600, fontSize: '13px', marginBottom: '10px', color: '#059669' }}>Marcar como Pago</div>
                 <div className="form-group" style={{ marginBottom: '10px' }}>
-                  <label style={{ fontSize: '12px' }}>Data de pagamento</label>
-                  <input type="date" className="form-control" value={pagarData} onChange={e => setPagarData(e.target.value)} />
+                  <label style={{ fontSize: '12px' }}>Data de pagamento *</label>
+                  <input type="date" className="form-control" required value={pagarData} onChange={e => setPagarData(e.target.value)} />
                 </div>
                 <div className="form-group" style={{ marginBottom: '10px' }}>
                   <label style={{ fontSize: '12px' }}>Observação (opcional)</label>
@@ -528,7 +536,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
                 >
                   {avaliarSaving ? 'Salvando...' : 'Marcar como Pago'}
                 </button>
-              </div>
+              </div>}
             </div>
             <div className="modal-footer">
               <button className="btn btn-secondary" onClick={() => setAvaliarModal(null)}>Fechar</button>

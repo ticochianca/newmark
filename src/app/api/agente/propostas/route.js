@@ -17,16 +17,9 @@
 //   "condicoes": "texto com as condições da proposta",
 //   "solicitado_por": "Renata", "grupo": "Propostas NM", "mensagem_origem": "..."
 // }
-import { supabaseAdmin, verificarChave, normalizar, nomeCliente } from '@/lib/agenteApi';
+import { supabaseAdmin, verificarChave, normalizar, nomeCliente, resolverPessoa } from '@/lib/agenteApi';
 import { consultarCnpj, formatarCnpj, soDigitos } from '@/lib/cnpj';
 import { validarCobranca, camposContrato, gerarParcelas, normalizarCobranca } from '@/lib/contratoParcelas';
-
-const resolverPessoa = (profiles, nome) => {
-  const termo = normalizar(nome);
-  if (!termo) return null;
-  const achados = profiles.filter(p => p.ativo !== false && (normalizar(p.nome) === termo || normalizar(p.nome).startsWith(termo + ' ') || normalizar(p.nome).includes(termo)));
-  return achados.length === 1 ? achados[0] : null;
-};
 
 export async function POST(request) {
   const negado = verificarChave(request);

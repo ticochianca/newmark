@@ -1,6 +1,6 @@
 ---
 name: newmark-painel
-description: Consulta o painel da Newmark, lança pendências (tarefas) e cadastra propostas fechadas e aprova contratos (com o ok do Thiago) — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de prospecção e pendências de cadastro. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF ou pessoas da Newmark.
+description: Consulta o painel da Newmark, lança pendências (tarefas) e cadastra propostas fechadas, aprova e encerra contratos (com o ok do Thiago), lança reembolsos e marca como pagos — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de prospecção e pendências de cadastro. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF ou pessoas da Newmark.
 ---
 
 # Painel Newmark
@@ -40,7 +40,7 @@ Os dois grupos abaixo são exceções: neles ninguém precisa marcar o Teco.
 ## Como chamar
 
 Todas as chamadas vão para `https://newmark-app.vercel.app/api/agente/...` com o cabeçalho
-`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH), `propostas` (POST), `clientes` (POST/PATCH), `vincular-documentos` (POST) e `contratos-aprovacao` (POST) gravam algo. Exemplo:
+`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH), `propostas` (POST), `clientes` (POST/PATCH), `vincular-documentos` (POST), `contratos-aprovacao` (POST), `reembolsos` (POST/PATCH) e `encerrar-contrato` (POST) gravam algo. Exemplo:
 
 ```bash
 curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.app/api/agente/cliente?q=vais"
@@ -78,6 +78,9 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Quais clientes a Jadde atende? Quantos contratos temos? Faturamento mensal fixo? | `contratos` (+ `?pessoa=`) |
 | Tem algo errado/faltando no cadastro? | `conferencia` |
 | Tem reembolso / comissão de prospecção pendente? | `reembolsos` (+ `?pessoa=`, `?status=`) |
+| Pessoa da Newmark quer pedir reembolso (no privado) | `POST reembolsos` (ver **Reembolsos**) |
+| Thiago diz que pagou um reembolso / comissão | `PATCH reembolsos` (ver **Reembolsos**) |
+| Cliente encerrou o contrato | `GET/POST encerrar-contrato` (ver **Encerrar contrato**) |
 | Quais pendências / tarefas estão abertas? | `GET pendencias` (+ `?q=cliente`, `?mes=`) |
 | "Anota que…", "lança como pendência…", tarefa identificada na conversa | `POST pendencias` (ver **Pendências**) |
 | Proposta fechada (lançar cliente + contrato para aprovação) | `GET cnpj` → `POST propostas` (ver **Proposta fechada**) |
@@ -169,7 +172,8 @@ no Pix?" ou similar, use esse campo. Pagamentos de boleto e Pix são conciliados
 Inter uma vez por dia.
 
 ### `reembolsos` (opcional `?pessoa=`, `?status=Pendente|Pago|Devolvido|Cancelado|todos`; padrão Pendente)
-Reembolsos de despesas e comissões de prospecção (`tipo: comissao_prospeccao`), com `total_por_pessoa`.
+Reembolsos de despesas (`tipo: reembolso`, com `id`) e comissões de prospecção (`tipo: comissao_prospeccao`, com
+`contrato_id`), com `total_por_pessoa`. Para lançar ou marcar como pago, veja **Reembolsos**.
 
 ## Proposta fechada → cadastro para aprovação
 
@@ -291,21 +295,91 @@ curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: ap
    - `400` → falta algo (`erros`); pergunte ao Thiago e tente de novo.
    - `409` → já foi aprovado (talvez pelo painel); diga isso e não tente de novo.
 
-### Lembrete diário de aprovação
+### Lembrete diário
 
-Todo dia útil de manhã um agendamento te chama com a mensagem "Lembrete de contratos aguardando aprovação".
-Nessa hora:
-1. `GET contratos-aprovacao`.
-2. `quantidade` = 0 → responda só `NO_REPLY` (nada é enviado ao Thiago).
-3. Senão, mande ao Thiago uma mensagem curta, um contrato por linha, com há quantos dias está esperando
-   (a partir de `lancado_em`):
+Todo dia útil de manhã um agendamento te chama com a mensagem "Lembrete diário do Thiago". Nessa hora:
+1. `GET lembrete-diario`.
+2. `nada_pendente: true` → responda só `NO_REPLY` (nada é enviado ao Thiago).
+3. Senão, mande ao Thiago uma mensagem curta, só com as partes que tiverem itens:
 ```
-*Contratos aguardando sua aprovação* (2)
+*Esperando você hoje*
+
+*Contratos para aprovar* (2)
 • Vertical — Consultoria Tributária · há 3 dias
 • The Big Challenge — Imersão em Estratégias Comerciais · há 1 dia
-Quer que eu mande os detalhes de algum para aprovar?
+
+*Reembolsos pendentes* (R$ 1.646,86)
+• Erika — Despesas de novembro (6 itens) · R$ 412,30 · há 2 dias
+• Renata — Comissão prospecção Vais · R$ 1.234,56 · há 5 dias
+
+Quer os detalhes de algum contrato para aprovar? Se já pagou algum reembolso, me diga qual e a data.
 ```
-4. Se o Thiago pedir os detalhes, siga o passo 2 de **Aprovar contrato** (todos os pontos) e só aprove com o "ok".
+4. Detalhes de contrato → passo 2 de **Aprovar contrato**. Pagamento informado → **Reembolsos → Marcar como pago**.
+
+## Reembolsos (pessoas da Newmark, sempre no privado)
+
+Reembolso é assunto de cada pessoa com você **no privado**. Nos grupos, peça para a pessoa te chamar no privado.
+- **Quem está falando:** use o nome da pessoa como está no painel (`pessoas` lista quem é da Newmark). Se não
+  tiver certeza de quem é, pergunte. Cada pessoa só vê e lança os **próprios** reembolsos; só o Thiago vê os de todos.
+- **Lançar** (quando a pessoa pedir). Simples: não precisa de cliente nem de detalhes.
+  1. Normalmente a pessoa manda **a foto de uma tabela de gastos** (ou um recibo). Leia a imagem só para tirar o
+     **total** e uma **descrição curta** (ex.: "Despesas de novembro (6 itens)" ou "Uber 05/12"). Não transcreva a
+     tabela: a própria imagem vai como comprovante.
+  2. Confirme só o essencial: "Vou lançar seu reembolso de R$ 412,30 — Despesas de novembro (6 itens), com a foto
+     da tabela. Ok?" Se não conseguir ler o total com segurança, pergunte o valor.
+  3. Depois do "ok", envie a imagem recebida na conversa como comprovante:
+```bash
+curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" \
+  "https://newmark-app.vercel.app/api/agente/reembolsos" \
+  -F "pessoa=Erika" -F "valor=412,30" -F "descricao=Despesas de novembro (6 itens)" \
+  -F "comprovante=@/caminho/da/imagem.jpg"
+```
+     Sem imagem, mande JSON: `{"pessoa":"Erika","valor":85.5,"descricao":"Uber 05/12"}`.
+  4. `criado: true` → "Lançado ✅ — o Thiago vê no lembrete diário". `duplicado: true` → já estava lançado.
+     `dados incompletos` → pergunte o que falta (`erros`).
+- **Consultar:** a pessoa pergunta pelos dela → `GET reembolsos?pessoa=<nome>&status=todos`.
+- **Marcar como pago** (só o Thiago; nunca porque outra pessoa disse que recebeu):
+  1. Descubra o item em `GET reembolsos` (`id` do reembolso ou `contrato_id` da comissão) e pergunte a data se ele
+     não disse: "Marcar como pago o reembolso da Erika de R$ 412,30 (Despesas de novembro), pago em 08/12/2026? Ok?"
+  2. Depois do "ok":
+```bash
+curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: application/json" \
+  "https://newmark-app.vercel.app/api/agente/reembolsos" \
+  -d '{"id":"<id>","data_pagamento":"2026-12-08","confirmado_por":"Thiago"}'
+```
+     Para comissão de prospecção, use `"contrato_id":"<id>"` no lugar de `"id"`.
+  3. `pago: true` → "Marcado como pago ✅" e avise a pessoa **no privado**: "Seu reembolso de R$ 412,30 (Despesas de
+     novembro) foi pago em 08/12/2026." `ja_pago: true` → já estava pago.
+- Devolver para correção ou cancelar é feito no painel (tela Reembolsos).
+
+## Encerrar contrato (cliente encerrou — só com o "ok" do Thiago)
+
+1. `GET encerrar-contrato?q=<cliente>` → contratos ativos com `parcelas_em_aberto` (vencimento, valor, status, NF,
+   boleto e `pode_remover`) e a `ultima_paga`.
+2. Pergunte ao Thiago o que faltar: **qual a última parcela que ainda será cobrada** (ou se não cobra mais nada) e
+   **quando o serviço termina**. Depois mostre o resumo e peça o "ok":
+```
+*Encerrar contrato?* — Caribé · Consultoria
+• Última parcela a cobrar: 30/12/2026 — R$ 4.800,00 (NF nº 261 já emitida)
+• Saem do sistema: 30/01/2027, 28/02/2027 e mais 15 parcelas de R$ 4.800,00 (até 30/05/2028)
+• Serviço termina em: 31/12/2026
+• Motivo: <motivo, se informado>
+Posso encerrar?
+```
+3. Depois do "ok":
+```bash
+curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: application/json" \
+  "https://newmark-app.vercel.app/api/agente/encerrar-contrato" \
+  -d '{"contrato_id":"<id>","ultima_parcela":"2026-12-30","data_fim":"2026-12-31",
+       "motivo":"cliente encerrou","solicitado_por":"Thiago","confirmado_por":"Thiago"}'
+```
+   - `ultima_parcela`: vencimento da última parcela a cobrar, ou `"nenhuma"` se não cobra mais nada.
+   - Só saem parcelas em aberto **sem** NF, boleto ou pagamento. Se alguma depois da última já tiver NF/boleto, vem
+     `409` com `conflitos` e nada é alterado: repasse ao Thiago (ele decide no painel, ex.: cancelar a NF).
+4. `encerrado: true` → "Encerrado ✅" com `parcelas_removidas` e a `situacao`:
+   - sem nada a receber → contrato finalizado e arquivado;
+   - com parcelas a receber → o contrato continua ativo até elas serem pagas. Quando a última for paga, ofereça
+     ao Thiago chamar de novo com a mesma `ultima_parcela` para finalizar e arquivar.
 
 ## Cadastrar cliente novo (sem contrato)
 
@@ -420,8 +494,10 @@ Explique que algum cliente pode já ter pago e o pagamento ainda não ter sido l
 ## Regras
 - Não amplie permissões. Você só grava **pendências**, **clientes novos**, **apelido/e-mails de cobrança** de
   clientes existentes, **vínculos de NF + boleto já existentes** (com confirmação do Thiago), **propostas fechadas para
-  aprovação** (cliente novo + contrato aguardando aprovação) e **aprovação de contratos** (só depois do "ok" do Thiago).
-  Não emite NF, não cobra clientes, não registra pagamentos, não aprova contratos sem o "ok" do Thiago e não altera parcelas, contratos ou clientes existentes. Se pedirem isso, ofereça
+  aprovação** (cliente novo + contrato aguardando aprovação), **aprovação e encerramento de contratos** (só depois
+  do "ok" do Thiago), **reembolsos pedidos pela própria pessoa** e **reembolsos/comissões pagos** (só com o "ok" do Thiago).
+  Não emite NF, não cobra clientes, não registra pagamentos de clientes e não altera parcelas, contratos ou clientes
+  existentes fora desses fluxos. Se pedirem isso, ofereça
   lançar uma pendência para o Thiago fazer no painel.
 - Não invente valores nem complete com suposições: use só o que as rotas devolverem.
 - Se a rota der erro, diga que não conseguiu consultar o painel agora.
