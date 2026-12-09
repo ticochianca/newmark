@@ -240,7 +240,7 @@ export default function AgendaModule({ permissao = 'ver_tudo', userId = null }) 
     <section className="content-area active" style={{ padding: '0', display: 'flex', flexDirection: 'column' }}>
 
       {/* ── Toolbar ── */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0 0 14px', flexShrink: 0 }}>
+      <div className="agenda-toolbar" style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '0 0 14px', flexShrink: 0, flexWrap: 'wrap' }}>
         {verProprio ? (
           <span style={{ fontWeight: 600, color: 'var(--secondary)', fontSize: '14px', width: '185px' }}>
             ★ Minha agenda

@@ -27,6 +27,7 @@ export default function Home() {
   const [currentProfile, setCurrentProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [menuAberto, setMenuAberto] = useState(false); // menu lateral no celular
   const router = useRouter();
 
   const [reembolsosBadge, setReembolsosBadge] = useState(0);
@@ -143,10 +144,11 @@ export default function Home() {
   return (
     <div className="app-container">
       {/* Sidebar */}
-      <aside className="sidebar">
+      {menuAberto && <div className="menu-backdrop" onClick={() => setMenuAberto(false)} aria-hidden="true" />}
+      <aside className={`sidebar ${menuAberto ? 'open' : ''}`}>
         <img src="/logo.png" alt="Newmark" className="brand-logo" width="124" height="25" />
         
-        <nav className="nav-links" aria-label="Menu do portal">
+        <nav id="menu-portal" className="nav-links" aria-label="Menu do portal" onClick={e => { if (e.target.closest('.nav-item')) setMenuAberto(false); }}>
           {canSee('dashboard')  && <button type="button" className={`nav-item ${activeTab === 'dashboard'  ? 'active' : ''}`} aria-current={activeTab === 'dashboard' ? 'page' : undefined} onClick={() => setActiveTab('dashboard')}>Dashboard</button>}
           {canSee('clientes')   && <button type="button" className={`nav-item ${activeTab === 'clientes'   ? 'active' : ''}`} aria-current={activeTab === 'clientes' ? 'page' : undefined} onClick={() => setActiveTab('clientes')}>Clientes</button>}
           {canSee('contratos')  && <button type="button" className={`nav-item ${activeTab === 'contratos'  ? 'active' : ''}`} aria-current={activeTab === 'contratos' ? 'page' : undefined} onClick={() => setActiveTab('contratos')}>Contratos</button>}
@@ -196,8 +198,11 @@ export default function Home() {
       {/* Main Content */}
       <main className="main-content">
         <header className="header">
+          <button type="button" className="menu-btn" aria-label="Abrir menu" aria-controls="menu-portal" aria-expanded={menuAberto} onClick={() => setMenuAberto(true)}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          </button>
           <h1 id="header-title">{TITULOS_ABA[activeTab] || activeTab}</h1>
-          <div className="header-actions" style={{display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center'}}>
+          <div className="header-actions">
             <button 
               className="btn btn-primary" 
               style={{ padding: '6px 12px', fontSize: '13px' }}
@@ -206,7 +211,7 @@ export default function Home() {
                 setTimeout(() => window.dispatchEvent(new CustomEvent('global:novoContrato')), 100);
               }}
             >
-              + Novo Contrato
+              + <span className="lbl-longo">Novo </span>Contrato
             </button>
             <button 
               className="btn btn-primary" 
@@ -216,7 +221,7 @@ export default function Home() {
                 setTimeout(() => window.dispatchEvent(new CustomEvent('global:novaEmissao')), 100);
               }}
             >
-              + Emitir Nota/Boleto
+              + Emitir<span className="lbl-longo"> Nota/Boleto</span>
             </button>
           </div>
         </header>

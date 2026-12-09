@@ -1,6 +1,6 @@
 ---
 name: newmark-painel
-description: Consulta o painel da Newmark, lança pendências (tarefas) e cadastra propostas fechadas para aprovação — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de prospecção e pendências de cadastro. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF ou pessoas da Newmark.
+description: Consulta o painel da Newmark, lança pendências (tarefas) e cadastra propostas fechadas e aprova contratos (com o ok do Thiago) — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de prospecção e pendências de cadastro. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF ou pessoas da Newmark.
 ---
 
 # Painel Newmark
@@ -40,7 +40,7 @@ Os dois grupos abaixo são exceções: neles ninguém precisa marcar o Teco.
 ## Como chamar
 
 Todas as chamadas vão para `https://newmark-app.vercel.app/api/agente/...` com o cabeçalho
-`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH), `propostas` (POST), `clientes` (POST/PATCH) e `vincular-documentos` (POST) gravam algo. Exemplo:
+`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH), `propostas` (POST), `clientes` (POST/PATCH), `vincular-documentos` (POST) e `contratos-aprovacao` (POST) gravam algo. Exemplo:
 
 ```bash
 curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.app/api/agente/cliente?q=vais"
@@ -83,6 +83,7 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Proposta fechada (lançar cliente + contrato para aprovação) | `GET cnpj` → `POST propostas` (ver **Proposta fechada**) |
 | Cadastrar cliente novo, sem contrato | `GET cnpj` → `POST clientes` (ver **Cadastrar cliente novo**) |
 | Trocar apelido ou e-mail de cobrança de cliente existente | `PATCH clientes` (ver **Atualizar apelido ou e-mail**) |
+| Aprovar contrato que está aguardando aprovação | `GET/POST contratos-aprovacao` (ver **Aprovar contrato**) |
 | Ligar NF + boleto do Inter já existentes a uma parcela | `GET/POST vincular-documentos` (ver **Vincular NF + boleto**) |
 
 ## Rotas
@@ -173,7 +174,7 @@ Reembolsos de despesas e comissões de prospecção (`tipo: comissao_prospeccao`
 ## Proposta fechada → cadastro para aprovação
 
 Quando uma proposta é fechada, você lança o **cliente** (se ainda não existir) e o **contrato** já preenchidos.
-O contrato fica **"Aguardando aprovação"**, sem parcelas, até o Thiago revisar e aprovar no painel.
+O contrato fica **"Aguardando aprovação"**, sem parcelas, até o Thiago revisar e aprovar — no painel ou com você (ver **Aprovar contrato**).
 
 **0. Leia a proposta com cuidado e confirme os valores.**
 - As propostas da Newmark não seguem um modelo único, e o PDF pode ter **texto escondido de versões anteriores**
@@ -247,6 +248,64 @@ combinada, avise o grupo e diga que o Thiago ajusta na aprovação. Repasse os `
 - Erro `dados incompletos` → a resposta lista o que falta (`erros`); pergunte e tente de novo.
 - `duplicado: true` → já existe esse contrato aguardando aprovação; não lance de novo.
 - Não crie pendência separada: o sistema já cria "Aprovar contrato …" automaticamente.
+- Logo depois de lançar, mande ao Thiago **no privado** o resumo para aprovação (ver **Aprovar contrato**).
+
+## Aprovar contrato (só com o "ok" do Thiago)
+
+Contratos lançados ficam "Aguardando aprovação". O Thiago pode aprovar no painel ou com você. **Você nunca aprova
+sozinho**: manda todos os pontos para o Thiago no privado e só aprova depois da confirmação explícita dele
+("ok", "pode aprovar", "aprovado"). Ninguém além do Thiago pode confirmar uma aprovação.
+
+1. `GET contratos-aprovacao` → lista os contratos aguardando aprovação com todos os pontos. Use quando lançar uma
+   proposta ou quando o Thiago pedir ("o que falta aprovar?", "aprova o contrato da X").
+2. Mande ao Thiago **no privado**, um contrato por mensagem, todos os pontos:
+```
+*Aprovar contrato?* — <servico>
+• Cliente: <apelido> (<razao_social>, CNPJ <cnpj>)<, cliente novo>
+• E-mails de cobrança: <emails_cobranca>
+• Cobrança: <partido fixo de R$ X/mês | projeto R$ X em N parcelas | etapas…>
+• Início do serviço: <inicio_servico>
+• Parcelas: <quantidade> — 1ª <vencimento> R$ <valor>, 2ª …, última <vencimento> R$ <valor>
+• Alocação: <pessoa %, pessoa %>
+• Prospecção: <pessoa R$ valor | não tem>
+• ISS: <não retém | retém X%>
+• Condições: <condicoes>
+• Avisos: <avisos>
+Posso aprovar? (gera as parcelas no sistema)
+```
+   - Datas em DD/MM/AAAA e valores em R$ como no resto das respostas.
+   - Se `falta_para_aprovar` tiver itens, pergunte isso junto (ex.: "O cliente retém ISS — qual o %?").
+3. Depois do "ok" do Thiago:
+```bash
+curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: application/json" \
+  "https://newmark-app.vercel.app/api/agente/contratos-aprovacao" \
+  -d '{"contrato_id":"<id>","confirmado_por":"Thiago","percentual_retencao":5}'
+```
+   - `percentual_retencao` só quando o cliente retém ISS (o % que o Thiago informou).
+   - Se o Thiago pedir para **mudar** algo (valor, datas, alocação, prospecção), não aprove: diga que esse ajuste
+     é feito na tela de aprovação do painel (Contratos → Aguardando aprovação).
+   - Se o Thiago quiser **recusar**, diga que a recusa é feita no painel.
+4. Respostas:
+   - `aprovado: true` → "Aprovado ✅ — <parcelas_geradas> parcelas geradas, 1ª em <vencimento> de R$ <valor>". Avise
+     no grupo *Propostas NM* que o contrato foi aprovado.
+   - `400` → falta algo (`erros`); pergunte ao Thiago e tente de novo.
+   - `409` → já foi aprovado (talvez pelo painel); diga isso e não tente de novo.
+
+### Lembrete diário de aprovação
+
+Todo dia útil de manhã um agendamento te chama com a mensagem "Lembrete de contratos aguardando aprovação".
+Nessa hora:
+1. `GET contratos-aprovacao`.
+2. `quantidade` = 0 → responda só `NO_REPLY` (nada é enviado ao Thiago).
+3. Senão, mande ao Thiago uma mensagem curta, um contrato por linha, com há quantos dias está esperando
+   (a partir de `lancado_em`):
+```
+*Contratos aguardando sua aprovação* (2)
+• Vertical — Consultoria Tributária · há 3 dias
+• The Big Challenge — Imersão em Estratégias Comerciais · há 1 dia
+Quer que eu mande os detalhes de algum para aprovar?
+```
+4. Se o Thiago pedir os detalhes, siga o passo 2 de **Aprovar contrato** (todos os pontos) e só aprove com o "ok".
 
 ## Cadastrar cliente novo (sem contrato)
 
@@ -360,9 +419,9 @@ Explique que algum cliente pode já ter pago e o pagamento ainda não ter sido l
 
 ## Regras
 - Não amplie permissões. Você só grava **pendências**, **clientes novos**, **apelido/e-mails de cobrança** de
-  clientes existentes, **vínculos de NF + boleto já existentes** (com confirmação do Thiago) e **propostas fechadas para
-  aprovação** (cliente novo + contrato aguardando aprovação). Não emite NF, não cobra clientes, não registra pagamentos, não aprova
-  contratos e não altera parcelas, contratos ou clientes existentes. Se pedirem isso, ofereça
+  clientes existentes, **vínculos de NF + boleto já existentes** (com confirmação do Thiago), **propostas fechadas para
+  aprovação** (cliente novo + contrato aguardando aprovação) e **aprovação de contratos** (só depois do "ok" do Thiago).
+  Não emite NF, não cobra clientes, não registra pagamentos, não aprova contratos sem o "ok" do Thiago e não altera parcelas, contratos ou clientes existentes. Se pedirem isso, ofereça
   lançar uma pendência para o Thiago fazer no painel.
 - Não invente valores nem complete com suposições: use só o que as rotas devolverem.
 - Se a rota der erro, diga que não conseguiu consultar o painel agora.

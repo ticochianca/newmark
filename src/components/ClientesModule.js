@@ -31,6 +31,8 @@ export default function ClientesModule() {
   const [propostaFile, setPropostaFile] = useState(null);
   const [propostaUrlAtual, setPropostaUrlAtual] = useState('');
   const [uploadingProposta, setUploadingProposta] = useState(false);
+  const [autoPreenchendo, setAutoPreenchendo] = useState(false);
+  const [autoMsg, setAutoMsg] = useState(null); // { tipo: 'ok' | 'erro', texto }
 
 
   const fetchClientes = async () => {
