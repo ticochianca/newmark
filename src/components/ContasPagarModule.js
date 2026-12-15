@@ -6,7 +6,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiFetch';
 import { IconeMais, IconeLapis, IconeSincronizar, IconeCalendario } from '@/components/Icones';
-import { sugerirCategoria } from '@/lib/contasPagar.mjs';
+import { sugerirCategoria, validarRateio, totalDaConta } from '@/lib/contasPagar.mjs';
 
 const fmt = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtData = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '—');
@@ -88,6 +88,9 @@ export default function ContasPagarModule() {
   const [modalPlano, setModalPlano] = useState(false);
   const [novaCat, setNovaCat] = useState({ grupo: '', nome: '' });
 
+  const [rateios, setRateios] = useState(null); // conta_id → [{categoria_id, valor, descricao}]; null = sem migration
+  const [modalCat, setModalCat] = useState(null); // { conta, linhas: [{categoria_id, valor, descricao}] }
+
   const carregar = useCallback(async () => {
     const [{ data, error }, { data: recs }, { data: cats, error: eCats }] = await Promise.all([
       supabase.from('contas_pagar').select('*').order('vencimento', { ascending: true }),
@@ -95,6 +98,13 @@ export default function ContasPagarModule() {
       supabase.from('plano_contas').select('*').order('ordem').order('nome'),
     ]);
     setPlano(eCats ? null : (cats || []));
+    const { data: rats, error: eRats } = await supabase.from('contas_pagar_rateio').select('conta_id, categoria_id, valor, descricao');
+    if (eRats) setRateios(null);
+    else {
+      const m = {};
+      (rats || []).forEach(r => (m[r.conta_id] ||= []).push({ ...r, valor: Number(r.valor) }));
+      setRateios(m);
+    }
     if (error) setFaltaMigracao(/does not exist|relation|schema cache/i.test(error.message));
     setContas(data || []);
     setRecorrentes(recs || []);
@@ -223,6 +233,40 @@ export default function ContasPagarModule() {
     conciliar();
   };
 
+  // ── Categorias / rateio de uma conta ────────────────────────────────────
+  const abrirCategorias = (c) => {
+    const r = rateios?.[c.id];
+    setModalCat({
+      conta: c,
+      linhas: r?.length
+        ? r.map(x => ({ categoria_id: x.categoria_id, valor: x.valor.toFixed(2).replace('.', ','), descricao: x.descricao || '' }))
+        : [{ categoria_id: c.categoria_id || '', valor: totalDaConta(c).toFixed(2).replace('.', ','), descricao: '' }],
+    });
+  };
+  const linhaCat = (i, campos) => setModalCat(m => ({ ...m, linhas: m.linhas.map((l, j) => (j === i ? { ...l, ...campos } : l)) }));
+  const salvarCategorias = async () => {
+    const { conta, linhas } = modalCat;
+    const preenchidas = linhas.filter(l => l.categoria_id || lerValor(l.valor) > 0);
+    setSalvando(true);
+    let erro;
+    if (preenchidas.length <= 1) {
+      // categoria única: tira o rateio
+      const { error } = await supabase.from('contas_pagar').update({ categoria_id: preenchidas[0]?.categoria_id || null, updated_at: new Date().toISOString() }).eq('id', conta.id);
+      erro = error?.message;
+      if (!erro && rateios) erro = (await supabase.from('contas_pagar_rateio').delete().eq('conta_id', conta.id)).error?.message;
+    } else {
+      const r = validarRateio(preenchidas, totalDaConta(conta), plano, lerValor);
+      if (r.erros.length) { setSalvando(false); return alert(r.erros.join('\n')); }
+      erro = (await supabase.from('contas_pagar_rateio').delete().eq('conta_id', conta.id)).error?.message
+        || (await supabase.from('contas_pagar_rateio').insert(r.itens.map(x => ({ ...x, conta_id: conta.id })))).error?.message
+        || (await supabase.from('contas_pagar').update({ categoria_id: null, updated_at: new Date().toISOString() }).eq('id', conta.id)).error?.message;
+    }
+    setSalvando(false);
+    if (erro) return alert('Erro: ' + erro);
+    setModalCat(null);
+    carregar();
+  };
+
   // ── Plano de contas ─────────────────────────────────────────────────────
   const salvarCat = async (id, campos) => {
     const { error } = await supabase.from('plano_contas').update(campos).eq('id', id);
@@ -248,7 +292,8 @@ export default function ContasPagarModule() {
     if (filtro === 'abertas' && c.status !== 'Programado') return false;
     if (filtro === 'pagas' && c.status !== 'Pago') return false;
     if (filtro === 'conciliadas' && c.status !== 'Conciliado') return false;
-    if (filtroCat === 'sem' ? c.categoria_id : filtroCat && c.categoria_id !== filtroCat) return false;
+    const cats = rateios?.[c.id]?.length ? rateios[c.id].map(r => r.categoria_id) : [c.categoria_id].filter(Boolean);
+    if (filtroCat === 'sem' ? cats.length : filtroCat && !cats.includes(filtroCat)) return false;
     return !termo || (c.favorecido || '').toLowerCase().includes(termo) || (c.descricao || '').toLowerCase().includes(termo);
   });
   const abertas = contas.filter(c => c.status === 'Programado');
@@ -366,8 +411,14 @@ export default function ContasPagarModule() {
                   <td>
                     <div style={{ fontWeight: 700, color: 'var(--secondary)' }}>{c.favorecido}</div>
                     <div className="sub-text">
-                      {catPorId(c.categoria_id) && <span className="tag tag-neutral" title={nomeCat(catPorId(c.categoria_id))}>{catPorId(c.categoria_id).nome}</span>}
-                      {catPorId(c.categoria_id) && (c.descricao || c.recorrencia_id) ? ' · ' : ''}
+                      {rateios?.[c.id]?.length ? (
+                        <span className={`tag ${Math.abs(rateios[c.id].reduce((t, r) => t + r.valor, 0) - totalDaConta(c)) >= 0.01 ? 'tag-warn' : 'tag-neutral'}`}
+                          title={rateios[c.id].map(r => `${nomeCat(catPorId(r.categoria_id))}: ${fmt(r.valor)}`).join('\n')
+                            + (Math.abs(rateios[c.id].reduce((t, r) => t + r.valor, 0) - totalDaConta(c)) >= 0.01 ? '\n⚠ a soma não fecha com o valor da conta' : '')}>
+                          Dividida em {rateios[c.id].length}
+                        </span>
+                      ) : catPorId(c.categoria_id) && <span className="tag tag-neutral" title={nomeCat(catPorId(c.categoria_id))}>{catPorId(c.categoria_id).nome}</span>}
+                      {(rateios?.[c.id]?.length || catPorId(c.categoria_id)) && (c.descricao || c.recorrencia_id) ? ' · ' : ''}
                       {c.descricao}{c.recorrencia_id ? <>{c.descricao ? ' · ' : ''}<span className="tag tag-neutral">Recorrente</span></> : null}
                       {c.origem === 'teco' && c.solicitado_por ? ` · enviado por ${c.solicitado_por}` : ''}
                     </div>
@@ -390,6 +441,9 @@ export default function ContasPagarModule() {
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     {c.status === 'Programado' && <button type="button" className="btn btn-primary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirPagar(c)}>Pagar</button>}
                     {c.status === 'Pago' && <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirPagar(c)}>Comprovante</button>}
+                    {plano && rateios && c.status !== 'Cancelado' && (
+                      <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px', marginLeft: '6px' }} title="Categoria ou divisão em várias categorias" onClick={() => abrirCategorias(c)}>Categorias</button>
+                    )}
                     {['Programado', 'Pago'].includes(c.status) && (
                       <button type="button" className="icon-btn" aria-label={`Editar conta de ${c.favorecido}`} title="Editar" onClick={() => abrirEditar(c)}><IconeLapis /></button>
                     )}
@@ -415,7 +469,9 @@ export default function ContasPagarModule() {
                   <div className="form-group"><label>Favorecido *</label><input className="form-control" value={modalConta.favorecido} onChange={e => setModalConta({ ...modalConta, favorecido: e.target.value })} onBlur={e => { if (plano && !modalConta.categoria_id) setModalConta(m => ({ ...m, categoria_id: sugerir(e.target.value, m.favorecido_doc) })); }} placeholder="Quem recebe" required /></div>
                   <div className="form-group"><label>CNPJ/CPF do favorecido</label><input className="form-control" value={modalConta.favorecido_doc} onChange={e => setModalConta({ ...modalConta, favorecido_doc: e.target.value })} placeholder="Ajuda a conciliar Pix" /></div>
                 </div>
-                {plano && <div className="form-group"><label>Categoria</label><SelectCategoria plano={plano} value={modalConta.categoria_id} onChange={v => setModalConta({ ...modalConta, categoria_id: v })} /></div>}
+                {plano && (rateios?.[modalConta.id]?.length
+                  ? <div className="form-group"><label>Categoria</label><div className="sub-text">Dividida em {rateios[modalConta.id].length} categorias — ajuste pelo botão “Categorias” na lista.</div></div>
+                  : <div className="form-group"><label>Categoria</label><SelectCategoria plano={plano} value={modalConta.categoria_id} onChange={v => setModalConta({ ...modalConta, categoria_id: v })} /></div>)}
                 <div className="form-group"><label>Descrição</label><input className="form-control" value={modalConta.descricao} onChange={e => setModalConta({ ...modalConta, descricao: e.target.value })} placeholder="Ex.: Honorários contábeis de dezembro" /></div>
                 <div className="form-row">
                   <div className="form-group"><label>Valor (R$) *</label><input className="form-control" inputMode="decimal" value={modalConta.valor} onChange={e => setModalConta({ ...modalConta, valor: e.target.value })} required /></div>
@@ -544,6 +600,48 @@ export default function ContasPagarModule() {
         )}
       </div>
 
+      {/* ── Categorias / rateio ── */}
+      <div className={`modal-overlay ${modalCat ? 'active' : ''}`}>
+        {modalCat && plano && (() => {
+          const total = totalDaConta(modalCat.conta);
+          const soma = modalCat.linhas.reduce((t, l) => t + (lerValor(l.valor) || 0), 0);
+          const falta = Math.round((total - soma) * 100) / 100;
+          return (
+            <div className="modal" style={{ width: '720px' }}>
+              <div className="modal-header"><h2>Categorias da conta</h2><button type="button" className="close-modal" onClick={() => setModalCat(null)}>&times;</button></div>
+              <div className="modal-body">
+                <p className="sub-text" style={{ marginBottom: '12px' }}>
+                  <strong style={{ color: 'var(--secondary)' }}>{modalCat.conta.favorecido}</strong> · total {fmt(total)}<br />
+                  A conta continua sendo um lançamento só (é o que bate com o extrato). Divida o total em categorias — ex.: fatura do cartão, reembolso.
+                </p>
+                {modalCat.linhas.map((l, i) => (
+                  <div className="form-row" key={i} style={{ alignItems: 'flex-end' }}>
+                    <div className="form-group" style={{ flex: 2 }}>{i === 0 && <label>Categoria</label>}<SelectCategoria plano={plano} value={l.categoria_id} vazio="Escolha…" onChange={v => linhaCat(i, { categoria_id: v })} /></div>
+                    <div className="form-group" style={{ flex: 1 }}>{i === 0 && <label>Valor (R$)</label>}<input className="form-control" inputMode="decimal" value={l.valor} onChange={e => linhaCat(i, { valor: e.target.value })} /></div>
+                    <div className="form-group" style={{ flex: 2 }}>{i === 0 && <label>Detalhe (opcional)</label>}<input className="form-control" value={l.descricao} placeholder="Ex.: Uber, almoço cliente" onChange={e => linhaCat(i, { descricao: e.target.value })} /></div>
+                    {modalCat.linhas.length > 1 && (
+                      <div className="form-group" style={{ flex: '0 0 auto' }}><button type="button" className="icon-btn danger" aria-label="Remover linha" onClick={() => setModalCat(m => ({ ...m, linhas: m.linhas.filter((_, j) => j !== i) }))}>×</button></div>
+                    )}
+                  </div>
+                ))}
+                <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setModalCat(m => ({ ...m, linhas: [...m.linhas, { categoria_id: '', valor: falta > 0 ? falta.toFixed(2).replace('.', ',') : '', descricao: '' }] }))}><IconeMais /> Dividir em mais uma categoria</button>
+                  {modalCat.linhas.length > 1 && (
+                    <span className="sub-text" style={{ color: Math.abs(falta) >= 0.01 ? 'var(--danger)' : undefined }}>
+                      {Math.abs(falta) < 0.01 ? 'Soma fecha com o total ✓' : falta > 0 ? `Faltam ${fmt(falta)}` : `Passou ${fmt(-falta)} do total`}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setModalCat(null)}>Cancelar</button>
+                <button type="button" className="btn btn-primary" disabled={salvando || (modalCat.linhas.length > 1 && Math.abs(falta) >= 0.01)} onClick={salvarCategorias}>{salvando ? 'Salvando…' : 'Salvar'}</button>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+
       {/* ── Plano de contas ── */}
       <div className={`modal-overlay ${modalPlano ? 'active' : ''}`}>
         {modalPlano && plano && (
@@ -559,7 +657,7 @@ export default function ContasPagarModule() {
                       <tr key={c.id} style={{ opacity: c.ativo ? 1 : 0.55 }}>
                         <td><input className="form-control" defaultValue={c.grupo} onBlur={e => { const v = e.target.value.trim(); if (v && v !== c.grupo) salvarCat(c.id, { grupo: v }); }} /></td>
                         <td><input className="form-control" defaultValue={c.nome} onBlur={e => { const v = e.target.value.trim(); if (v && v !== c.nome) salvarCat(c.id, { nome: v }); }} /></td>
-                        <td className="sub-text">{contas.filter(x => x.categoria_id === c.id && x.status !== 'Cancelado').length}</td>
+                        <td className="sub-text">{contas.filter(x => x.status !== 'Cancelado' && (x.categoria_id === c.id || rateios?.[x.id]?.some(r => r.categoria_id === c.id))).length}</td>
                         <td><input type="checkbox" aria-label={`Ativa: ${nomeCat(c)}`} checked={c.ativo} onChange={e => salvarCat(c.id, { ativo: e.target.checked })} /></td>
                       </tr>
                     ))}

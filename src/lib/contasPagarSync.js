@@ -114,3 +114,26 @@ export async function historicoCategorias(sb) {
     .not('categoria_id', 'is', null).neq('status', 'Cancelado').order('vencimento', { ascending: false }).limit(1000);
   return error ? [] : data;
 }
+
+// Rateios por conta: { conta_id: [{categoria_id, valor, descricao}] }; null se migration_rateio_contas.sql não rodou
+export async function carregarRateios(sb, contaIds) {
+  if (!contaIds?.length) {
+    const { error } = await sb.from('contas_pagar_rateio').select('id').limit(1);
+    return error ? null : {};
+  }
+  const { data, error } = await sb.from('contas_pagar_rateio').select('conta_id, categoria_id, valor, descricao').in('conta_id', contaIds);
+  if (error) return null;
+  const mapa = {};
+  data.forEach(r => (mapa[r.conta_id] ||= []).push({ ...r, valor: Number(r.valor) }));
+  return mapa;
+}
+
+// Substitui o rateio da conta (itens já validados). Com rateio, a conta fica sem categoria única.
+export async function salvarRateio(sb, contaId, itens) {
+  const { error: eD } = await sb.from('contas_pagar_rateio').delete().eq('conta_id', contaId);
+  if (eD) throw eD;
+  if (!itens.length) return;
+  const { error } = await sb.from('contas_pagar_rateio').insert(itens.map(i => ({ ...i, conta_id: contaId })));
+  if (error) throw error;
+  await sb.from('contas_pagar').update({ categoria_id: null, updated_at: new Date().toISOString() }).eq('id', contaId);
+}

@@ -177,3 +177,26 @@ test('gerarOcorrencias herda a categoria da recorrente (só se a coluna existir)
   const sem = gerarOcorrencias(base, { desde: '2026-01-01', ate: '2026-01-31' });
   assert.equal('categoria_id' in sem[0], false);
 });
+
+import { validarRateio, totalDaConta } from '../src/lib/contasPagar.mjs';
+
+test('validarRateio: fecha o total, junta categorias repetidas e aceita nome ou id', () => {
+  const r = validarRateio([
+    { categoria: 'Contabilidade', valor: 100 }, { categoria: 'c3', valor: 50.5, descricao: 'consulta' },
+    { categoria: 'contabilidade', valor: 20, descricao: 'taxa' },
+  ], 170.5, PLANO);
+  assert.deepEqual(r.erros, []);
+  assert.deepEqual(r.itens, [{ categoria_id: 'c1', valor: 120, descricao: 'taxa' }, { categoria_id: 'c3', valor: 50.5, descricao: 'consulta' }]);
+});
+
+test('validarRateio: erros de soma, categoria inexistente e item único', () => {
+  assert.match(validarRateio([{ categoria: 'c1', valor: 10 }, { categoria: 'c3', valor: 10 }], 25, PLANO).erros[0], /soma do rateio/);
+  assert.match(validarRateio([{ categoria: 'aluguel', valor: 10 }, { categoria: 'c3', valor: 10 }], 20, PLANO).erros[0], /não existe/);
+  assert.match(validarRateio([{ categoria: 'c1', valor: 10 }], 10, PLANO).erros[0], /pelo menos 2/);
+  assert.match(validarRateio([{ categoria: 'c1', valor: 10 }, { categoria: 'c1', valor: 10 }], 20, PLANO).erros[0], /uma categoria só/);
+});
+
+test('totalDaConta: valor pago quando paga, senão o valor', () => {
+  assert.equal(totalDaConta({ status: 'Programado', valor: '10', valor_pago: null }), 10);
+  assert.equal(totalDaConta({ status: 'Conciliado', valor: '10', valor_pago: '12.5' }), 12.5);
+});

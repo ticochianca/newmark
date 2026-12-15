@@ -10,15 +10,18 @@
 //         { favorecido, valor, vencimento, forma: boleto|pix|debito|transferencia|outro, descricao?, favorecido_doc?,
 //           codigo_barras?, pix_chave?, categoria? (nome ou id do plano de contas; sem ela usa a sugerida), solicitado_por, confirmado_por,
 //           recorrente?: true, dia_vencimento?, valor_variavel?, fim? }   ← recorrente: gera os próximos meses
+//         rateio?: [{ categoria, valor, descricao? }]  ← fatura de cartão/reembolso em várias categorias; a soma fecha o valor
+//         (em multipart, mande rateio como texto JSON). Com rateio, não mande "categoria".
 //
 //   PATCH /api/agente/contas-pagar — comprovante recebido: marca como paga, aguardando conciliação
 //         { id, data_pagamento, valor_pago?, confirmado_por } (+ comprovante em "comprovante")
 //         { id, acao: "cancelar", confirmado_por, motivo? }
 //         { id, acao: "categorizar", categoria, confirmado_por, recorrencia?: true }  ← recorrencia: vale para os próximos meses
+//         { id, acao: "categorizar", rateio: [{ categoria, valor, descricao? }], confirmado_por }  ← divide em várias categorias
 import { supabaseAdmin, verificarChave, normalizar, lerValor } from '@/lib/agenteApi';
 import { lerPedido, validarArquivo, salvarArquivo } from '@/lib/pedidoArquivo';
-import { digitos, paraCodigoBarras, acharEstimativa, mesmoNome, resolverCategoria, sugerirCategoria } from '@/lib/contasPagar.mjs';
-import { conciliarContasPagar, gerarRecorrencias, tabelasProntas, carregarPlano, historicoCategorias } from '@/lib/contasPagarSync';
+import { digitos, paraCodigoBarras, acharEstimativa, mesmoNome, resolverCategoria, sugerirCategoria, validarRateio, totalDaConta } from '@/lib/contasPagar.mjs';
+import { conciliarContasPagar, gerarRecorrencias, tabelasProntas, carregarPlano, historicoCategorias, carregarRateios, salvarRateio } from '@/lib/contasPagarSync';
 
 const FORMAS = ['boleto', 'pix', 'debito', 'transferencia', 'outro'];
 const STATUS = { abertas: ['Programado'], pagas: ['Pago'], conciliadas: ['Conciliado'], todas: ['Programado', 'Pago', 'Conciliado', 'Cancelado'] };
@@ -28,9 +31,16 @@ const dias = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
 const verdadeiro = (v) => v === true || v === 'true' || v === '1' || v === 1;
 
 const nomeCategoria = (cat) => (cat ? `${cat.grupo} > ${cat.nome}` : null);
-const resumo = (c, plano = []) => ({
+// rateio chega como array (JSON) ou texto JSON (multipart); undefined se não veio
+function lerRateio(v) {
+  if (v == null || v === '') return undefined;
+  if (Array.isArray(v)) return v;
+  try { const r = JSON.parse(v); return Array.isArray(r) ? r : null; } catch { return null; }
+}
+const resumo = (c, plano = [], rateios = {}) => ({
   id: c.id, favorecido: c.favorecido, descricao: c.descricao, valor: Number(c.valor), valor_estimado: c.valor_estimado,
-  categoria: nomeCategoria(plano.find(p => p.id === c.categoria_id)),
+  categoria: rateios[c.id]?.length ? 'rateada' : nomeCategoria(plano.find(p => p.id === c.categoria_id)),
+  rateio: rateios[c.id]?.map(r => ({ categoria: nomeCategoria(plano.find(p => p.id === r.categoria_id)), valor: r.valor, descricao: r.descricao })),
   vencimento: c.vencimento, forma: c.forma, status: c.status,
   situacao: c.status === 'Programado' ? (c.vencimento < hoje() ? 'vencida' : 'a pagar')
     : c.status === 'Pago' ? 'paga, aguardando conciliação' : c.status === 'Conciliado' ? 'paga e conciliada' : 'cancelada',
@@ -81,7 +91,9 @@ export async function GET(request) {
   const { data, error } = await q;
   if (error) return Response.json({ error: error.message }, { status: 500 });
   const termo = normalizar(sp.get('q'));
-  const itens = (data || []).filter(c => !termo || normalizar(c.favorecido).includes(termo) || normalizar(c.descricao).includes(termo)).map(c => resumo(c, plano || []));
+  const filtradas = (data || []).filter(c => !termo || normalizar(c.favorecido).includes(termo) || normalizar(c.descricao).includes(termo));
+  const rateios = (await carregarRateios(supabaseAdmin, filtradas.map(c => c.id))) || {};
+  const itens = filtradas.map(c => resumo(c, plano || [], rateios));
   return Response.json({ quantidade: itens.length, total: itens.reduce((s, c) => s + c.valor, 0), itens });
 }
 
@@ -114,12 +126,25 @@ export async function POST(request) {
     categoria = resolverCategoria(plano, b.categoria);
     if (!categoria) erros.push(`categoria "${b.categoria}" não existe no plano de contas; use uma de: ${plano.map(nomeCategoria).join('; ')}`);
   }
+  const rateioBruto = lerRateio(b.rateio);
+  let rateio = null;
+  if (rateioBruto !== undefined) {
+    if (rateioBruto === null) erros.push('rateio deve ser uma lista JSON: [{"categoria":"…","valor":"…"}]');
+    else if (recorrente) erros.push('rateio não vale para conta recorrente; cadastre o mês e divida depois');
+    else if (!plano || (await carregarRateios(supabaseAdmin, [])) === null) erros.push('rateio ainda não está ativo (falta rodar migration_rateio_contas.sql)');
+    else if (valor > 0) {
+      const r = validarRateio(rateioBruto, valor, plano, lerValor);
+      if (r.erros.length) erros.push(...r.erros); else rateio = r.itens;
+    }
+  }
   if (erros.length) return Response.json({ error: 'dados incompletos', erros }, { status: 400 });
-  if (plano && !categoria) {
+  if (rateio) categoria = null;
+  else if (plano && !categoria) {
     const id = sugerirCategoria(await historicoCategorias(supabaseAdmin), { favorecido: b.favorecido, favorecido_doc: b.favorecido_doc });
     categoria = plano.find(c => c.id === id) || null;
   }
   const comCategoria = (atual) => (plano && categoria && (!atual || b.categoria) ? { categoria_id: categoria.id } : {});
+  const resumoRateio = () => rateio?.map(r => ({ categoria: nomeCategoria(plano.find(p => p.id === r.categoria_id)), valor: r.valor, descricao: r.descricao }));
 
   // Guia com o valor real de uma conta estimada → atualiza a estimativa (o Thiago já aprovou a recorrente)
   if (!recorrente) {
@@ -134,7 +159,8 @@ export async function POST(request) {
       if (doc) { try { campos.documento_url = await salvarArquivo(supabaseAdmin, `contas-pagar/${est.id}/documento`, doc); } catch { /* segue sem o arquivo */ } }
       const { error: eU } = await supabaseAdmin.from('contas_pagar').update(campos).eq('id', est.id).eq('valor_estimado', true);
       if (eU) return Response.json({ error: eU.message }, { status: 500 });
-      return Response.json({ criado: false, valor_atualizado: true, id: est.id, favorecido: est.favorecido,
+      if (rateio) await salvarRateio(supabaseAdmin, est.id, rateio);
+      return Response.json({ criado: false, valor_atualizado: true, rateio: resumoRateio(), id: est.id, favorecido: est.favorecido,
         categoria: nomeCategoria(campos.categoria_id ? categoria : plano?.find(c => c.id === est.categoria_id)), valor_anterior: Number(est.valor), valor, vencimento: b.vencimento, vencimento_anterior: est.vencimento, boleto: !!campos.documento_url });
     }
   }
@@ -174,6 +200,7 @@ export async function POST(request) {
   if (error) return Response.json({ error: error.message }, { status: 500 });
 
   let aviso;
+  if (rateio) { try { await salvarRateio(supabaseAdmin, nova.id, rateio); } catch (e) { aviso = 'conta cadastrada, mas o rateio não foi salvo: ' + e.message; } }
   if (doc) {
     try {
       const url = await salvarArquivo(supabaseAdmin, `contas-pagar/${nova.id}/documento`, doc);
@@ -183,7 +210,7 @@ export async function POST(request) {
   let proximas = 0;
   if (recorrenciaId) { try { proximas = await gerarRecorrencias(supabaseAdmin); } catch { /* a sincronização diária gera depois */ } }
 
-  return Response.json({ criado: true, id: nova.id, favorecido: b.favorecido.trim(), valor, vencimento: b.vencimento, categoria: nomeCategoria(categoria), recorrente, proximas_geradas: proximas, aviso });
+  return Response.json({ criado: true, id: nova.id, favorecido: b.favorecido.trim(), valor, vencimento: b.vencimento, categoria: rateio ? 'rateada' : nomeCategoria(categoria), rateio: resumoRateio(), recorrente, proximas_geradas: proximas, aviso });
 }
 
 export async function PATCH(request) {
@@ -200,9 +227,19 @@ export async function PATCH(request) {
   if (b.acao === 'categorizar') {
     const plano = await carregarPlano(supabaseAdmin);
     if (!plano) return Response.json({ error: 'plano de contas ainda não está ativo (falta rodar migration_plano_contas.sql)' }, { status: 503 });
+    const rateioBruto = lerRateio(b.rateio);
+    if (rateioBruto !== undefined) {
+      if (rateioBruto === null) return Response.json({ error: 'rateio deve ser uma lista JSON: [{"categoria":"…","valor":"…"}]' }, { status: 400 });
+      if ((await carregarRateios(supabaseAdmin, [])) === null) return Response.json({ error: 'rateio ainda não está ativo (falta rodar migration_rateio_contas.sql)' }, { status: 503 });
+      const r = validarRateio(rateioBruto, totalDaConta(conta), plano, lerValor);
+      if (r.erros.length) return Response.json({ error: 'rateio inválido', erros: r.erros }, { status: 400 });
+      await salvarRateio(supabaseAdmin, conta.id, r.itens);
+      return Response.json({ categorizada: true, categoria: 'rateada', rateio: r.itens.map(x => ({ categoria: nomeCategoria(plano.find(p => p.id === x.categoria_id)), valor: x.valor, descricao: x.descricao })) });
+    }
     const cat = resolverCategoria(plano, b.categoria);
     if (!cat) return Response.json({ error: `categoria "${b.categoria || ''}" não existe; use uma de: ${plano.map(nomeCategoria).join('; ')}` }, { status: 400 });
     await supabaseAdmin.from('contas_pagar').update({ categoria_id: cat.id, updated_at: new Date().toISOString() }).eq('id', conta.id);
+    await supabaseAdmin.from('contas_pagar_rateio').delete().eq('conta_id', conta.id); // categoria única substitui o rateio (se houver)
     if (verdadeiro(b.recorrencia) && conta.recorrencia_id) {
       await supabaseAdmin.from('contas_recorrentes').update({ categoria_id: cat.id }).eq('id', conta.recorrencia_id);
       await supabaseAdmin.from('contas_pagar').update({ categoria_id: cat.id }).eq('recorrencia_id', conta.recorrencia_id).eq('status', 'Programado');
@@ -242,5 +279,10 @@ export async function PATCH(request) {
     conciliada = (r.conciliadas || []).some(x => x.conta_id === conta.id);
   } catch { /* a sincronização diária tenta de novo */ }
 
-  return Response.json({ pago: true, conciliada, favorecido: conta.favorecido, valor_pago: valorPago, data_pagamento: b.data_pagamento, comprovante: !!campos.comprovante_url });
+  // Rateio feito sobre outro valor (pagou com juros/desconto)? avisa para refazer
+  let aviso;
+  const rateio = (await carregarRateios(supabaseAdmin, [conta.id]))?.[conta.id];
+  if (rateio?.length && Math.abs(rateio.reduce((t, r) => t + r.valor, 0) - valorPago) >= 0.01) aviso = 'o rateio dessa conta não fecha com o valor pago; refaça com acao "categorizar"';
+
+  return Response.json({ pago: true, conciliada, favorecido: conta.favorecido, valor_pago: valorPago, data_pagamento: b.data_pagamento, comprovante: !!campos.comprovante_url, aviso });
 }

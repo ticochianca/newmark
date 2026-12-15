@@ -174,3 +174,34 @@ export function sugerirCategoria(historico, { favorecido, favorecido_doc }) {
   for (const [id, x] of cont) if (!melhor || x.n > melhor.n || (x.n === melhor.n && x.ultima > melhor.ultima)) melhor = { id, ...x };
   return melhor ? melhor.id : null;
 }
+
+// ---- Rateio (uma conta dividida em várias categorias) ----
+
+// Total que o rateio precisa fechar: o valor pago, se já foi paga; senão o valor da conta
+export const totalDaConta = (c) => Number(['Pago', 'Conciliado'].includes(c.status) && c.valor_pago ? c.valor_pago : c.valor);
+
+// itens: [{ categoria (nome ou id) | categoria_id, valor ("1.234,56" ou número), descricao? }]
+// Junta itens da mesma categoria. Devolve { itens: [{categoria_id, valor, descricao}], erros }
+export function validarRateio(itens, total, plano, lerValor = Number) {
+  const erros = [];
+  if (!Array.isArray(itens) || itens.length < 2) return { itens: [], erros: ['rateio precisa de pelo menos 2 categorias'] };
+  const porCat = new Map();
+  itens.forEach((it, i) => {
+    const cat = resolverCategoria(plano, it.categoria_id || it.categoria);
+    const valor = Math.round(lerValor(it.valor) * 100) / 100;
+    if (!cat) erros.push(`item ${i + 1}: categoria "${it.categoria ?? it.categoria_id ?? ''}" não existe no plano de contas`);
+    if (!(valor > 0)) erros.push(`item ${i + 1}: valor inválido`);
+    if (!cat || !(valor > 0)) return;
+    const atual = porCat.get(cat.id);
+    const desc = String(it.descricao || '').trim();
+    if (atual) { atual.valor = Math.round((atual.valor + valor) * 100) / 100; if (desc) atual.descricao = [atual.descricao, desc].filter(Boolean).join('; '); }
+    else porCat.set(cat.id, { categoria_id: cat.id, valor, descricao: desc || null });
+  });
+  const out = [...porCat.values()];
+  if (!erros.length) {
+    const soma = Math.round(out.reduce((s, x) => s + x.valor, 0) * 100) / 100;
+    if (Math.abs(soma - Number(total)) >= 0.01) erros.push(`a soma do rateio (${soma.toFixed(2)}) precisa fechar o total da conta (${Number(total).toFixed(2)})`);
+    if (out.length < 2) erros.push('rateio com uma categoria só: use "categoria" em vez de rateio');
+  }
+  return { itens: erros.length ? [] : out, erros };
+}

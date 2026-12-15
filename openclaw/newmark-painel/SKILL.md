@@ -84,7 +84,7 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Chegou boleto / fatura / cobrança (WhatsApp ou e-mail) | `POST contas-pagar` (ver **Contas a pagar**) |
 | Thiago mandou comprovante de pagamento | `GET contas-pagar?valor=…` → `PATCH contas-pagar` (ver **Contas a pagar**) |
 | O que vence / o que falta pagar? | `GET contas-pagar` (+ `?status=`, `?q=`, `?de=&ate=`) |
-| Trocar categoria de uma conta / ver plano de contas | `PATCH contas-pagar` `acao=categorizar` / `GET contas-pagar?categorias=1` |
+| Trocar categoria de uma conta / dividir em várias (cartão, reembolso) / ver plano de contas | `PATCH contas-pagar` `acao=categorizar` (`categoria` ou `rateio`) / `GET contas-pagar?categorias=1` |
 | Quais pendências / tarefas estão abertas? | `GET pendencias` (+ `?q=cliente`, `?mes=`) |
 | "Anota que…", "lança como pendência…", tarefa identificada na conversa | `POST pendencias` (ver **Pendências**) |
 | Proposta fechada (lançar cliente + contrato para aprovação) | `GET cnpj` → `POST propostas` (ver **Proposta fechada**) |
@@ -468,6 +468,27 @@ curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" \
 ```
 5. `pago: true` → "Registrado ✅ — paga em 18/12". Se `conciliada: true`, acrescente "e já conciliada com o extrato do
    Inter"; senão, "a conciliação acontece quando o pagamento aparecer no extrato". `ja_conciliado: true` → já estava.
+
+**Conta em várias categorias (rateio)** — fatura de cartão de crédito, reembolso de várias despesas etc. A conta
+continua sendo **um lançamento só** com o valor total (é ele que bate com a saída do extrato); o rateio diz como o
+total se divide. Leia os itens (lançamentos da fatura, linhas da tabela do reembolso), classifique cada um numa
+categoria da lista e **some por categoria**. Mostre ao Thiago no resumo:
+```
+• Categoria: dividida
+   – Software e assinaturas: R$ 1.240,00 (Google, Adobe, OpenAI)
+   – Viagens e deslocamento: R$ 386,50 (Uber, Azul)
+   – Outros: R$ 73,50
+   Total: R$ 1.700,00 ✓
+```
+A soma tem que fechar exatamente o valor da conta (centavo a centavo); se sobrar diferença (IOF, anuidade, juros),
+ponha numa categoria (ex.: `Administrativo > Tarifas bancárias / meios de pagamento`). No POST, mande `rateio` no
+lugar de `categoria`:
+- JSON: `"rateio":[{"categoria":"Software e assinaturas","valor":"1240,00","descricao":"Google, Adobe, OpenAI"},{"categoria":"Viagens e deslocamento","valor":"386,50"},{"categoria":"Outros","valor":"73,50"}]`
+- multipart: `-F 'rateio=[{"categoria":"…","valor":"…"}]'` (o texto JSON).
+A resposta traz `categoria: "rateada"` e o `rateio` salvo; erro de soma vem em `erros`. Para dividir uma conta que já
+existe (inclusive já paga/conciliada): `PATCH` com `{"id":"<id>","acao":"categorizar","rateio":[…],"confirmado_por":"Thiago"}`
+— a soma fecha com o **valor pago** se ela já foi paga. Rateio não vale para recorrente: divida mês a mês.
+Se o `PATCH` de pagamento vier com `aviso` sobre o rateio (pagou valor diferente), refaça o rateio e avise o Thiago.
 
 **Trocar a categoria** (o Thiago pede, ex.: "a conta da HQ é Escritório, não Software"): `PATCH contas-pagar` com
 `{"id":"<id>","acao":"categorizar","categoria":"Administrativo > Escritório / endereço virtual","confirmado_por":"Thiago"}`.
