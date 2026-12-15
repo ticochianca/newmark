@@ -1,0 +1,138 @@
+// Testes de contas a pagar: código de barras, recorrência e conciliação com o extrato. Só em memória.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { paraCodigoBarras, normalizarSaida, gerarOcorrencias, conciliar, indicio, alteracoesConciliacao } from '../src/lib/contasPagar.mjs';
+
+// Código de barras bancário (44) e a linha digitável correspondente (47), com dígitos verificadores fictícios
+const BARRAS = '0779' + '1' + '1234' + '0000240000' + '12345' + '6789012345' + '6789012345';
+const LINHA = BARRAS.slice(0, 4) + BARRAS.slice(19, 24) + '0' + BARRAS.slice(24, 34) + '0' + BARRAS.slice(34, 44) + '0' + BARRAS.slice(4, 5) + BARRAS.slice(5, 19);
+// Convênio: 44 dígitos em 4 blocos de 11, cada bloco seguido de um dígito verificador na linha (48)
+const CONV = '85810000023' + '99350179000' + '12345678901' + '20261211000';
+const CONV_LINHA = CONV.slice(0, 11) + '0' + CONV.slice(11, 22) + '0' + CONV.slice(22, 33) + '0' + CONV.slice(33, 44) + '0';
+
+test('linha digitável bancária e de convênio viram o mesmo código de barras', () => {
+  assert.equal(LINHA.length, 47);
+  assert.equal(paraCodigoBarras(LINHA), BARRAS);
+  assert.equal(paraCodigoBarras('0779.1 ' + LINHA.slice(5)), BARRAS); // com pontuação
+  assert.equal(paraCodigoBarras(CONV_LINHA), CONV);
+  assert.equal(paraCodigoBarras(BARRAS), BARRAS);
+  assert.equal(paraCodigoBarras('123'), null);
+});
+
+test('saída Pix usa o documento do recebedor; boleto usa o código de barras', () => {
+  const pix = normalizarSaida({ idTransacao: 'p1', dataTransacao: '2026-12-10', tipoTransacao: 'PIX', valor: '850.00', titulo: 'Pix enviado ',
+    detalhes: { nomeRecebedor: 'Mota e Carvalho', cpfCnpjRecebedor: '12.345.678/0001-90', chavePixRecebedor: 'contato@mc.com' } });
+  assert.deepEqual([pix.valor, pix.doc, pix.favorecido, pix.pix_chave, pix.codigo_barras], [850, '12345678000190', 'Mota e Carvalho', 'contato@mc.com', null]);
+  const bol = normalizarSaida({ idTransacao: 'b1', dataTransacao: '2026-12-08', tipoTransacao: 'PAGAMENTO', valor: '2399.35', titulo: 'Pagamento de Convênio',
+    detalhes: { nomeDestinatario: 'FGTS GRF', cpfCnpj: '00000000000125', codBarras: CONV, dataVencimento: '2026-12-11' } });
+  assert.deepEqual([bol.doc, bol.codigo_barras, bol.vencimento], [null, CONV, '2026-12-11']);
+});
+
+test('recorrência gera os meses à frente, ajusta o dia 31 e não repete', () => {
+  const rec = { id: 'r1', ativo: true, favorecido: 'Escritório Virtual', valor: 300, valor_variavel: false, dia_vencimento: 31, forma: 'boleto', inicio: '2026-01-01', fim: null };
+  const ocs = gerarOcorrencias(rec, { desde: '2026-12-14', ate: '2027-03-31', existentes: ['2027-01-31'] });
+  assert.deepEqual(ocs.map(o => o.vencimento), ['2026-12-31', '2027-02-28', '2027-03-31']);
+  assert.equal(ocs[0].recorrencia_id, 'r1');
+  assert.equal(ocs[0].origem, 'recorrencia');
+  // mês que já tem conta (mesmo em outro dia) não ganha outra
+  assert.deepEqual(gerarOcorrencias(rec, { desde: '2026-12-01', ate: '2026-12-31', existentes: ['2026-12-22'] }), []);
+});
+
+test('recorrência respeita início, fim, inativa e valor variável', () => {
+  const rec = { id: 'r2', ativo: true, favorecido: 'Simples Nacional', valor: 10000, valor_variavel: true, dia_vencimento: 20, forma: 'boleto', inicio: '2027-02-01', fim: '2027-03-31' };
+  const ocs = gerarOcorrencias(rec, { desde: '2026-12-14', ate: '2027-06-30' });
+  assert.deepEqual(ocs.map(o => o.vencimento), ['2027-02-20', '2027-03-20']);
+  assert.equal(ocs[0].valor_estimado, true);
+  assert.deepEqual(gerarOcorrencias({ ...rec, ativo: false }, { desde: '2026-12-14', ate: '2027-06-30' }), []);
+});
+
+const conta = (extra = {}) => ({ id: 'c1', status: 'Programado', valor: 850, vencimento: '2026-12-10', favorecido_doc: null, codigo_barras: null, pix_chave: null, extrato_id: null, valor_estimado: false, ...extra });
+const saida = (extra = {}) => ({ extrato_id: 's1', data: '2026-12-10', valor: 850, doc: '12345678000190', pix_chave: null, codigo_barras: null, titulo: 'Pix enviado', favorecido: 'Mota e Carvalho', ...extra });
+
+test('Pix de mesmo valor perto do vencimento concilia sozinho (1 para 1)', () => {
+  const r = conciliar({ saidas: [saida()], contas: [conta()] });
+  assert.equal(r.automaticos.length, 1);
+  assert.deepEqual(r.ambiguos, []);
+});
+
+test('boleto concilia pelo código de barras mesmo com valor diferente (juros)', () => {
+  const r = conciliar({ saidas: [saida({ doc: null, valor: 870.5, codigo_barras: BARRAS, data: '2026-12-20' })], contas: [conta({ codigo_barras: LINHA })] });
+  assert.equal(r.automaticos.length, 1);
+});
+
+test('boleto com outro código de barras não concilia, mesmo com valor igual', () => {
+  const r = conciliar({ saidas: [saida({ doc: null, codigo_barras: CONV })], contas: [conta({ codigo_barras: LINHA })] });
+  assert.equal(r.sem_programacao.length, 1);
+});
+
+test('documento do favorecido diferente impede a conciliação', () => {
+  assert.equal(indicio(saida(), conta({ favorecido_doc: '99.999.999/0001-99' })), 0);
+  assert.equal(indicio(saida(), conta({ favorecido_doc: '12.345.678/0001-90' })), 2);
+});
+
+test('duas contas de mesmo valor e data viram "precisa de atenção"', () => {
+  const r = conciliar({ saidas: [saida()], contas: [conta(), conta({ id: 'c2' })] });
+  assert.equal(r.automaticos.length, 0);
+  assert.equal(r.ambiguos[0].candidatos.length, 2);
+});
+
+test('duas saídas iguais para uma conta também viram "precisa de atenção"', () => {
+  const r = conciliar({ saidas: [saida(), saida({ extrato_id: 's2' })], contas: [conta()] });
+  assert.equal(r.automaticos.length, 0);
+  assert.equal(r.ambiguos.length, 2);
+});
+
+test('conta paga com comprovante concilia pela data do pagamento', () => {
+  const c = conta({ status: 'Pago', data_pagamento: '2026-12-02', valor_pago: 850 });
+  assert.equal(indicio(saida({ data: '2026-12-03' }), c), 1);
+  assert.equal(indicio(saida({ data: '2026-12-09' }), c), 0);
+});
+
+test('fora da janela do vencimento, já conciliada, cancelada ou valor estimado: não concilia', () => {
+  assert.equal(indicio(saida({ data: '2026-11-01' }), conta()), 0);
+  assert.equal(indicio(saida(), conta({ extrato_id: 'x' })), 0);
+  assert.equal(indicio(saida(), conta({ status: 'Cancelado' })), 0);
+  assert.equal(indicio(saida(), conta({ valor_estimado: true })), 0);
+});
+
+test('sem conta compatível a saída fica "sem programação"; conciliar preenche pagamento', () => {
+  const r = conciliar({ saidas: [saida({ valor: 1 })], contas: [conta()] });
+  assert.equal(r.sem_programacao.length, 1);
+  const alt = alteracoesConciliacao(conta(), saida(), 'automatico');
+  assert.equal(alt.status, 'Conciliado');
+  assert.equal(alt.data_pagamento, '2026-12-10');
+  assert.equal(alt.valor_pago, 850);
+  assert.equal(alt.extrato_descricao, 'Pix enviado — Mota e Carvalho');
+});
+
+import { acharEstimativa } from '../src/lib/contasPagar.mjs';
+
+test('guia do DAS atualiza a estimativa da recorrente do mesmo mês', () => {
+  const contas = [
+    { id: 'nov', status: 'Conciliado', valor_estimado: false, favorecido: 'Simples Nacional', vencimento: '2026-11-20' },
+    { id: 'dez', status: 'Programado', valor_estimado: true, favorecido: 'Simples Nacional', vencimento: '2026-12-20' },
+    { id: 'jan', status: 'Programado', valor_estimado: true, favorecido: 'Simples Nacional', vencimento: '2027-01-20' },
+  ];
+  assert.equal(acharEstimativa(contas, { favorecido: 'SIMPLES NACIONAL', vencimento: '2026-12-22' })?.id, 'dez');
+  assert.equal(acharEstimativa(contas, { favorecido: 'Simples Nacional', vencimento: '2027-01-19' })?.id, 'jan');
+});
+
+test('estimativa não é trocada por conta de outro favorecido, longe da data ou já com valor real', () => {
+  const contas = [{ id: 'das', status: 'Programado', valor_estimado: true, favorecido: 'Simples Nacional', favorecido_doc: null, vencimento: '2026-12-20' }];
+  assert.equal(acharEstimativa(contas, { favorecido: 'Sul América Saúde', vencimento: '2026-12-20' }), null);
+  assert.equal(acharEstimativa(contas, { favorecido: 'Simples Nacional', vencimento: '2027-02-20' }), null);
+  assert.equal(acharEstimativa([{ ...contas[0], valor_estimado: false }], { favorecido: 'Simples Nacional', vencimento: '2026-12-20' }), null);
+  const comDoc = [{ ...contas[0], favorecido: 'Receita', favorecido_doc: '00.394.460/0058-87' }];
+  assert.equal(acharEstimativa(comDoc, { favorecido: 'Outro nome', favorecido_doc: '00394460005887', vencimento: '2026-12-20' })?.id, 'das');
+  assert.equal(acharEstimativa(comDoc, { favorecido: 'Receita', favorecido_doc: '11111111000111', vencimento: '2026-12-20' }), null);
+});
+
+import { mesmoNome } from '../src/lib/contasPagar.mjs';
+
+test('mesmo favorecido com palavras em outra ordem, acentos ou sufixo LTDA', () => {
+  assert.equal(mesmoNome('SIMPLES NACIONAL', 'Simples Nacional'), true);
+  assert.equal(mesmoNome('Mota e Carvalho Contabilidade LTDA', 'MOTA E CARVALHO'), true);
+  assert.equal(mesmoNome('Contabilidade Mota', 'Mota Contabilidade'), true);
+  assert.equal(mesmoNome('Sul América Saúde', 'Sul America'), true);
+  assert.equal(mesmoNome('Sul América', 'Simples Nacional'), false);
+});

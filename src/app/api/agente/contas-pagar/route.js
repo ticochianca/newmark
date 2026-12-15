@@ -1,0 +1,206 @@
+// Contas a pagar pelo Teco (identificadas no WhatsApp ou no e-mail). Tudo que grava exige o "ok" do Thiago.
+//
+//   GET   /api/agente/contas-pagar[?status=abertas|pagas|conciliadas|todas][&q=favorecido][&de=&ate=]
+//         ?valor=850,00&data=2026-12-10 → contas que podem ser as desse comprovante (mais prováveis primeiro)
+//
+//   POST  /api/agente/contas-pagar — cadastra (JSON ou multipart com o boleto em "documento").
+//         Se for a guia de uma conta com valor estimado (ex.: DAS da recorrente) do mesmo favorecido e mês,
+//         atualiza essa conta com o valor real — sem precisar de confirmado_por — e devolve { valor_atualizado: true }.
+//         { favorecido, valor, vencimento, forma: boleto|pix|debito|transferencia|outro, descricao?, favorecido_doc?,
+//           codigo_barras?, pix_chave?, solicitado_por, confirmado_por,
+//           recorrente?: true, dia_vencimento?, valor_variavel?, fim? }   ← recorrente: gera os próximos meses
+//
+//   PATCH /api/agente/contas-pagar — comprovante recebido: marca como paga, aguardando conciliação
+//         { id, data_pagamento, valor_pago?, confirmado_por } (+ comprovante em "comprovante")
+//         { id, acao: "cancelar", confirmado_por, motivo? }
+import { supabaseAdmin, verificarChave, normalizar, lerValor } from '@/lib/agenteApi';
+import { lerPedido, validarArquivo, salvarArquivo } from '@/lib/pedidoArquivo';
+import { digitos, paraCodigoBarras, acharEstimativa, mesmoNome } from '@/lib/contasPagar.mjs';
+import { conciliarContasPagar, gerarRecorrencias, tabelasProntas } from '@/lib/contasPagarSync';
+
+const FORMAS = ['boleto', 'pix', 'debito', 'transferencia', 'outro'];
+const STATUS = { abertas: ['Programado'], pagas: ['Pago'], conciliadas: ['Conciliado'], todas: ['Programado', 'Pago', 'Conciliado', 'Cancelado'] };
+const dataValida = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !Number.isNaN(Date.parse(s));
+const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Recife' });
+const dias = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
+const verdadeiro = (v) => v === true || v === 'true' || v === '1' || v === 1;
+
+const resumo = (c) => ({
+  id: c.id, favorecido: c.favorecido, descricao: c.descricao, valor: Number(c.valor), valor_estimado: c.valor_estimado,
+  vencimento: c.vencimento, forma: c.forma, status: c.status,
+  situacao: c.status === 'Programado' ? (c.vencimento < hoje() ? 'vencida' : 'a pagar')
+    : c.status === 'Pago' ? 'paga, aguardando conciliação' : c.status === 'Conciliado' ? 'paga e conciliada' : 'cancelada',
+  data_pagamento: c.data_pagamento, valor_pago: c.valor_pago != null ? Number(c.valor_pago) : null,
+  tem_boleto: !!c.documento_url, tem_comprovante: !!c.comprovante_url, recorrente: !!c.recorrencia_id,
+});
+
+async function semTabelas() {
+  return (await tabelasProntas(supabaseAdmin)) ? null
+    : Response.json({ error: 'contas a pagar ainda não está ativo no painel (falta rodar migration_contas_pagar.sql)' }, { status: 503 });
+}
+
+export async function GET(request) {
+  const negado = verificarChave(request) || await semTabelas();
+  if (negado) return negado;
+  const sp = new URL(request.url).searchParams;
+
+  // Comprovante: quais contas em aberto podem ser essa?
+  if (sp.get('valor')) {
+    const valor = lerValor(sp.get('valor'));
+    const data = sp.get('data') || hoje();
+    const termo = normalizar(sp.get('q'));
+    const { data: abertas } = await supabaseAdmin.from('contas_pagar').select('*').eq('status', 'Programado');
+    const candidatas = (abertas || [])
+      .map(c => ({ c, mesmoValor: Math.abs(Number(c.valor) - valor) < 0.01, mesmoNome: !!termo && normalizar(c.favorecido).includes(termo), dist: Math.abs(dias(c.vencimento, data)) }))
+      .filter(x => (x.mesmoValor || x.mesmoNome || x.c.valor_estimado) && x.dist <= 40)
+      .sort((a, b) => (b.mesmoValor - a.mesmoValor) || (b.mesmoNome - a.mesmoNome) || (a.dist - b.dist))
+      .slice(0, 5)
+      .map(x => ({ ...resumo(x.c), mesmo_valor: x.mesmoValor }));
+    return Response.json({ valor, data, candidatas });
+  }
+
+  const status = STATUS[sp.get('status') || 'abertas'] || STATUS.abertas;
+  let q = supabaseAdmin.from('contas_pagar').select('*').in('status', status).order('vencimento');
+  if (dataValida(sp.get('de'))) q = q.gte('vencimento', sp.get('de'));
+  if (dataValida(sp.get('ate'))) q = q.lte('vencimento', sp.get('ate'));
+  const { data, error } = await q;
+  if (error) return Response.json({ error: error.message }, { status: 500 });
+  const termo = normalizar(sp.get('q'));
+  const itens = (data || []).filter(c => !termo || normalizar(c.favorecido).includes(termo) || normalizar(c.descricao).includes(termo)).map(resumo);
+  return Response.json({ quantidade: itens.length, total: itens.reduce((s, c) => s + c.valor, 0), itens });
+}
+
+export async function POST(request) {
+  const negado = verificarChave(request) || await semTabelas();
+  if (negado) return negado;
+  let pedido;
+  try { pedido = await lerPedido(request, ['documento']); } catch { return Response.json({ error: 'corpo inválido (JSON ou multipart)' }, { status: 400 }); }
+  const b = pedido.campos;
+  const doc = pedido.arquivos.documento;
+
+  const erros = [];
+  const valor = lerValor(b.valor);
+  if (!String(b.favorecido || '').trim()) erros.push('favorecido é obrigatório (quem recebe o pagamento)');
+  if (!(valor > 0)) erros.push('valor inválido');
+  if (!dataValida(b.vencimento)) erros.push('vencimento (YYYY-MM-DD) é obrigatório');
+  const forma = String(b.forma || 'boleto').toLowerCase();
+  if (!FORMAS.includes(forma)) erros.push(`forma deve ser uma de: ${FORMAS.join(', ')}`);
+  const codigo = b.codigo_barras ? digitos(b.codigo_barras) : null;
+  if (codigo && !paraCodigoBarras(codigo)) erros.push('codigo_barras inválido (use a linha digitável de 47/48 dígitos ou o código de 44)');
+  const recorrente = verdadeiro(b.recorrente);
+  const dia = Number(b.dia_vencimento || String(b.vencimento || '').slice(8, 10));
+  if (recorrente && !(dia >= 1 && dia <= 31)) erros.push('dia_vencimento (1–31) é obrigatório para conta recorrente');
+  if (b.fim && !dataValida(b.fim)) erros.push('fim deve ser YYYY-MM-DD');
+  const erroArq = validarArquivo(doc, 'documento');
+  if (erroArq) erros.push(erroArq);
+  if (erros.length) return Response.json({ error: 'dados incompletos', erros }, { status: 400 });
+
+  // Guia com o valor real de uma conta estimada → atualiza a estimativa (o Thiago já aprovou a recorrente)
+  if (!recorrente) {
+    const { data: estimadas } = await supabaseAdmin.from('contas_pagar').select('*').eq('status', 'Programado').eq('valor_estimado', true);
+    const est = acharEstimativa(estimadas || [], { favorecido: b.favorecido, favorecido_doc: b.favorecido_doc, vencimento: b.vencimento });
+    if (est) {
+      const campos = {
+        valor, valor_estimado: false, vencimento: b.vencimento, updated_at: new Date().toISOString(),
+        ...(codigo ? { codigo_barras: codigo } : {}), ...(b.favorecido_doc && !est.favorecido_doc ? { favorecido_doc: digitos(b.favorecido_doc) } : {}),
+        observacao: [est.observacao, `valor real ${valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} pela guia (antes estimado em ${Number(est.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}), atualizado pelo Teco${b.solicitado_por ? ' — ' + String(b.solicitado_por).trim() : ''}`].filter(Boolean).join(' — '),
+      };
+      if (doc) { try { campos.documento_url = await salvarArquivo(supabaseAdmin, `contas-pagar/${est.id}/documento`, doc); } catch { /* segue sem o arquivo */ } }
+      const { error: eU } = await supabaseAdmin.from('contas_pagar').update(campos).eq('id', est.id).eq('valor_estimado', true);
+      if (eU) return Response.json({ error: eU.message }, { status: 500 });
+      return Response.json({ criado: false, valor_atualizado: true, id: est.id, favorecido: est.favorecido, valor_anterior: Number(est.valor), valor, vencimento: b.vencimento, vencimento_anterior: est.vencimento, boleto: !!campos.documento_url });
+    }
+  }
+
+  const faltando = [];
+  if (!String(b.solicitado_por || '').trim()) faltando.push('solicitado_por é obrigatório (quem mandou a conta)');
+  if (!String(b.confirmado_por || '').trim()) faltando.push('confirmado_por é obrigatório (só o Thiago confirma)');
+  if (faltando.length) return Response.json({ error: 'dados incompletos', erros: faltando }, { status: 400 });
+
+  // Não duplica: mesmo boleto, ou mesmo favorecido + valor + vencimento
+  // (linha digitável e código de barras do mesmo boleto são comparados no formato de 44 dígitos)
+  const barras = codigo ? paraCodigoBarras(codigo) : null;
+  const [{ data: mesmoDia }, { data: comCodigo }] = await Promise.all([
+    supabaseAdmin.from('contas_pagar').select('id, favorecido, valor, vencimento').neq('status', 'Cancelado').eq('vencimento', b.vencimento),
+    barras ? supabaseAdmin.from('contas_pagar').select('id, codigo_barras').neq('status', 'Cancelado').not('codigo_barras', 'is', null) : { data: [] },
+  ]);
+  const dup = (comCodigo || []).find(c => paraCodigoBarras(c.codigo_barras) === barras)
+    || (mesmoDia || []).find(c => mesmoNome(c.favorecido, b.favorecido) && Math.abs(Number(c.valor) - valor) < 0.01);
+  if (dup) return Response.json({ criado: false, duplicado: true, id: dup.id, mensagem: 'Essa conta já está cadastrada.' });
+
+  let recorrenciaId = null;
+  if (recorrente) {
+    const { data: rec, error } = await supabaseAdmin.from('contas_recorrentes').insert({
+      favorecido: b.favorecido.trim(), favorecido_doc: digitos(b.favorecido_doc) || null, descricao: (b.descricao || '').trim() || null,
+      valor, valor_variavel: verdadeiro(b.valor_variavel), dia_vencimento: dia, forma, pix_chave: (b.pix_chave || '').trim() || null,
+      inicio: b.vencimento, fim: b.fim || null,
+    }).select('id').single();
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    recorrenciaId = rec.id;
+  }
+
+  const { data: nova, error } = await supabaseAdmin.from('contas_pagar').insert({
+    favorecido: b.favorecido.trim(), favorecido_doc: digitos(b.favorecido_doc) || null, descricao: (b.descricao || '').trim() || null,
+    valor, vencimento: b.vencimento, forma, codigo_barras: codigo, pix_chave: (b.pix_chave || '').trim() || null,
+    recorrencia_id: recorrenciaId, origem: 'teco', solicitado_por: b.solicitado_por.trim(), confirmado_por: b.confirmado_por.trim(),
+  }).select('id').single();
+  if (error) return Response.json({ error: error.message }, { status: 500 });
+
+  let aviso;
+  if (doc) {
+    try {
+      const url = await salvarArquivo(supabaseAdmin, `contas-pagar/${nova.id}/documento`, doc);
+      await supabaseAdmin.from('contas_pagar').update({ documento_url: url }).eq('id', nova.id);
+    } catch (e) { aviso = 'conta cadastrada, mas o boleto não foi salvo: ' + e.message; }
+  }
+  let proximas = 0;
+  if (recorrenciaId) { try { proximas = await gerarRecorrencias(supabaseAdmin); } catch { /* a sincronização diária gera depois */ } }
+
+  return Response.json({ criado: true, id: nova.id, favorecido: b.favorecido.trim(), valor, vencimento: b.vencimento, recorrente, proximas_geradas: proximas, aviso });
+}
+
+export async function PATCH(request) {
+  const negado = verificarChave(request) || await semTabelas();
+  if (negado) return negado;
+  let pedido;
+  try { pedido = await lerPedido(request, ['comprovante']); } catch { return Response.json({ error: 'corpo inválido (JSON ou multipart)' }, { status: 400 }); }
+  const b = pedido.campos;
+  if (!b.id) return Response.json({ error: 'id é obrigatório' }, { status: 400 });
+  if (!String(b.confirmado_por || '').trim()) return Response.json({ error: 'confirmado_por é obrigatório (só o Thiago confirma)' }, { status: 400 });
+  const { data: conta } = await supabaseAdmin.from('contas_pagar').select('*').eq('id', b.id).maybeSingle();
+  if (!conta) return Response.json({ error: 'conta não encontrada' }, { status: 404 });
+
+  if (b.acao === 'cancelar') {
+    if (conta.status !== 'Programado') return Response.json({ error: `a conta está "${conta.status}"; só contas a pagar podem ser canceladas` }, { status: 409 });
+    const obs = [conta.observacao, `cancelada pelo Teco (confirmado por ${b.confirmado_por.trim()})${b.motivo ? ': ' + String(b.motivo).trim() : ''}`].filter(Boolean).join(' — ');
+    await supabaseAdmin.from('contas_pagar').update({ status: 'Cancelado', observacao: obs, updated_at: new Date().toISOString() }).eq('id', conta.id);
+    return Response.json({ cancelada: true });
+  }
+
+  if (!dataValida(b.data_pagamento)) return Response.json({ error: 'data_pagamento (YYYY-MM-DD) é obrigatória' }, { status: 400 });
+  if (conta.status === 'Conciliado') return Response.json({ pago: true, ja_conciliado: true, mensagem: 'Essa conta já foi paga e conciliada com o extrato.' });
+  if (conta.status === 'Cancelado') return Response.json({ error: 'essa conta está cancelada' }, { status: 409 });
+  const comp = pedido.arquivos.comprovante;
+  const erroArq = validarArquivo(comp, 'comprovante');
+  if (erroArq) return Response.json({ error: erroArq }, { status: 400 });
+  const valorPago = b.valor_pago != null && b.valor_pago !== '' ? lerValor(b.valor_pago) : Number(conta.valor);
+  if (!(valorPago > 0)) return Response.json({ error: 'valor_pago inválido' }, { status: 400 });
+
+  const campos = { status: 'Pago', data_pagamento: b.data_pagamento, valor_pago: valorPago, confirmado_por: b.confirmado_por.trim(), updated_at: new Date().toISOString() };
+  if (conta.valor_estimado) Object.assign(campos, { valor: valorPago, valor_estimado: false });
+  if (comp) {
+    try { campos.comprovante_url = await salvarArquivo(supabaseAdmin, `contas-pagar/${conta.id}/comprovante`, comp); }
+    catch (e) { return Response.json({ error: 'não consegui salvar o comprovante: ' + e.message }, { status: 500 }); }
+  }
+  const { error } = await supabaseAdmin.from('contas_pagar').update(campos).eq('id', conta.id).neq('status', 'Conciliado');
+  if (error) return Response.json({ error: error.message }, { status: 500 });
+
+  // Tenta conciliar na hora (o pagamento costuma já estar no extrato)
+  let conciliada = false;
+  try {
+    const r = await conciliarContasPagar(supabaseAdmin, { dias: 10 });
+    conciliada = (r.conciliadas || []).some(x => x.conta_id === conta.id);
+  } catch { /* a sincronização diária tenta de novo */ }
+
+  return Response.json({ pago: true, conciliada, favorecido: conta.favorecido, valor_pago: valorPago, data_pagamento: b.data_pagamento, comprovante: !!campos.comprovante_url });
+}

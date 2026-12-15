@@ -1,0 +1,469 @@
+"use client";
+
+// Contas a pagar: programação de pagamentos, recorrências e conciliação com as saídas do extrato do Inter.
+// Status: Programado (a pagar) → Pago (comprovante recebido, aguardando conciliação) → Conciliado (achado no extrato).
+import { useState, useEffect, useCallback } from 'react';
+import { supabase } from '@/lib/supabase';
+import { apiFetch } from '@/lib/apiFetch';
+import { IconeMais, IconeLapis, IconeSincronizar, IconeCalendario } from '@/components/Icones';
+
+const fmt = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const fmtData = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '—');
+const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Recife' });
+const emDias = (n) => new Date(Date.parse(hoje() + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+const digitos = (s) => String(s || '').replace(/\D/g, '');
+const lerValor = (s) => { const t = String(s || '').replace(/[R$\s]/g, ''); return Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); };
+const FORMAS = { boleto: 'Boleto', pix: 'Pix', debito: 'Débito automático', transferencia: 'Transferência', outro: 'Outro' };
+const FILTROS = [
+  { k: 'abertas', label: 'A pagar' },
+  { k: 'pagas', label: 'Pagas, aguardando conciliação' },
+  { k: 'conciliadas', label: 'Conciliadas' },
+  { k: 'todas', label: 'Todas' },
+];
+const CONTA_VAZIA = { favorecido: '', favorecido_doc: '', descricao: '', valor: '', vencimento: '', forma: 'boleto', codigo_barras: '', pix_chave: '', observacao: '' };
+const REC_VAZIA = { favorecido: '', favorecido_doc: '', descricao: '', valor: '', valor_variavel: false, dia_vencimento: '', forma: 'boleto', pix_chave: '', inicio: '', fim: '', ativo: true };
+
+function situacao(c) {
+  if (c.status === 'Programado') return c.vencimento < hoje() ? { txt: 'Vencida', cls: 'state-late' } : { txt: 'A pagar', cls: 'state-todo' };
+  if (c.status === 'Pago') return { txt: 'Paga, aguardando conciliação', cls: 'state-wait' };
+  if (c.status === 'Conciliado') return { txt: 'Conciliada', cls: 'state-ok' };
+  return { txt: 'Cancelada', cls: 'state-todo' };
+}
+
+async function enviarArquivo(contaId, tipo, arquivo) {
+  const fd = new FormData();
+  fd.append('conta_id', contaId);
+  fd.append('tipo', tipo);
+  fd.append('arquivo', arquivo);
+  const res = await apiFetch('/api/contas-pagar/arquivo', { method: 'POST', body: fd });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error || 'erro ao enviar arquivo');
+  return json.url;
+}
+
+export default function ContasPagarModule() {
+  const [contas, setContas] = useState([]);
+  const [recorrentes, setRecorrentes] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [faltaMigracao, setFaltaMigracao] = useState(false);
+  const [filtro, setFiltro] = useState('abertas');
+  const [busca, setBusca] = useState('');
+
+  const [modalConta, setModalConta] = useState(null); // { id?, ...campos }
+  const [arquivoDoc, setArquivoDoc] = useState(null);
+  const [salvando, setSalvando] = useState(false);
+
+  const [modalPagar, setModalPagar] = useState(null);
+  const [pagar, setPagar] = useState({ data: '', valor: '', arquivo: null });
+
+  const [modalRec, setModalRec] = useState(false);
+  const [recForm, setRecForm] = useState(null);
+
+  const [conc, setConc] = useState(null); // { carregando, dados, erro }
+  const [escolha, setEscolha] = useState({}); // extrato_id → conta_id
+  const [nomeNova, setNomeNova] = useState({}); // extrato_id → favorecido
+
+  const carregar = useCallback(async () => {
+    const [{ data, error }, { data: recs }] = await Promise.all([
+      supabase.from('contas_pagar').select('*').order('vencimento', { ascending: true }),
+      supabase.from('contas_recorrentes').select('*').order('favorecido'),
+    ]);
+    if (error) setFaltaMigracao(/does not exist|relation|schema cache/i.test(error.message));
+    setContas(data || []);
+    setRecorrentes(recs || []);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { carregar(); }, [carregar]);
+
+  // ── Conta ───────────────────────────────────────────────────────────────
+  const abrirNova = () => { setModalConta({ ...CONTA_VAZIA }); setArquivoDoc(null); };
+  const abrirEditar = (c) => {
+    setModalConta({ ...CONTA_VAZIA, ...c, valor: String(c.valor).replace('.', ','), favorecido_doc: c.favorecido_doc || '', codigo_barras: c.codigo_barras || '', pix_chave: c.pix_chave || '', descricao: c.descricao || '', observacao: c.observacao || '' });
+    setArquivoDoc(null);
+  };
+
+  const salvarConta = async (e) => {
+    e.preventDefault();
+    const valor = lerValor(modalConta.valor);
+    if (!modalConta.favorecido.trim()) return alert('Informe o favorecido.');
+    if (!(valor > 0)) return alert('Informe um valor válido.');
+    if (!modalConta.vencimento) return alert('Informe o vencimento.');
+    const cod = digitos(modalConta.codigo_barras);
+    if (cod && ![44, 47, 48].includes(cod.length)) return alert('Código de barras / linha digitável deve ter 44, 47 ou 48 dígitos.');
+    setSalvando(true);
+    const campos = {
+      favorecido: modalConta.favorecido.trim(), favorecido_doc: digitos(modalConta.favorecido_doc) || null,
+      descricao: modalConta.descricao.trim() || null, valor, vencimento: modalConta.vencimento, forma: modalConta.forma,
+      codigo_barras: cod || null, pix_chave: modalConta.pix_chave.trim() || null, observacao: modalConta.observacao.trim() || null,
+      updated_at: new Date().toISOString(),
+    };
+    const original = contas.find(c => c.id === modalConta.id);
+    if (original?.valor_estimado && Math.abs(valor - Number(original.valor)) >= 0.01) campos.valor_estimado = false; // chegou a guia com o valor real
+    const r = modalConta.id
+      ? await supabase.from('contas_pagar').update(campos).eq('id', modalConta.id).select('id').single()
+      : await supabase.from('contas_pagar').insert({ ...campos, origem: 'painel' }).select('id').single();
+    if (r.error) { setSalvando(false); return alert('Erro ao salvar: ' + r.error.message); }
+    if (arquivoDoc) {
+      try { await enviarArquivo(r.data.id, 'documento', arquivoDoc); } catch (err) { alert('Conta salva, mas o boleto não foi enviado: ' + err.message); }
+    }
+    setSalvando(false);
+    setModalConta(null);
+    carregar();
+  };
+
+  const cancelarConta = async (c) => {
+    if (!confirm(`Cancelar a conta de ${c.favorecido} (${fmt(c.valor)}, venc. ${fmtData(c.vencimento)})?`)) return;
+    const { error } = await supabase.from('contas_pagar').update({ status: 'Cancelado', updated_at: new Date().toISOString() }).eq('id', c.id);
+    if (error) return alert('Erro: ' + error.message);
+    carregar();
+  };
+
+  // ── Pagar ───────────────────────────────────────────────────────────────
+  const abrirPagar = (c) => { setModalPagar(c); setPagar({ data: '', valor: String(c.valor).replace('.', ','), arquivo: null }); };
+  const confirmarPagar = async () => {
+    if (!pagar.data) return alert('Informe a data do pagamento.');
+    const valor = lerValor(pagar.valor);
+    if (!(valor > 0)) return alert('Informe o valor pago.');
+    setSalvando(true);
+    const campos = { status: 'Pago', data_pagamento: pagar.data, valor_pago: valor, updated_at: new Date().toISOString() };
+    if (modalPagar.valor_estimado) Object.assign(campos, { valor, valor_estimado: false });
+    const { error } = await supabase.from('contas_pagar').update(campos).eq('id', modalPagar.id);
+    if (error) { setSalvando(false); return alert('Erro: ' + error.message); }
+    if (pagar.arquivo) {
+      try { await enviarArquivo(modalPagar.id, 'comprovante', pagar.arquivo); } catch (err) { alert('Pagamento registrado, mas o comprovante não foi enviado: ' + err.message); }
+    }
+    setSalvando(false);
+    setModalPagar(null);
+    carregar();
+  };
+
+  // ── Recorrentes ─────────────────────────────────────────────────────────
+  const salvarRec = async (e) => {
+    e.preventDefault();
+    const valor = lerValor(recForm.valor);
+    const dia = Number(recForm.dia_vencimento);
+    if (!recForm.favorecido.trim() || !(valor > 0) || !(dia >= 1 && dia <= 31)) return alert('Informe favorecido, valor e dia do vencimento (1 a 31).');
+    setSalvando(true);
+    const campos = {
+      favorecido: recForm.favorecido.trim(), favorecido_doc: digitos(recForm.favorecido_doc) || null, descricao: recForm.descricao.trim() || null,
+      valor, valor_variavel: !!recForm.valor_variavel, dia_vencimento: dia, forma: recForm.forma, pix_chave: recForm.pix_chave.trim() || null,
+      inicio: recForm.inicio || hoje(), fim: recForm.fim || null, ativo: !!recForm.ativo,
+    };
+    const { error } = recForm.id
+      ? await supabase.from('contas_recorrentes').update(campos).eq('id', recForm.id)
+      : await supabase.from('contas_recorrentes').insert(campos);
+    if (error) { setSalvando(false); return alert('Erro: ' + error.message); }
+    // Gera as contas dos próximos meses (a sincronização diária também faz isso)
+    await apiFetch('/api/contas-pagar/conciliacao').catch(() => {});
+    setSalvando(false);
+    setRecForm(null);
+    carregar();
+  };
+
+  // ── Conciliação ─────────────────────────────────────────────────────────
+  const conciliar = async () => {
+    setConc({ carregando: true });
+    try {
+      const res = await apiFetch('/api/contas-pagar/conciliacao?dias=60');
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'erro ao consultar o Inter');
+      setConc({ dados: json });
+      setEscolha({});
+      setNomeNova(Object.fromEntries((json.sem_programacao || []).map(s => [s.extrato_id, s.favorecido || ''])));
+      carregar();
+    } catch (err) {
+      setConc({ erro: err.message });
+    }
+  };
+  const acaoSaida = async (corpo) => {
+    const res = await apiFetch('/api/contas-pagar/conciliacao', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+    const json = await res.json();
+    if (!res.ok) return alert(json.error || 'Erro');
+    conciliar();
+  };
+
+  // ── Lista ───────────────────────────────────────────────────────────────
+  const termo = busca.trim().toLowerCase();
+  const visiveis = contas.filter(c => {
+    if (filtro === 'abertas' && c.status !== 'Programado') return false;
+    if (filtro === 'pagas' && c.status !== 'Pago') return false;
+    if (filtro === 'conciliadas' && c.status !== 'Conciliado') return false;
+    return !termo || (c.favorecido || '').toLowerCase().includes(termo) || (c.descricao || '').toLowerCase().includes(termo);
+  });
+  const abertas = contas.filter(c => c.status === 'Programado');
+  const vencidas = abertas.filter(c => c.vencimento < hoje());
+  const proximas = abertas.filter(c => c.vencimento >= hoje() && c.vencimento <= emDias(7));
+  const aguardando = contas.filter(c => c.status === 'Pago');
+  const soma = (l) => l.reduce((s, c) => s + Number(c.valor), 0);
+
+  if (faltaMigracao) {
+    return (
+      <section className="content-area active">
+        <div className="attention"><div className="attention-head"><h3>Contas a pagar ainda não está ativo</h3>
+          <span className="sub">Rode o arquivo migration_contas_pagar.sql no SQL Editor do Supabase e recarregue a página.</span></div></div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="content-area active">
+      <div className="metrics-grid">
+        <div className="metric-card"><h3>Vencidas</h3><div className="value" style={{ color: vencidas.length ? 'var(--danger)' : undefined }}>{vencidas.length}</div><span className="trend negative">{fmt(soma(vencidas))}</span></div>
+        <div className="metric-card"><h3>Vencem em 7 dias</h3><div className="value">{proximas.length}</div><span className="trend warning">{fmt(soma(proximas))}</span></div>
+        <div className="metric-card"><h3>Pagas, aguardando conciliação</h3><div className="value">{aguardando.length}</div><span className="trend neutral">{fmt(aguardando.reduce((s, c) => s + Number(c.valor_pago || c.valor), 0))}</span></div>
+      </div>
+
+      <div className="toolbar">
+        <input className="form-control" style={{ maxWidth: '280px' }} placeholder="Buscar favorecido ou descrição…" value={busca} onChange={e => setBusca(e.target.value)} />
+        <span className="spacer" />
+        <button type="button" className="btn btn-secondary" onClick={conciliar} disabled={conc?.carregando}><IconeSincronizar /> {conc?.carregando ? 'Consultando o Inter…' : 'Conciliar com extrato'}</button>
+        <button type="button" className="btn btn-secondary" onClick={() => setModalRec(true)}><IconeCalendario /> Recorrentes ({recorrentes.filter(r => r.ativo).length})</button>
+        <button type="button" className="btn btn-primary" onClick={abrirNova}><IconeMais /> Nova conta</button>
+      </div>
+
+      {conc && !conc.carregando && (
+        <div className="attention" style={{ marginBottom: '18px' }}>
+          <div className="attention-head">
+            <h3>Conciliação com o extrato do Inter</h3>
+            <span className="sub">
+              {conc.erro ? `Não consegui consultar: ${conc.erro}` : `${conc.dados.conciliadas_automaticamente} conciliada(s) agora · últimos 60 dias`}
+            </span>
+            <button type="button" className="btn btn-secondary" onClick={() => setConc(null)}>Fechar</button>
+          </div>
+          {conc.dados?.precisa_de_atencao?.map(({ saida, candidatos }) => (
+            <div className="att-row" key={saida.extrato_id}>
+              <span className="kind kind-bank">Escolher conta</span>
+              <div className="att-main">
+                <span className="att-title">{fmtData(saida.data)} · {fmt(saida.valor)} · {saida.favorecido || saida.titulo}</span>
+                <select className="form-control" style={{ maxWidth: '420px' }} value={escolha[saida.extrato_id] || ''} onChange={e => setEscolha({ ...escolha, [saida.extrato_id]: e.target.value })}>
+                  <option value="">Qual conta é esse pagamento?</option>
+                  {candidatos.map(c => <option key={c.id} value={c.id}>{c.favorecido} — {fmt(c.valor)} — venc. {fmtData(c.vencimento)}</option>)}
+                </select>
+              </div>
+              <div className="att-actions">
+                <button type="button" className="btn btn-primary" disabled={!escolha[saida.extrato_id]} onClick={() => acaoSaida({ acao: 'vincular', conta_id: escolha[saida.extrato_id], extrato_id: saida.extrato_id, data: saida.data })}>Vincular</button>
+              </div>
+            </div>
+          ))}
+          {conc.dados?.sem_programacao?.map(s => (
+            <div className="att-row" key={s.extrato_id}>
+              <span className="kind kind-task">Sem programação</span>
+              <div className="att-main">
+                <span className="att-title">{fmtData(s.data)} · {fmt(s.valor)} · {s.titulo}</span>
+                <input className="form-control" style={{ maxWidth: '420px' }} placeholder="Favorecido" value={nomeNova[s.extrato_id] ?? ''} onChange={e => setNomeNova({ ...nomeNova, [s.extrato_id]: e.target.value })} />
+              </div>
+              <div className="att-actions">
+                <button type="button" className="btn btn-secondary" onClick={() => acaoSaida({ acao: 'criar', extrato_id: s.extrato_id, data: s.data, favorecido: nomeNova[s.extrato_id] })}>Cadastrar como paga</button>
+                <button type="button" className="btn btn-secondary" title="Tarifa, transferência entre contas, retirada…" onClick={() => acaoSaida({ acao: 'ignorar', extrato_id: s.extrato_id, data: s.data })}>Não é conta</button>
+              </div>
+            </div>
+          ))}
+          {conc.dados && !conc.dados.precisa_de_atencao?.length && !conc.dados.sem_programacao?.length && (
+            <div className="att-row"><span className="kind kind-contract">Tudo certo</span><div className="att-main"><span className="att-meta">Todas as saídas do período estão conciliadas ou marcadas.</span></div></div>
+          )}
+        </div>
+      )}
+
+      <div className="seg" role="group" aria-label="Filtrar contas">
+        {FILTROS.map(f => (
+          <button key={f.k} type="button" aria-pressed={filtro === f.k} onClick={() => setFiltro(f.k)}>
+            {f.label}{f.k === 'abertas' && vencidas.length > 0 && <span className="n">{vencidas.length}</span>}
+          </button>
+        ))}
+      </div>
+
+      <div className="table-container">
+        <table>
+          <thead>
+            <tr><th>Vencimento</th><th>Favorecido</th><th>Valor</th><th>Forma</th><th>Situação</th><th>Arquivos</th><th><span className="sr-only">Ações</span></th></tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr><td colSpan="7" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>Carregando…</td></tr>
+            ) : visiveis.length === 0 ? (
+              <tr><td colSpan="7" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>Nenhuma conta aqui. Use “Nova conta” ou cadastre uma recorrente.</td></tr>
+            ) : visiveis.map(c => {
+              const s = situacao(c);
+              return (
+                <tr key={c.id}>
+                  <td style={{ whiteSpace: 'nowrap' }}>{fmtData(c.vencimento)}</td>
+                  <td>
+                    <div style={{ fontWeight: 700, color: 'var(--secondary)' }}>{c.favorecido}</div>
+                    <div className="sub-text">
+                      {c.descricao}{c.recorrencia_id ? <> · <span className="tag tag-neutral">Recorrente</span></> : null}
+                      {c.origem === 'teco' && c.solicitado_por ? ` · enviado por ${c.solicitado_por}` : ''}
+                    </div>
+                  </td>
+                  <td className="money">
+                    <span className="cur">R$</span>{Number(c.valor_pago || c.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    {c.valor_estimado && <div><span className="tag tag-warn" title="Valor previsto pela recorrente; é atualizado quando a guia/boleto chegar">Estimativa</span></div>}
+                  </td>
+                  <td className="sub-text" style={{ color: 'var(--text-main)' }}>{FORMAS[c.forma] || c.forma}</td>
+                  <td>
+                    <span className={`state ${s.cls}`}>{s.txt}</span>
+                    {c.data_pagamento && <div className="sub-text">pago em {fmtData(c.data_pagamento)}{c.metodo_conciliacao === 'automatico' ? ' · conciliado automaticamente' : ''}</div>}
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    {c.documento_url && <a className="file-link" href={c.documento_url} target="_blank" rel="noopener noreferrer">Boleto</a>}
+                    {c.documento_url && c.comprovante_url && ' · '}
+                    {c.comprovante_url && <a className="file-link" href={c.comprovante_url} target="_blank" rel="noopener noreferrer">Comprovante</a>}
+                    {!c.documento_url && !c.comprovante_url && <span className="sub-text">—</span>}
+                  </td>
+                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    {c.status === 'Programado' && <button type="button" className="btn btn-primary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirPagar(c)}>Pagar</button>}
+                    {c.status === 'Pago' && <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirPagar(c)}>Comprovante</button>}
+                    {['Programado', 'Pago'].includes(c.status) && (
+                      <button type="button" className="icon-btn" aria-label={`Editar conta de ${c.favorecido}`} title="Editar" onClick={() => abrirEditar(c)}><IconeLapis /></button>
+                    )}
+                    {c.status === 'Programado' && (
+                      <button type="button" className="icon-btn danger" aria-label={`Cancelar conta de ${c.favorecido}`} title="Cancelar" onClick={() => cancelarConta(c)}>×</button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* ── Nova / editar conta ── */}
+      <div className={`modal-overlay ${modalConta ? 'active' : ''}`}>
+        {modalConta && (
+          <div className="modal">
+            <div className="modal-header"><h2>{modalConta.id ? 'Editar conta' : 'Nova conta a pagar'}</h2><button type="button" className="close-modal" onClick={() => setModalConta(null)}>&times;</button></div>
+            <form onSubmit={salvarConta}>
+              <div className="modal-body">
+                <div className="form-row">
+                  <div className="form-group"><label>Favorecido *</label><input className="form-control" value={modalConta.favorecido} onChange={e => setModalConta({ ...modalConta, favorecido: e.target.value })} placeholder="Quem recebe" required /></div>
+                  <div className="form-group"><label>CNPJ/CPF do favorecido</label><input className="form-control" value={modalConta.favorecido_doc} onChange={e => setModalConta({ ...modalConta, favorecido_doc: e.target.value })} placeholder="Ajuda a conciliar Pix" /></div>
+                </div>
+                <div className="form-group"><label>Descrição</label><input className="form-control" value={modalConta.descricao} onChange={e => setModalConta({ ...modalConta, descricao: e.target.value })} placeholder="Ex.: Honorários contábeis de dezembro" /></div>
+                <div className="form-row">
+                  <div className="form-group"><label>Valor (R$) *</label><input className="form-control" inputMode="decimal" value={modalConta.valor} onChange={e => setModalConta({ ...modalConta, valor: e.target.value })} required /></div>
+                  <div className="form-group"><label>Vencimento *</label><input type="date" className="form-control" value={modalConta.vencimento} onChange={e => setModalConta({ ...modalConta, vencimento: e.target.value })} required /></div>
+                  <div className="form-group"><label>Forma</label>
+                    <select className="form-control" value={modalConta.forma} onChange={e => setModalConta({ ...modalConta, forma: e.target.value })}>
+                      {Object.entries(FORMAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select>
+                  </div>
+                </div>
+                {modalConta.forma === 'boleto' && (
+                  <div className="form-group"><label>Linha digitável / código de barras</label><input className="form-control" value={modalConta.codigo_barras} onChange={e => setModalConta({ ...modalConta, codigo_barras: e.target.value })} placeholder="Com ele a conciliação é exata" /></div>
+                )}
+                {modalConta.forma === 'pix' && (
+                  <div className="form-group"><label>Chave Pix</label><input className="form-control" value={modalConta.pix_chave} onChange={e => setModalConta({ ...modalConta, pix_chave: e.target.value })} /></div>
+                )}
+                <div className="form-group">
+                  <label>Boleto / cobrança (PDF ou imagem)</label>
+                  <input type="file" className="form-control" accept="application/pdf,image/*" onChange={e => setArquivoDoc(e.target.files[0] || null)} />
+                  {modalConta.documento_url && <a className="file-link" href={modalConta.documento_url} target="_blank" rel="noopener noreferrer">Ver atual</a>}
+                </div>
+                <div className="form-group"><label>Observação</label><textarea className="form-control" rows="2" value={modalConta.observacao} onChange={e => setModalConta({ ...modalConta, observacao: e.target.value })} /></div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setModalConta(null)}>Cancelar</button>
+                <button type="submit" className="btn btn-primary" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar'}</button>
+              </div>
+            </form>
+          </div>
+        )}
+      </div>
+
+      {/* ── Pagar / comprovante ── */}
+      <div className={`modal-overlay ${modalPagar ? 'active' : ''}`}>
+        {modalPagar && (
+          <div className="modal" style={{ maxWidth: '460px' }}>
+            <div className="modal-header"><h2>{modalPagar.status === 'Pago' ? 'Comprovante de pagamento' : 'Registrar pagamento'}</h2><button type="button" className="close-modal" onClick={() => setModalPagar(null)}>&times;</button></div>
+            <div className="modal-body">
+              <p className="sub-text" style={{ marginBottom: '14px' }}>
+                <strong style={{ color: 'var(--secondary)' }}>{modalPagar.favorecido}</strong> · {fmt(modalPagar.valor)} · venc. {fmtData(modalPagar.vencimento)}<br />
+                Fica como “paga, aguardando conciliação” até o pagamento aparecer no extrato do Inter.
+              </p>
+              <div className="form-row">
+                <div className="form-group"><label>Data do pagamento *</label><input type="date" className="form-control" required value={pagar.data} onChange={e => setPagar({ ...pagar, data: e.target.value })} /></div>
+                <div className="form-group"><label>Valor pago (R$) *</label><input className="form-control" inputMode="decimal" value={pagar.valor} onChange={e => setPagar({ ...pagar, valor: e.target.value })} /></div>
+              </div>
+              <div className="form-group"><label>Comprovante (PDF ou imagem)</label><input type="file" className="form-control" accept="application/pdf,image/*" onChange={e => setPagar({ ...pagar, arquivo: e.target.files[0] || null })} /></div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={() => setModalPagar(null)}>Cancelar</button>
+              <button type="button" className="btn btn-primary" disabled={salvando} onClick={confirmarPagar}>{salvando ? 'Salvando…' : 'Registrar pagamento'}</button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ── Recorrentes ── */}
+      <div className={`modal-overlay ${modalRec ? 'active' : ''}`}>
+        {modalRec && (
+          <div className="modal" style={{ width: '760px' }}>
+            <div className="modal-header"><h2>{recForm ? (recForm.id ? 'Editar recorrente' : 'Nova conta recorrente') : 'Contas recorrentes'}</h2><button type="button" className="close-modal" onClick={() => { setRecForm(null); setModalRec(false); }}>&times;</button></div>
+            {recForm ? (
+              <form onSubmit={salvarRec}>
+                <div className="modal-body">
+                  <div className="form-row">
+                    <div className="form-group"><label>Favorecido *</label><input className="form-control" value={recForm.favorecido} onChange={e => setRecForm({ ...recForm, favorecido: e.target.value })} required /></div>
+                    <div className="form-group"><label>CNPJ/CPF</label><input className="form-control" value={recForm.favorecido_doc} onChange={e => setRecForm({ ...recForm, favorecido_doc: e.target.value })} /></div>
+                  </div>
+                  <div className="form-group"><label>Descrição</label><input className="form-control" value={recForm.descricao} onChange={e => setRecForm({ ...recForm, descricao: e.target.value })} placeholder="Ex.: Plano de saúde" /></div>
+                  <div className="form-row">
+                    <div className="form-group"><label>Valor (R$) *</label><input className="form-control" inputMode="decimal" value={recForm.valor} onChange={e => setRecForm({ ...recForm, valor: e.target.value })} required /></div>
+                    <div className="form-group"><label>Vence todo dia *</label><input type="number" min="1" max="31" className="form-control" value={recForm.dia_vencimento} onChange={e => setRecForm({ ...recForm, dia_vencimento: e.target.value })} required /></div>
+                    <div className="form-group"><label>Forma</label>
+                      <select className="form-control" value={recForm.forma} onChange={e => setRecForm({ ...recForm, forma: e.target.value })}>
+                        {Object.entries(FORMAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="form-row">
+                    <div className="form-group"><label>Começa em</label><input type="date" className="form-control" value={recForm.inicio} onChange={e => setRecForm({ ...recForm, inicio: e.target.value })} /></div>
+                    <div className="form-group"><label>Termina em (opcional)</label><input type="date" className="form-control" value={recForm.fim} onChange={e => setRecForm({ ...recForm, fim: e.target.value })} /></div>
+                  </div>
+                  <label className="check-label"><input type="checkbox" checked={recForm.valor_variavel} onChange={e => setRecForm({ ...recForm, valor_variavel: e.target.checked })} /> Valor muda todo mês (ex.: DAS) — fica como estimativa até chegar a guia</label>
+                  <br />
+                  <label className="check-label" style={{ marginTop: '8px' }}><input type="checkbox" checked={recForm.ativo} onChange={e => setRecForm({ ...recForm, ativo: e.target.checked })} /> Ativa</label>
+                </div>
+                <div className="modal-footer">
+                  <button type="button" className="btn btn-secondary" onClick={() => setRecForm(null)}>Voltar</button>
+                  <button type="submit" className="btn btn-primary" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar'}</button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <div className="modal-body">
+                  <p className="sub-text" style={{ marginBottom: '12px' }}>As contas dos próximos 3 meses são criadas automaticamente todo dia, na sincronização com o Inter.</p>
+                  <div className="table-container" style={{ marginBottom: 0 }}>
+                    <table>
+                      <thead><tr><th>Favorecido</th><th>Valor</th><th>Dia</th><th>Forma</th><th>Situação</th><th><span className="sr-only">Ações</span></th></tr></thead>
+                      <tbody>
+                        {recorrentes.length === 0 ? (
+                          <tr><td colSpan="6" style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>Nenhuma recorrente ainda.</td></tr>
+                        ) : recorrentes.map(r => (
+                          <tr key={r.id}>
+                            <td><div style={{ fontWeight: 700, color: 'var(--secondary)' }}>{r.favorecido}</div><div className="sub-text">{r.descricao}</div></td>
+                            <td className="money"><span className="cur">R$</span>{Number(r.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}{r.valor_variavel && <div><span className="tag tag-warn">Variável</span></div>}</td>
+                            <td>{r.dia_vencimento}</td>
+                            <td className="sub-text" style={{ color: 'var(--text-main)' }}>{FORMAS[r.forma]}</td>
+                            <td><span className={`state ${r.ativo ? 'state-ok' : 'state-todo'}`}>{r.ativo ? 'Ativa' : 'Pausada'}</span></td>
+                            <td style={{ textAlign: 'right' }}>
+                              <button type="button" className="icon-btn" aria-label={`Editar recorrente ${r.favorecido}`} onClick={() => setRecForm({ ...REC_VAZIA, ...r, valor: String(r.valor).replace('.', ','), favorecido_doc: r.favorecido_doc || '', descricao: r.descricao || '', pix_chave: r.pix_chave || '', fim: r.fim || '' })}><IconeLapis /></button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div className="modal-footer">
+                  <button type="button" className="btn btn-secondary" onClick={() => setModalRec(false)}>Fechar</button>
+                  <button type="button" className="btn btn-primary" onClick={() => setRecForm({ ...REC_VAZIA, inicio: hoje() })}><IconeMais /> Nova recorrente</button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

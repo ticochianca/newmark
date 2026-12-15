@@ -14,6 +14,7 @@
 //  - pagador é cliente mas nenhuma parcela compatível → vira pendência; pagador não é cliente → ignorado.
 import { createClient } from '@supabase/supabase-js';
 import { listarCobrancas, listarCreditosExtrato, codigoParcela } from '@/lib/inter';
+import { conciliarContasPagar } from '@/lib/contasPagarSync';
 
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 
@@ -251,7 +252,13 @@ async function sincronizar(request) {
     linhasPix.push({ ...base, status: 'pendente', parcela_id: null, metodo_vinculo: null });
   }
 
-  if (simular) return Response.json({ simulacao: true, periodo: { dataInicial, dataFinal }, ...resumo, detalhes });
+  // Contas a pagar: gera recorrências e concilia saídas do extrato (falha aqui não derruba os recebimentos)
+  const contasPagar = async () => {
+    try { return await conciliarContasPagar(supabaseAdmin, { simular }); }
+    catch (e) { return { erro: e.message }; }
+  };
+
+  if (simular) return Response.json({ simulacao: true, periodo: { dataInicial, dataFinal }, ...resumo, detalhes, contas_pagar: await contasPagar() });
 
   for (const [id, campos] of updatesParcela) {
     const { error } = await supabaseAdmin.from('parcelas').update(campos).eq('id', id);
@@ -266,7 +273,10 @@ async function sincronizar(request) {
     if (error) return Response.json({ error: error.message }, { status: 500 });
   }
 
-  return Response.json({ periodo: { dataInicial, dataFinal }, ...resumo, detalhes });
+  const cp = await contasPagar();
+  return Response.json({ periodo: { dataInicial, dataFinal }, ...resumo, detalhes,
+    contas_pagar: cp && { recorrencias_geradas: cp.recorrencias_geradas, conciliadas_automaticamente: cp.conciliadas_automaticamente,
+      precisa_de_atencao: cp.precisa_de_atencao?.length, sem_programacao: cp.sem_programacao?.length, erro: cp.erro, indisponivel: cp.indisponivel } });
 }
 
 export const GET = sincronizar;

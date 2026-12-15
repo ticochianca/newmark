@@ -14,11 +14,12 @@ import AgendaModule from '@/components/AgendaModule';
 import ReembolsosModule from '@/components/ReembolsosModule';
 import SiteModule from '@/components/SiteModule';
 import ExtratoModule from '@/components/ExtratoModule';
+import ContasPagarModule from '@/components/ContasPagarModule';
 
 // Nome exibido no topo de cada tela (a chave interna da aba não tem acentos)
 const TITULOS_ABA = {
   dashboard: 'Dashboard', clientes: 'Clientes', contratos: 'Contratos', parcelas: 'Parcelas',
-  alocacoes: 'Alocações', emissoes: 'Emissões', extrato: 'Extrato', agenda: 'Agenda',
+  alocacoes: 'Alocações', emissoes: 'Emissões', extrato: 'Extrato', contas_pagar: 'Contas a pagar', agenda: 'Agenda',
   site: 'Site', usuarios: 'Usuários', reembolsos: 'Reembolsos',
 };
 
@@ -156,6 +157,7 @@ export default function Home() {
           {canSee('alocacoes')  && <button type="button" className={`nav-item ${activeTab === 'alocacoes'  ? 'active' : ''}`} aria-current={activeTab === 'alocacoes' ? 'page' : undefined} onClick={() => setActiveTab('alocacoes')}>Alocações</button>}
           {canSee('emissoes')   && <button type="button" className={`nav-item ${activeTab === 'emissoes'   ? 'active' : ''}`} aria-current={activeTab === 'emissoes' ? 'page' : undefined} onClick={() => setActiveTab('emissoes')}>Emissões</button>}
           {canSee('extrato')    && <button type="button" className={`nav-item ${activeTab === 'extrato'    ? 'active' : ''}`} aria-current={activeTab === 'extrato' ? 'page' : undefined} onClick={() => setActiveTab('extrato')}>Extrato</button>}
+          {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'contas_pagar' ? 'active' : ''}`} aria-current={activeTab === 'contas_pagar' ? 'page' : undefined} onClick={() => setActiveTab('contas_pagar')}>Contas a pagar</button>}
           {canSee('agenda')     && <button type="button" className={`nav-item ${activeTab === 'agenda'     ? 'active' : ''}`} aria-current={activeTab === 'agenda' ? 'page' : undefined} onClick={() => setActiveTab('agenda')}>Agenda</button>}
           {canSee('site')       && (
             <button type="button" className={`nav-item ${activeTab === 'site' ? 'active' : ''}`}
@@ -233,6 +235,7 @@ export default function Home() {
         {activeTab === 'alocacoes'  && <AlocacoesModule  permissao={perm('alocacoes')}  userId={currentProfile?.id} />}
         {activeTab === 'emissoes'   && <EmissoesModule   permissao={perm('emissoes')}   userId={currentProfile?.id} />}
         {activeTab === 'extrato'    && canSee('extrato') && <ExtratoModule />}
+        {activeTab === 'contas_pagar' && isAdmin && <ContasPagarModule />}
         {activeTab === 'agenda'     && <AgendaModule     permissao={perm('agenda')}     userId={currentProfile?.id} />}
         {activeTab === 'site'       && <SiteModule       permissao={perm('site')} />}
         {activeTab === 'usuarios'   && <UsuariosModule   />}

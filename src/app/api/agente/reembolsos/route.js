@@ -9,10 +9,9 @@
 //
 //   PATCH /api/agente/reembolsos  — marca como pago (só com confirmação do Thiago)
 //         { id | contrato_id (comissão de prospecção), data_pagamento: "YYYY-MM-DD", confirmado_por, observacao? }
-import { supabaseAdmin, verificarChave, nomeCliente, normalizar, resolverPessoa } from '@/lib/agenteApi';
+import { supabaseAdmin, verificarChave, nomeCliente, normalizar, resolverPessoa, lerValor } from '@/lib/agenteApi';
+import { lerPedido, validarArquivo, salvarArquivo } from '@/lib/pedidoArquivo';
 
-const TIPOS_COMPROVANTE = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', webp: 'image/webp' };
-const MAX_COMPROVANTE = 10 * 1024 * 1024;
 const dataValida = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !Number.isNaN(Date.parse(s));
 const br = (iso) => iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : null;
 
@@ -74,43 +73,20 @@ export async function GET(request) {
   });
 }
 
-// Lê o corpo como JSON ou multipart e devolve { campos, arquivo: { buffer, ext, tipo } | null }
-async function lerPedido(request) {
-  const ct = request.headers.get('content-type') || '';
-  if (ct.includes('multipart/form-data')) {
-    const fd = await request.formData();
-    const campos = Object.fromEntries([...fd.entries()].filter(([, v]) => typeof v === 'string'));
-    const f = fd.get('comprovante');
-    if (f && typeof f !== 'string' && f.size) {
-      return { campos, arquivo: { buffer: Buffer.from(await f.arrayBuffer()), ext: (f.name.split('.').pop() || '').toLowerCase(), tipo: f.type } };
-    }
-    return { campos, arquivo: null };
-  }
-  const campos = await request.json();
-  if (campos.comprovante_base64) {
-    const ext = String(campos.comprovante_nome || '').split('.').pop().toLowerCase();
-    return { campos, arquivo: { buffer: Buffer.from(String(campos.comprovante_base64).replace(/^data:[^,]+,/, ''), 'base64'), ext, tipo: TIPOS_COMPROVANTE[ext] } };
-  }
-  return { campos, arquivo: null };
-}
-
 export async function POST(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
   let pedido;
-  try { pedido = await lerPedido(request); } catch { return Response.json({ error: 'corpo inválido (JSON ou multipart)' }, { status: 400 }); }
+  try { pedido = await lerPedido(request, ['comprovante']); } catch { return Response.json({ error: 'corpo inválido (JSON ou multipart)' }, { status: 400 }); }
   const b = pedido.campos;
 
   const erros = [];
-  // Aceita 85, "85.50", "85,50", "R$ 1.234,56"
-  const txt = String(b.valor ?? '').replace(/[R$\s]/g, '');
-  const valor = Math.round(Number(txt.includes(',') ? txt.replace(/\./g, '').replace(',', '.') : txt) * 100) / 100;
+  const valor = lerValor(b.valor);
   if (!(valor > 0)) erros.push('valor inválido');
   if (b.data_despesa && !dataValida(b.data_despesa)) erros.push('data_despesa deve ser YYYY-MM-DD');
-  if (pedido.arquivo) {
-    if (!TIPOS_COMPROVANTE[pedido.arquivo.ext]) erros.push('comprovante deve ser PDF, JPG, PNG, HEIC ou WEBP');
-    else if (pedido.arquivo.buffer.length > MAX_COMPROVANTE) erros.push('comprovante maior que 10 MB');
-  }
+  const comprovanteArq = pedido.arquivos.comprovante;
+  const erroArq = validarArquivo(comprovanteArq, 'comprovante');
+  if (erroArq) erros.push(erroArq);
   const { data: profiles } = await supabaseAdmin.from('profiles').select('id, nome, ativo');
   const pessoa = resolverPessoa(profiles || [], b.pessoa);
   if (!pessoa) erros.push(`pessoa não encontrada ou ambígua: "${b.pessoa || ''}" (use o nome como está no painel)`);
@@ -130,16 +106,12 @@ export async function POST(request) {
 
   let comprovante = false;
   let aviso;
-  if (pedido.arquivo) {
-    const path = `reembolsos/${novo.id}/comprovante.${pedido.arquivo.ext}`;
-    const { error: eU } = await supabaseAdmin.storage.from('documentos')
-      .upload(path, pedido.arquivo.buffer, { contentType: pedido.arquivo.tipo || TIPOS_COMPROVANTE[pedido.arquivo.ext], upsert: true });
-    if (eU) aviso = 'reembolso lançado, mas o comprovante não foi salvo: ' + eU.message;
-    else {
-      const { data: u } = supabaseAdmin.storage.from('documentos').getPublicUrl(path);
-      await supabaseAdmin.from('reembolsos').update({ documento_url: u.publicUrl }).eq('id', novo.id);
+  if (comprovanteArq) {
+    try {
+      const url = await salvarArquivo(supabaseAdmin, `reembolsos/${novo.id}/comprovante`, comprovanteArq);
+      await supabaseAdmin.from('reembolsos').update({ documento_url: url }).eq('id', novo.id);
       comprovante = true;
-    }
+    } catch (e) { aviso = 'reembolso lançado, mas o comprovante não foi salvo: ' + e.message; }
   }
 
   return Response.json({ criado: true, id: novo.id, pessoa: pessoa.nome, descricao, valor, comprovante, aviso });

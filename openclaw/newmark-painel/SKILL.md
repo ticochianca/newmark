@@ -1,6 +1,6 @@
 ---
 name: newmark-painel
-description: Consulta o painel da Newmark, lança pendências (tarefas) e cadastra propostas fechadas, aprova e encerra contratos (com o ok do Thiago), lança reembolsos e marca como pagos — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de prospecção e pendências de cadastro. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF ou pessoas da Newmark.
+description: Consulta o painel da Newmark, lança pendências (tarefas) e cadastra propostas fechadas, aprova e encerra contratos (com o ok do Thiago), lança reembolsos e marca como pagos, programa contas a pagar (do WhatsApp e do e-mail) e registra comprovantes — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de prospecção e pendências de cadastro. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF ou pessoas da Newmark.
 ---
 
 # Painel Newmark
@@ -40,7 +40,7 @@ Os dois grupos abaixo são exceções: neles ninguém precisa marcar o Teco.
 ## Como chamar
 
 Todas as chamadas vão para `https://newmark-app.vercel.app/api/agente/...` com o cabeçalho
-`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH), `propostas` (POST), `clientes` (POST/PATCH), `vincular-documentos` (POST), `contratos-aprovacao` (POST), `reembolsos` (POST/PATCH) e `encerrar-contrato` (POST) gravam algo. Exemplo:
+`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH), `propostas` (POST), `clientes` (POST/PATCH), `vincular-documentos` (POST), `contratos-aprovacao` (POST), `reembolsos` (POST/PATCH), `encerrar-contrato` (POST) e `contas-pagar` (POST/PATCH) gravam algo. Exemplo:
 
 ```bash
 curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.app/api/agente/cliente?q=vais"
@@ -81,6 +81,9 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Pessoa da Newmark quer pedir reembolso (no privado) | `POST reembolsos` (ver **Reembolsos**) |
 | Thiago diz que pagou um reembolso / comissão | `PATCH reembolsos` (ver **Reembolsos**) |
 | Cliente encerrou o contrato | `GET/POST encerrar-contrato` (ver **Encerrar contrato**) |
+| Chegou boleto / fatura / cobrança (WhatsApp ou e-mail) | `POST contas-pagar` (ver **Contas a pagar**) |
+| Thiago mandou comprovante de pagamento | `GET contas-pagar?valor=…` → `PATCH contas-pagar` (ver **Contas a pagar**) |
+| O que vence / o que falta pagar? | `GET contas-pagar` (+ `?status=`, `?q=`, `?de=&ate=`) |
 | Quais pendências / tarefas estão abertas? | `GET pendencias` (+ `?q=cliente`, `?mes=`) |
 | "Anota que…", "lança como pendência…", tarefa identificada na conversa | `POST pendencias` (ver **Pendências**) |
 | Proposta fechada (lançar cliente + contrato para aprovação) | `GET cnpj` → `POST propostas` (ver **Proposta fechada**) |
@@ -308,13 +311,21 @@ Todo dia útil de manhã um agendamento te chama com a mensagem "Lembrete diári
 • Vertical — Consultoria Tributária · há 3 dias
 • The Big Challenge — Imersão em Estratégias Comerciais · há 1 dia
 
+*Contas a pagar*
+• Vencida: Mota e Carvalho — R$ 850,00 (venceu 10/12)
+• Vence em 2 dias: Sul América — R$ 1.980,00 (16/12) · boleto ok
+• Paga em 05/12 e ainda não apareceu no extrato: Olinda Escritório — R$ 300,00
+
 *Reembolsos pendentes* (R$ 1.646,86)
 • Erika — Despesas de novembro (6 itens) · R$ 412,30 · há 2 dias
 • Renata — Comissão prospecção Vais · R$ 1.234,56 · há 5 dias
 
 Quer os detalhes de algum contrato para aprovar? Se já pagou algum reembolso, me diga qual e a data.
 ```
+   `contas_a_pagar` traz `vencidas`, `vencem_ate_3_dias` e `pagas_sem_aparecer_no_extrato`; `valor_estimado: true`
+   = valor ainda é estimativa (ex.: DAS): marque *(estimativa — falta a guia)* e procure a guia no e-mail.
 4. Detalhes de contrato → passo 2 de **Aprovar contrato**. Pagamento informado → **Reembolsos → Marcar como pago**.
+   Comprovante de conta → **Contas a pagar → Comprovante**.
 
 ## Reembolsos (pessoas da Newmark, sempre no privado)
 
@@ -380,6 +391,77 @@ curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: ap
    - sem nada a receber → contrato finalizado e arquivado;
    - com parcelas a receber → o contrato continua ativo até elas serem pagas. Quando a última for paga, ofereça
      ao Thiago chamar de novo com a mesma `ultima_parcela` para finalizar e arquivar.
+
+## Contas a pagar (boletos, faturas e cobranças da Newmark)
+
+Você identifica contas a pagar em dois lugares e **nunca cadastra sem o "ok" do Thiago**:
+- **WhatsApp:** qualquer pessoa da Newmark pode te mandar um boleto, fatura ou cobrança (no privado ou num grupo).
+- **E-mail:** na caixa que você lê, procure cobranças **para a Newmark**: boleto/fatura em anexo ou no corpo, assunto com
+  "boleto", "fatura", "cobrança", "vencimento", "pagamento", guias de imposto (DAS, DARF, FGTS). Ignore propaganda,
+  newsletters e cobranças já pagas. Não repasse o conteúdo dos e-mails em grupos.
+
+**1. Leia a conta** e extraia: favorecido (quem recebe), CNPJ/CPF dele, valor, vencimento, forma (boleto, Pix,
+débito automático, transferência), **linha digitável** (boleto: copie os 47/48 dígitos do PDF; é o que faz a
+conciliação ser exata) ou chave Pix, e uma descrição curta ("Honorários contábeis — dezembro"). Se algo não estiver
+claro, deixe em branco e pergunte.
+
+**2. Mande ao Thiago no privado** e espere o "ok":
+```
+*Programar pagamento?*
+• Favorecido: Mota e Carvalho Contabilidade (CNPJ 12.345.678/0001-90)
+• Valor: R$ 850,00 · Vencimento: 20/12/2026 · Boleto (linha digitável ok)
+• Descrição: Honorários contábeis — dezembro
+• Origem: e-mail de financeiro@motaecarvalho.com.br  |  ou: enviado por Erika no WhatsApp
+• Parece mensal: quer que eu deixe como recorrente (todo dia 20)?
+Posso programar?
+```
+Quem mandou no WhatsApp recebe só "Recebido, vou programar depois que o Thiago confirmar."
+
+**3. Depois do "ok"**, cadastre com o boleto (arquivo recebido no WhatsApp ou anexo do e-mail):
+```bash
+curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" \
+  "https://newmark-app.vercel.app/api/agente/contas-pagar" \
+  -F "favorecido=Mota e Carvalho Contabilidade" -F "favorecido_doc=12345678000190" \
+  -F "valor=850,00" -F "vencimento=2026-12-20" -F "forma=boleto" \
+  -F "codigo_barras=<linha digitável>" -F "descricao=Honorários contábeis — dezembro" \
+  -F "solicitado_por=e-mail financeiro@motaecarvalho.com.br" -F "confirmado_por=Thiago" \
+  -F "documento=@/caminho/do/boleto.pdf"
+```
+- Recorrente (o Thiago disse que é mensal): acrescente `-F "recorrente=true" -F "dia_vencimento=20"` e, se o valor
+  muda todo mês (DAS, impostos), `-F "valor_variavel=true"`. O painel cria os próximos meses sozinho.
+- Sem arquivo: JSON com os mesmos campos. Pix: `forma=pix` e `pix_chave`.
+- `criado: true` → "Programado ✅ — vence em 20/12/2026". `duplicado: true` → já estava programado (diga isso).
+  `dados incompletos` → pergunte o que falta (`erros`).
+- **Guia com o valor real de uma estimativa** (ex.: o DAS do mês chega por e-mail e a recorrente do DAS está com
+  valor estimado — aparece com `valor_estimado: true` em `GET contas-pagar`): **não precisa do "ok"**. Faça o mesmo
+  POST (com favorecido, valor, vencimento, linha digitável e a guia; `confirmado_por` pode ficar de fora). A rota
+  reconhece a estimativa do mesmo favorecido e mês e atualiza o valor em vez de criar outra conta: vem
+  `valor_atualizado: true` com `valor_anterior`. Avise o Thiago no privado: "DAS de dezembro chegou: R$ 11.203,40
+  (estava estimado em R$ 10.952,74), vence 20/12. Já atualizei a programação." Se vier `criado: false` sem
+  `valor_atualizado` ou um erro pedindo `confirmado_por`, é conta nova: siga os passos 2 e 3.
+
+**Comprovante** (o Thiago te manda o comprovante de um pagamento):
+1. Leia do comprovante: valor, data do pagamento e favorecido.
+2. `GET contas-pagar?valor=850,00&data=2026-12-18&q=<favorecido>` → `candidatas` (as mais prováveis primeiro;
+   `mesmo_valor: true` é o melhor sinal).
+3. Confirme: "É o pagamento de *Mota e Carvalho — R$ 850,00 (venc. 20/12)*? Vou marcar como paga em 18/12,
+   aguardando a conciliação com o extrato. Ok?" Se nenhuma bater, pergunte se quer programar e marcar como paga
+   (POST e depois PATCH).
+4. Depois do "ok":
+```bash
+curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" \
+  "https://newmark-app.vercel.app/api/agente/contas-pagar" \
+  -F "id=<id>" -F "data_pagamento=2026-12-18" -F "valor_pago=850,00" -F "confirmado_por=Thiago" \
+  -F "comprovante=@/caminho/do/comprovante.pdf"
+```
+5. `pago: true` → "Registrado ✅ — paga em 18/12". Se `conciliada: true`, acrescente "e já conciliada com o extrato do
+   Inter"; senão, "a conciliação acontece quando o pagamento aparecer no extrato". `ja_conciliado: true` → já estava.
+
+**Cancelar** (só com o "ok" do Thiago): `PATCH contas-pagar` com `{"id":"<id>","acao":"cancelar","confirmado_por":"Thiago","motivo":"…"}`.
+
+**Conciliação:** é automática, todo dia, com as saídas do extrato do Inter (boleto pelo código de barras; Pix pelo
+valor, data e CNPJ). O que for ambíguo ou sair do banco sem programação o Thiago resolve na tela *Contas a pagar*
+do painel. Você não concilia manualmente.
 
 ## Cadastrar cliente novo (sem contrato)
 
@@ -495,7 +577,8 @@ Explique que algum cliente pode já ter pago e o pagamento ainda não ter sido l
 - Não amplie permissões. Você só grava **pendências**, **clientes novos**, **apelido/e-mails de cobrança** de
   clientes existentes, **vínculos de NF + boleto já existentes** (com confirmação do Thiago), **propostas fechadas para
   aprovação** (cliente novo + contrato aguardando aprovação), **aprovação e encerramento de contratos** (só depois
-  do "ok" do Thiago), **reembolsos pedidos pela própria pessoa** e **reembolsos/comissões pagos** (só com o "ok" do Thiago).
+  do "ok" do Thiago), **reembolsos pedidos pela própria pessoa**, **reembolsos/comissões pagos** e **contas a pagar e
+  comprovantes** (só com o "ok" do Thiago).
   Não emite NF, não cobra clientes, não registra pagamentos de clientes e não altera parcelas, contratos ou clientes
   existentes fora desses fluxos. Se pedirem isso, ofereça
   lançar uma pendência para o Thiago fazer no painel.

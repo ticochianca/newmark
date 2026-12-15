@@ -80,3 +80,11 @@ export const resolverPessoa = (profiles, nome) => {
   const achados = ativos.filter(p => normalizar(p.nome).startsWith(termo + ' ') || normalizar(p.nome).includes(termo));
   return achados.length === 1 ? achados[0] : null;
 };
+
+// Valor em reais vindo de texto: aceita 85, "85.50", "85,50", "R$ 1.234,56". Devolve NaN se inválido.
+export function lerValor(v) {
+  if (typeof v === 'number') return Math.round(v * 100) / 100;
+  const txt = String(v ?? '').replace(/[R$\s]/g, '');
+  if (!txt) return NaN;
+  return Math.round(Number(txt.includes(',') ? txt.replace(/\./g, '').replace(',', '.') : txt) * 100) / 100;
+}

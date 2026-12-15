@@ -1,0 +1,103 @@
+// Contas a pagar com o banco: gera as contas das recorrências e concilia com as saídas do extrato do Inter.
+// Chamado pela sincronização diária (/api/inter/sync), pela tela de Contas a pagar e pelo Teco.
+import { listarExtrato } from '@/lib/inter';
+import { normalizarSaida, gerarOcorrencias, conciliar, alteracoesConciliacao } from '@/lib/contasPagar.mjs';
+
+const MESES_A_FRENTE = 3;
+const hojeISO = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Recife' }); // YYYY-MM-DD
+const somaDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+const fimDoMes = (iso, mesesAFrente) => {
+  const d = new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1 + mesesAFrente + 1, 0));
+  return d.toISOString().slice(0, 10);
+};
+
+export async function tabelasProntas(sb) {
+  const { error } = await sb.from('contas_pagar').select('id').limit(1); // (head: true não devolve o erro de tabela ausente)
+  return !error;
+}
+
+// Cria as contas dos próximos meses para cada recorrência ativa (sem duplicar)
+export async function gerarRecorrencias(sb, { hoje = hojeISO() } = {}) {
+  const { data: recs, error } = await sb.from('contas_recorrentes').select('*').eq('ativo', true);
+  if (error) throw error;
+  if (!recs?.length) return 0;
+  const desde = hoje.slice(0, 8) + '01';
+  const ate = fimDoMes(hoje, MESES_A_FRENTE);
+  const { data: existentes } = await sb.from('contas_pagar').select('recorrencia_id, vencimento')
+    .in('recorrencia_id', recs.map(r => r.id)).gte('vencimento', desde);
+  const porRec = {};
+  (existentes || []).forEach(e => { (porRec[e.recorrencia_id] ||= []).push(e.vencimento); });
+  const novas = recs.flatMap(r => gerarOcorrencias(r, { desde, ate, existentes: porRec[r.id] || [] }));
+  if (!novas.length) return 0;
+  const { error: eI } = await sb.from('contas_pagar').insert(novas);
+  if (eI) throw eI;
+  return novas.length;
+}
+
+// Saídas do extrato ainda sem tratamento (nem ligadas a uma conta, nem ignoradas)
+export async function saidasPendentes(sb, { dias = 45, hoje = hojeISO() } = {}) {
+  const de = somaDias(hoje, -Math.min(Math.max(dias, 1), 89));
+  const transacoes = await listarExtrato({ dataInicio: de, dataFim: hoje, tipoOperacao: 'D' });
+  const saidas = transacoes.map(normalizarSaida).filter(s => s.extrato_id && s.valor > 0);
+  const ids = saidas.map(s => s.extrato_id);
+  if (!ids.length) return [];
+  const [{ data: ligadas }, { data: ignoradas }] = await Promise.all([
+    sb.from('contas_pagar').select('extrato_id').in('extrato_id', ids),
+    sb.from('extrato_saidas_ignoradas').select('extrato_id').in('extrato_id', ids),
+  ]);
+  const tratadas = new Set([...(ligadas || []), ...(ignoradas || [])].map(x => x.extrato_id));
+  return saidas.filter(s => !tratadas.has(s.extrato_id));
+}
+
+// Gera recorrências, concilia o que for seguro e devolve o que precisa de decisão.
+export async function conciliarContasPagar(sb, { dias = 45, simular = false } = {}) {
+  if (!(await tabelasProntas(sb))) return { indisponivel: 'rode migration_contas_pagar.sql' };
+  const geradas = simular ? 0 : await gerarRecorrencias(sb);
+  const saidas = await saidasPendentes(sb, { dias });
+  const { data: contas, error } = await sb.from('contas_pagar').select('*').in('status', ['Programado', 'Pago']).is('extrato_id', null);
+  if (error) throw error;
+
+  const r = conciliar({ saidas, contas: contas || [] });
+  let conciliadas = 0;
+  if (!simular) {
+    for (const { conta, saida } of r.automaticos) {
+      const { data } = await sb.from('contas_pagar').update(alteracoesConciliacao(conta, saida, 'automatico'))
+        .eq('id', conta.id).is('extrato_id', null).select('id');
+      if (data?.length) conciliadas++;
+    }
+  }
+  return {
+    recorrencias_geradas: geradas,
+    conciliadas_automaticamente: simular ? r.automaticos.length : conciliadas,
+    conciliadas: r.automaticos.map(({ conta, saida }) => ({ conta_id: conta.id, favorecido: conta.favorecido, valor: saida.valor, data: saida.data })),
+    precisa_de_atencao: r.ambiguos.map(({ saida, candidatos }) => ({
+      saida,
+      candidatos: candidatos.map(c => ({ id: c.id, favorecido: c.favorecido, descricao: c.descricao, valor: Number(c.valor), vencimento: c.vencimento, status: c.status })),
+    })),
+    sem_programacao: r.sem_programacao,
+  };
+}
+
+// Busca uma saída no extrato do Inter pelo id e pela data (nunca confia em valores vindos do navegador)
+export async function buscarSaida({ extrato_id, data }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(data || ''))) return null;
+  const transacoes = await listarExtrato({ dataInicio: data, dataFim: data, tipoOperacao: 'D' });
+  const t = transacoes.find(x => x.idTransacao === extrato_id);
+  return t ? normalizarSaida(t) : null;
+}
+
+// Liga manualmente uma conta a uma saída do extrato
+export async function vincularManual(sb, { conta_id, extrato_id, data }) {
+  const saida = await buscarSaida({ extrato_id, data });
+  if (!saida) return { erro: 'saída não encontrada no extrato do Inter nessa data', status: 404 };
+  const { data: conta } = await sb.from('contas_pagar').select('*').eq('id', conta_id).maybeSingle();
+  if (!conta) return { erro: 'conta não encontrada', status: 404 };
+  if (conta.extrato_id) return { erro: 'essa conta já está conciliada com outra saída', status: 409 };
+  const { data: up, error } = await sb.from('contas_pagar').update(alteracoesConciliacao(conta, saida, 'manual'))
+    .eq('id', conta.id).is('extrato_id', null).select('id');
+  if (error) return { erro: error.message.includes('duplicate') ? 'essa saída já foi usada em outra conta' : error.message, status: 409 };
+  if (!up?.length) return { erro: 'a conta mudou durante o pedido; recarregue', status: 409 };
+  return { ok: true, saida };
+}
+
+export { hojeISO, somaDias };

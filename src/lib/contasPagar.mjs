@@ -1,0 +1,142 @@
+// Contas a pagar: regras puras (sem banco) de recorrência e de conciliação com as saídas do extrato do Inter.
+// Usadas por src/lib/contasPagarSync.js, pelas rotas e pelos testes em tests/contasPagar.test.mjs.
+
+export const digitos = (s) => String(s || '').replace(/\D/g, '');
+const isoDia = (d) => (d ? String(d).slice(0, 10) : null);
+const diasEntre = (a, b) => Math.round((Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 86400000);
+const ultimoDia = (ano, mes0) => new Date(Date.UTC(ano, mes0 + 1, 0)).getUTCDate();
+const iso = (ano, mes0, dia) => new Date(Date.UTC(ano, mes0, dia)).toISOString().slice(0, 10);
+
+// Linha digitável (47 bancário / 48 convênio) ou código de barras (44) → código de barras de 44 dígitos
+export function paraCodigoBarras(s) {
+  const d = digitos(s);
+  if (d.length === 44) return d;
+  if (d.length === 47) return d.slice(0, 4) + d.slice(32, 33) + d.slice(33, 47) + d.slice(4, 9) + d.slice(10, 20) + d.slice(21, 31);
+  if (d.length === 48) return d.slice(0, 11) + d.slice(12, 23) + d.slice(24, 35) + d.slice(36, 47);
+  return null;
+}
+
+// Transação de saída do extrato do Inter → formato usado na conciliação
+export function normalizarSaida(t) {
+  const d = t.detalhes || {};
+  const pix = t.tipoTransacao === 'PIX';
+  return {
+    extrato_id: t.idTransacao,
+    data: isoDia(t.dataTransacao || t.dataEfetivacao || t.dataInclusao),
+    valor: Math.round(Number(t.valor) * 100) / 100,
+    tipo: t.tipoTransacao,
+    titulo: (t.titulo || '').trim(),
+    favorecido: (pix ? d.nomeRecebedor : d.nomeDestinatario) || t.descricao || t.titulo || '',
+    // No Pix o documento é do recebedor; em boletos/convênios o cpfCnpj é o da própria Newmark, então não serve
+    doc: pix ? digitos(d.cpfCnpjRecebedor) || null : null,
+    pix_chave: pix ? d.chavePixRecebedor || null : null,
+    codigo_barras: paraCodigoBarras(d.codBarras) || paraCodigoBarras(d.linhaDigitavel),
+    vencimento: isoDia(d.dataVencimento),
+  };
+}
+
+// Contas de uma recorrência de `desde` (YYYY-MM-DD, normalmente hoje) até `ate`; não gera mês que já tem conta
+export function gerarOcorrencias(rec, { desde, ate, existentes = [] }) {
+  if (!rec.ativo) return [];
+  const ja = new Set(existentes.map(v => String(v).slice(0, 7)));
+  const inicio = rec.inicio > desde ? rec.inicio : desde;
+  let ano = Number(inicio.slice(0, 4)), mes0 = Number(inicio.slice(5, 7)) - 1;
+  const out = [];
+  for (let i = 0; i < 36; i++, mes0++) {
+    if (mes0 === 12) { mes0 = 0; ano++; }
+    const venc = iso(ano, mes0, Math.min(rec.dia_vencimento, ultimoDia(ano, mes0)));
+    if (venc > ate || (rec.fim && venc > rec.fim)) break;
+    if (venc < inicio || ja.has(venc.slice(0, 7))) continue;
+    out.push({
+      favorecido: rec.favorecido, favorecido_doc: rec.favorecido_doc || null, descricao: rec.descricao || null,
+      valor: Number(rec.valor), valor_estimado: !!rec.valor_variavel, vencimento: venc, forma: rec.forma,
+      pix_chave: rec.pix_chave || null, status: 'Programado', recorrencia_id: rec.id, origem: 'recorrencia',
+    });
+  }
+  return out;
+}
+
+// A saída pode ser o pagamento dessa conta? Devolve a força do indício (0 = não)
+export function indicio(saida, conta) {
+  if (!['Programado', 'Pago'].includes(conta.status) || conta.extrato_id) return 0;
+  const cod = paraCodigoBarras(conta.codigo_barras);
+  if (cod && saida.codigo_barras) return cod === saida.codigo_barras ? 3 : 0; // boleto: o código decide
+  const docConta = digitos(conta.favorecido_doc);
+  if (docConta && saida.doc && docConta !== saida.doc) return 0;
+  const valorConta = Number(conta.status === 'Pago' && conta.valor_pago ? conta.valor_pago : conta.valor);
+  if (conta.valor_estimado && conta.status !== 'Pago') return 0; // valor ainda é estimativa: não concilia sozinho
+  if (Math.abs(valorConta - saida.valor) >= 0.01) return 0;
+  const janelaOk = conta.status === 'Pago' && conta.data_pagamento
+    ? Math.abs(diasEntre(saida.data, conta.data_pagamento)) <= 3
+    : diasEntre(saida.data, conta.vencimento) >= -15 && diasEntre(saida.data, conta.vencimento) <= 10;
+  if (!janelaOk) return 0;
+  const mesmaChave = conta.pix_chave && saida.pix_chave && conta.pix_chave.trim().toLowerCase() === saida.pix_chave.trim().toLowerCase();
+  return (docConta && docConta === saida.doc) || mesmaChave ? 2 : 1;
+}
+
+// Cruza saídas e contas. Só concilia sozinho quando a saída tem um único candidato e esse candidato só serve
+// para essa saída (1 para 1); um boleto com o mesmo código de barras vence qualquer outro indício.
+export function conciliar({ saidas, contas }) {
+  const candidatos = new Map(); // extrato_id → [{ conta, forca }]
+  for (const s of saidas) {
+    const cs = contas.map(c => ({ conta: c, forca: indicio(s, c) })).filter(x => x.forca > 0);
+    const max = Math.max(0, ...cs.map(x => x.forca));
+    candidatos.set(s.extrato_id, max === 3 ? cs.filter(x => x.forca === 3) : cs);
+  }
+  const usosConta = new Map();
+  for (const cs of candidatos.values()) for (const { conta } of cs) usosConta.set(conta.id, (usosConta.get(conta.id) || 0) + 1);
+
+  const automaticos = [], ambiguos = [], sem_programacao = [];
+  for (const s of saidas) {
+    const cs = candidatos.get(s.extrato_id);
+    if (!cs.length) sem_programacao.push(s);
+    else if (cs.length === 1 && usosConta.get(cs[0].conta.id) === 1) automaticos.push({ saida: s, conta: cs[0].conta });
+    else ambiguos.push({ saida: s, candidatos: cs.map(x => x.conta) });
+  }
+  return { automaticos, ambiguos, sem_programacao };
+}
+
+// Alterações na conta ao conciliar com a saída
+export function alteracoesConciliacao(conta, saida, metodo) {
+  return {
+    status: 'Conciliado',
+    extrato_id: saida.extrato_id,
+    extrato_data: saida.data,
+    extrato_descricao: [saida.titulo, saida.favorecido].filter(Boolean).join(' — ').slice(0, 300),
+    data_pagamento: conta.data_pagamento || saida.data,
+    valor_pago: conta.valor_pago || saida.valor,
+    conciliado_em: new Date().toISOString(),
+    metodo_conciliacao: metodo,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+const normalizarNome = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/\b(ltda|me|eireli|s\/?a|epp)\b/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+// Nomes do mesmo favorecido: todas as palavras do nome mais curto aparecem no mais longo (ordem não importa)
+export function mesmoNome(a, b) {
+  const pa = normalizarNome(a).split(' ').filter(Boolean), pb = normalizarNome(b).split(' ').filter(Boolean);
+  if (!pa.length || !pb.length) return false;
+  const [curto, longo] = pa.length <= pb.length ? [pa, new Set(pb)] : [pb, new Set(pa)];
+  return curto.every(w => longo.has(w));
+}
+
+// Guia/boleto com o valor real de uma conta cujo valor ainda é estimativa (ex.: DAS da recorrente)?
+// Procura conta a pagar estimada do mesmo favorecido (CNPJ igual ou nome parecido) com vencimento até 20 dias
+// de distância. Devolve a conta só se houver uma única mais próxima; senão null.
+export function acharEstimativa(contas, { favorecido, favorecido_doc, vencimento }) {
+  const doc = digitos(favorecido_doc);
+  const cands = contas
+    .filter(c => c.status === 'Programado' && c.valor_estimado && !c.extrato_id)
+    .filter(c => {
+      const docC = digitos(c.favorecido_doc);
+      if (doc && docC) return doc === docC;
+      return mesmoNome(c.favorecido, favorecido);
+    })
+    .map(c => ({ c, dist: Math.abs(diasEntre(c.vencimento, vencimento)) }))
+    .filter(x => x.dist <= 20)
+    .sort((a, b) => a.dist - b.dist);
+  if (!cands.length || (cands[1] && cands[1].dist === cands[0].dist)) return null;
+  return cands[0].c;
+}

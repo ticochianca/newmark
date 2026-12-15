@@ -1,6 +1,7 @@
 // GET /api/agente/lembrete-diario
 // O que está esperando o Thiago, para o lembrete diário do Teco: contratos aguardando aprovação e
-// reembolsos/comissões de prospecção pendentes. "nada_pendente: true" → o Teco não manda mensagem.
+// reembolsos/comissões de prospecção pendentes e contas a pagar (vencidas, vencendo em até 3 dias e pagas há
+// mais de 5 dias sem aparecer no extrato). "nada_pendente: true" → o Teco não manda mensagem.
 import { supabaseAdmin, verificarChave, nomeCliente } from '@/lib/agenteApi';
 
 const diasDesde = (iso) => iso ? Math.max(0, Math.floor((Date.now() - new Date(String(iso).slice(0, 10) + 'T12:00:00Z').getTime()) / 86400000)) : null;
@@ -16,6 +17,17 @@ export async function GET(request) {
       .not('prospeccao_usuario_id', 'is', null).neq('status', 'Aguardando aprovação'),
     supabaseAdmin.from('profiles').select('id, nome'),
   ]);
+  // Contas a pagar (se a tabela ainda não existir, o lembrete segue sem elas)
+  const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Recife' });
+  const emDias = (n) => new Date(Date.parse(hoje + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+  const cp = await supabaseAdmin.from('contas_pagar').select('id, favorecido, descricao, valor, valor_estimado, vencimento, status, data_pagamento, documento_url')
+    .or(`and(status.eq.Programado,vencimento.lte.${emDias(3)}),and(status.eq.Pago,data_pagamento.lte.${emDias(-5)})`).order('vencimento');
+  const conta = (c) => ({ id: c.id, favorecido: c.favorecido, descricao: c.descricao, valor: Number(c.valor), valor_estimado: c.valor_estimado, vencimento: c.vencimento, tem_boleto: !!c.documento_url });
+  const contas = cp.error ? null : {
+    vencidas: cp.data.filter(c => c.status === 'Programado' && c.vencimento < hoje).map(conta),
+    vencem_ate_3_dias: cp.data.filter(c => c.status === 'Programado' && c.vencimento >= hoje).map(conta),
+    pagas_sem_aparecer_no_extrato: cp.data.filter(c => c.status === 'Pago').map(c => ({ ...conta(c), data_pagamento: c.data_pagamento })),
+  };
   const erro = con.error || rem.error || pros.error || profs.error;
   if (erro) return Response.json({ error: erro.message }, { status: 500 });
   const nomePorId = Object.fromEntries((profs.data || []).map(p => [p.id, p.nome]));
@@ -36,9 +48,10 @@ export async function GET(request) {
   ];
 
   return Response.json({
-    nada_pendente: !contratos.length && !reembolsos.length,
+    nada_pendente: !contratos.length && !reembolsos.length && !(contas && Object.values(contas).some(l => l.length)),
     contratos_aguardando_aprovacao: contratos,
     reembolsos_pendentes: reembolsos,
     total_reembolsos: reembolsos.reduce((s, r) => s + r.valor, 0),
+    contas_a_pagar: contas,
   });
 }
