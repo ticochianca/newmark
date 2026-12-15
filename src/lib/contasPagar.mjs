@@ -51,6 +51,7 @@ export function gerarOcorrencias(rec, { desde, ate, existentes = [] }) {
       favorecido: rec.favorecido, favorecido_doc: rec.favorecido_doc || null, descricao: rec.descricao || null,
       valor: Number(rec.valor), valor_estimado: !!rec.valor_variavel, vencimento: venc, forma: rec.forma,
       pix_chave: rec.pix_chave || null, status: 'Programado', recorrencia_id: rec.id, origem: 'recorrencia',
+      ...('categoria_id' in rec ? { categoria_id: rec.categoria_id || null } : {}), // só depois de migration_plano_contas.sql
     });
   }
   return out;
@@ -139,4 +140,37 @@ export function acharEstimativa(contas, { favorecido, favorecido_doc, vencimento
     .sort((a, b) => a.dist - b.dist);
   if (!cands.length || (cands[1] && cands[1].dist === cands[0].dist)) return null;
   return cands[0].c;
+}
+
+// ---- Plano de contas ----
+
+// Categoria pelo id ou pelo nome ("Contabilidade", "Administrativo > Contabilidade"); null se não achar ou se for ambígua
+export function resolverCategoria(plano, valor) {
+  const v = String(valor ?? '').trim();
+  if (!v) return null;
+  const porId = plano.find(c => c.id === v);
+  if (porId) return porId;
+  const n = normalizarNome(v.replace(/[>/›]/g, ' '));
+  const exatas = plano.filter(c => normalizarNome(c.nome) === n || normalizarNome(`${c.grupo} ${c.nome}`) === n);
+  if (exatas.length === 1) return exatas[0];
+  const parciais = plano.filter(c => normalizarNome(`${c.grupo} ${c.nome}`).includes(n));
+  return parciais.length === 1 ? parciais[0] : null;
+}
+
+// Sugere a categoria pelo histórico do favorecido: a mais usada nas contas dele (empate → a mais recente)
+export function sugerirCategoria(historico, { favorecido, favorecido_doc }) {
+  const doc = digitos(favorecido_doc);
+  const cont = new Map();
+  for (const c of historico) {
+    if (!c.categoria_id) continue;
+    const docC = digitos(c.favorecido_doc);
+    const mesmo = doc && docC ? doc === docC : mesmoNome(c.favorecido, favorecido);
+    if (!mesmo) continue;
+    const atual = cont.get(c.categoria_id) || { n: 0, ultima: '' };
+    const quando = String(c.vencimento || c.created_at || '');
+    cont.set(c.categoria_id, { n: atual.n + 1, ultima: quando > atual.ultima ? quando : atual.ultima });
+  }
+  let melhor = null;
+  for (const [id, x] of cont) if (!melhor || x.n > melhor.n || (x.n === melhor.n && x.ultima > melhor.ultima)) melhor = { id, ...x };
+  return melhor ? melhor.id : null;
 }

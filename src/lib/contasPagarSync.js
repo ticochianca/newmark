@@ -101,3 +101,16 @@ export async function vincularManual(sb, { conta_id, extrato_id, data }) {
 }
 
 export { hojeISO, somaDias };
+
+// Plano de contas ativo, ordenado; null se migration_plano_contas.sql ainda não rodou
+export async function carregarPlano(sb) {
+  const { data, error } = await sb.from('plano_contas').select('id, grupo, nome, ordem').eq('ativo', true).order('ordem').order('nome');
+  return error ? null : data;
+}
+
+// Histórico (favorecido → categoria) para sugerir a categoria de uma conta nova
+export async function historicoCategorias(sb) {
+  const { data, error } = await sb.from('contas_pagar').select('favorecido, favorecido_doc, categoria_id, vencimento')
+    .not('categoria_id', 'is', null).neq('status', 'Cancelado').order('vencimento', { ascending: false }).limit(1000);
+  return error ? [] : data;
+}

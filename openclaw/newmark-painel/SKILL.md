@@ -84,6 +84,7 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Chegou boleto / fatura / cobrança (WhatsApp ou e-mail) | `POST contas-pagar` (ver **Contas a pagar**) |
 | Thiago mandou comprovante de pagamento | `GET contas-pagar?valor=…` → `PATCH contas-pagar` (ver **Contas a pagar**) |
 | O que vence / o que falta pagar? | `GET contas-pagar` (+ `?status=`, `?q=`, `?de=&ate=`) |
+| Trocar categoria de uma conta / ver plano de contas | `PATCH contas-pagar` `acao=categorizar` / `GET contas-pagar?categorias=1` |
 | Quais pendências / tarefas estão abertas? | `GET pendencias` (+ `?q=cliente`, `?mes=`) |
 | "Anota que…", "lança como pendência…", tarefa identificada na conversa | `POST pendencias` (ver **Pendências**) |
 | Proposta fechada (lançar cliente + contrato para aprovação) | `GET cnpj` → `POST propostas` (ver **Proposta fechada**) |
@@ -405,16 +406,25 @@ débito automático, transferência), **linha digitável** (boleto: copie os 47/
 conciliação ser exata) ou chave Pix, e uma descrição curta ("Honorários contábeis — dezembro"). Se algo não estiver
 claro, deixe em branco e pergunte.
 
+**Categoria (plano de contas):** antes de mandar ao Thiago, consulte
+`GET contas-pagar?categorias=1&favorecido=<nome>&favorecido_doc=<cnpj>` → `sugestao` (a categoria que esse
+favorecido já costuma ter; `null` se for novo) e `categorias` (a lista completa, no formato `Grupo > Nome`). Se
+`sugestao` vier vazia, escolha você a mais adequada da lista (ex.: honorários do contador → `Administrativo >
+Contabilidade`; DAS → `Impostos > Simples Nacional (DAS)`; plano de saúde → `Pessoal > Plano de saúde`). Use só
+categorias da lista; não invente.
+
 **2. Mande ao Thiago no privado** e espere o "ok":
 ```
 *Programar pagamento?*
 • Favorecido: Mota e Carvalho Contabilidade (CNPJ 12.345.678/0001-90)
 • Valor: R$ 850,00 · Vencimento: 20/12/2026 · Boleto (linha digitável ok)
 • Descrição: Honorários contábeis — dezembro
+• Categoria: Administrativo > Contabilidade
 • Origem: e-mail de financeiro@motaecarvalho.com.br  |  ou: enviado por Erika no WhatsApp
 • Parece mensal: quer que eu deixe como recorrente (todo dia 20)?
 Posso programar?
 ```
+Se o Thiago trocar a categoria na resposta ("pode, mas põe em Software"), use a que ele disse.
 Quem mandou no WhatsApp recebe só "Recebido, vou programar depois que o Thiago confirmar."
 
 **3. Depois do "ok"**, cadastre com o boleto (arquivo recebido no WhatsApp ou anexo do e-mail):
@@ -424,6 +434,7 @@ curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" \
   -F "favorecido=Mota e Carvalho Contabilidade" -F "favorecido_doc=12345678000190" \
   -F "valor=850,00" -F "vencimento=2026-12-20" -F "forma=boleto" \
   -F "codigo_barras=<linha digitável>" -F "descricao=Honorários contábeis — dezembro" \
+  -F "categoria=Administrativo > Contabilidade" \
   -F "solicitado_por=e-mail financeiro@motaecarvalho.com.br" -F "confirmado_por=Thiago" \
   -F "documento=@/caminho/do/boleto.pdf"
 ```
@@ -431,7 +442,8 @@ curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" \
   muda todo mês (DAS, impostos), `-F "valor_variavel=true"`. O painel cria os próximos meses sozinho.
 - Sem arquivo: JSON com os mesmos campos. Pix: `forma=pix` e `pix_chave`.
 - `criado: true` → "Programado ✅ — vence em 20/12/2026". `duplicado: true` → já estava programado (diga isso).
-  `dados incompletos` → pergunte o que falta (`erros`).
+  `dados incompletos` → pergunte o que falta (`erros`; se a categoria não existir, a mensagem traz a lista).
+  Sem `categoria`, a rota usa a sugerida pelo histórico do favorecido; a resposta sempre traz a `categoria` usada.
 - **Guia com o valor real de uma estimativa** (ex.: o DAS do mês chega por e-mail e a recorrente do DAS está com
   valor estimado — aparece com `valor_estimado: true` em `GET contas-pagar`): **não precisa do "ok"**. Faça o mesmo
   POST (com favorecido, valor, vencimento, linha digitável e a guia; `confirmado_por` pode ficar de fora). A rota
@@ -456,6 +468,11 @@ curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" \
 ```
 5. `pago: true` → "Registrado ✅ — paga em 18/12". Se `conciliada: true`, acrescente "e já conciliada com o extrato do
    Inter"; senão, "a conciliação acontece quando o pagamento aparecer no extrato". `ja_conciliado: true` → já estava.
+
+**Trocar a categoria** (o Thiago pede, ex.: "a conta da HQ é Escritório, não Software"): `PATCH contas-pagar` com
+`{"id":"<id>","acao":"categorizar","categoria":"Administrativo > Escritório / endereço virtual","confirmado_por":"Thiago"}`.
+Se for recorrente e ele quiser para os próximos meses também, acrescente `"recorrencia": true`. O id vem de
+`GET contas-pagar` (cada item traz `categoria`). Pedido do Thiago já é o "ok".
 
 **Cancelar** (só com o "ok" do Thiago): `PATCH contas-pagar` com `{"id":"<id>","acao":"cancelar","confirmado_por":"Thiago","motivo":"…"}`.
 

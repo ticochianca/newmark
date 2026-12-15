@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiFetch';
 import { IconeMais, IconeLapis, IconeSincronizar, IconeCalendario } from '@/components/Icones';
+import { sugerirCategoria } from '@/lib/contasPagar.mjs';
 
 const fmt = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtData = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '—');
@@ -20,14 +21,32 @@ const FILTROS = [
   { k: 'conciliadas', label: 'Conciliadas' },
   { k: 'todas', label: 'Todas' },
 ];
-const CONTA_VAZIA = { favorecido: '', favorecido_doc: '', descricao: '', valor: '', vencimento: '', forma: 'boleto', codigo_barras: '', pix_chave: '', observacao: '' };
-const REC_VAZIA = { favorecido: '', favorecido_doc: '', descricao: '', valor: '', valor_variavel: false, dia_vencimento: '', forma: 'boleto', pix_chave: '', inicio: '', fim: '', ativo: true };
+const CONTA_VAZIA = { favorecido: '', favorecido_doc: '', descricao: '', valor: '', vencimento: '', forma: 'boleto', codigo_barras: '', pix_chave: '', observacao: '', categoria_id: '' };
+const REC_VAZIA = { favorecido: '', favorecido_doc: '', descricao: '', valor: '', valor_variavel: false, dia_vencimento: '', forma: 'boleto', pix_chave: '', inicio: '', fim: '', ativo: true, categoria_id: '' };
 
 function situacao(c) {
   if (c.status === 'Programado') return c.vencimento < hoje() ? { txt: 'Vencida', cls: 'state-late' } : { txt: 'A pagar', cls: 'state-todo' };
   if (c.status === 'Pago') return { txt: 'Paga, aguardando conciliação', cls: 'state-wait' };
   if (c.status === 'Conciliado') return { txt: 'Conciliada', cls: 'state-ok' };
   return { txt: 'Cancelada', cls: 'state-todo' };
+}
+
+const nomeCat = (cat) => (cat ? `${cat.grupo} › ${cat.nome}` : '');
+
+// Select do plano de contas agrupado; mostra também a categoria atual mesmo se tiver sido desativada
+function SelectCategoria({ plano, value, onChange, vazio = 'Sem categoria', style }) {
+  const opcoes = plano.filter(c => c.ativo || c.id === value);
+  const grupos = [...new Set(opcoes.map(c => c.grupo))];
+  return (
+    <select className="form-control" style={style} value={value || ''} onChange={e => onChange(e.target.value)}>
+      <option value="">{vazio}</option>
+      {grupos.map(g => (
+        <optgroup key={g} label={g}>
+          {opcoes.filter(c => c.grupo === g).map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
+        </optgroup>
+      ))}
+    </select>
+  );
 }
 
 async function enviarArquivo(contaId, tipo, arquivo) {
@@ -62,12 +81,20 @@ export default function ContasPagarModule() {
   const [conc, setConc] = useState(null); // { carregando, dados, erro }
   const [escolha, setEscolha] = useState({}); // extrato_id → conta_id
   const [nomeNova, setNomeNova] = useState({}); // extrato_id → favorecido
+  const [catNova, setCatNova] = useState({}); // extrato_id → categoria_id
+
+  const [plano, setPlano] = useState(null); // null = migration_plano_contas.sql ainda não rodou
+  const [filtroCat, setFiltroCat] = useState('');
+  const [modalPlano, setModalPlano] = useState(false);
+  const [novaCat, setNovaCat] = useState({ grupo: '', nome: '' });
 
   const carregar = useCallback(async () => {
-    const [{ data, error }, { data: recs }] = await Promise.all([
+    const [{ data, error }, { data: recs }, { data: cats, error: eCats }] = await Promise.all([
       supabase.from('contas_pagar').select('*').order('vencimento', { ascending: true }),
       supabase.from('contas_recorrentes').select('*').order('favorecido'),
+      supabase.from('plano_contas').select('*').order('ordem').order('nome'),
     ]);
+    setPlano(eCats ? null : (cats || []));
     if (error) setFaltaMigracao(/does not exist|relation|schema cache/i.test(error.message));
     setContas(data || []);
     setRecorrentes(recs || []);
@@ -76,10 +103,17 @@ export default function ContasPagarModule() {
 
   useEffect(() => { carregar(); }, [carregar]);
 
+  const catPorId = (id) => plano?.find(c => c.id === id);
+  const sugerir = (favorecido, doc) => {
+    const id = sugerirCategoria(contas, { favorecido, favorecido_doc: doc });
+    return catPorId(id)?.ativo ? id : '';
+  };
+  const comCategoria = (id) => (plano ? { categoria_id: id || null } : {}); // só manda a coluna se ela existir
+
   // ── Conta ───────────────────────────────────────────────────────────────
   const abrirNova = () => { setModalConta({ ...CONTA_VAZIA }); setArquivoDoc(null); };
   const abrirEditar = (c) => {
-    setModalConta({ ...CONTA_VAZIA, ...c, valor: String(c.valor).replace('.', ','), favorecido_doc: c.favorecido_doc || '', codigo_barras: c.codigo_barras || '', pix_chave: c.pix_chave || '', descricao: c.descricao || '', observacao: c.observacao || '' });
+    setModalConta({ ...CONTA_VAZIA, ...c, valor: String(c.valor).replace('.', ','), favorecido_doc: c.favorecido_doc || '', codigo_barras: c.codigo_barras || '', pix_chave: c.pix_chave || '', descricao: c.descricao || '', observacao: c.observacao || '', categoria_id: c.categoria_id || '' });
     setArquivoDoc(null);
   };
 
@@ -96,7 +130,7 @@ export default function ContasPagarModule() {
       favorecido: modalConta.favorecido.trim(), favorecido_doc: digitos(modalConta.favorecido_doc) || null,
       descricao: modalConta.descricao.trim() || null, valor, vencimento: modalConta.vencimento, forma: modalConta.forma,
       codigo_barras: cod || null, pix_chave: modalConta.pix_chave.trim() || null, observacao: modalConta.observacao.trim() || null,
-      updated_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(), ...comCategoria(modalConta.categoria_id),
     };
     const original = contas.find(c => c.id === modalConta.id);
     if (original?.valor_estimado && Math.abs(valor - Number(original.valor)) >= 0.01) campos.valor_estimado = false; // chegou a guia com o valor real
@@ -148,12 +182,17 @@ export default function ContasPagarModule() {
     const campos = {
       favorecido: recForm.favorecido.trim(), favorecido_doc: digitos(recForm.favorecido_doc) || null, descricao: recForm.descricao.trim() || null,
       valor, valor_variavel: !!recForm.valor_variavel, dia_vencimento: dia, forma: recForm.forma, pix_chave: recForm.pix_chave.trim() || null,
-      inicio: recForm.inicio || hoje(), fim: recForm.fim || null, ativo: !!recForm.ativo,
+      inicio: recForm.inicio || hoje(), fim: recForm.fim || null, ativo: !!recForm.ativo, ...comCategoria(recForm.categoria_id),
     };
     const { error } = recForm.id
       ? await supabase.from('contas_recorrentes').update(campos).eq('id', recForm.id)
       : await supabase.from('contas_recorrentes').insert(campos);
     if (error) { setSalvando(false); return alert('Erro: ' + error.message); }
+    const anterior = recorrentes.find(r => r.id === recForm.id);
+    if (plano && anterior && (anterior.categoria_id || '') !== (recForm.categoria_id || '')) {
+      // a nova categoria vale também para as contas dessa recorrente que ainda estão a pagar
+      await supabase.from('contas_pagar').update({ categoria_id: recForm.categoria_id || null }).eq('recorrencia_id', recForm.id).eq('status', 'Programado');
+    }
     // Gera as contas dos próximos meses (a sincronização diária também faz isso)
     await apiFetch('/api/contas-pagar/conciliacao').catch(() => {});
     setSalvando(false);
@@ -171,6 +210,7 @@ export default function ContasPagarModule() {
       setConc({ dados: json });
       setEscolha({});
       setNomeNova(Object.fromEntries((json.sem_programacao || []).map(s => [s.extrato_id, s.favorecido || ''])));
+      setCatNova(Object.fromEntries((json.sem_programacao || []).map(s => [s.extrato_id, s.favorecido || s.doc ? sugerir(s.favorecido, s.doc) : ''])));
       carregar();
     } catch (err) {
       setConc({ erro: err.message });
@@ -183,12 +223,32 @@ export default function ContasPagarModule() {
     conciliar();
   };
 
+  // ── Plano de contas ─────────────────────────────────────────────────────
+  const salvarCat = async (id, campos) => {
+    const { error } = await supabase.from('plano_contas').update(campos).eq('id', id);
+    if (error) return alert('Erro: ' + (error.message.includes('duplicate') ? 'já existe uma categoria com esse nome nesse grupo' : error.message));
+    carregar();
+  };
+  const adicionarCat = async (e) => {
+    e.preventDefault();
+    const grupo = novaCat.grupo.trim(), nome = novaCat.nome.trim();
+    if (!grupo || !nome) return alert('Informe o grupo e o nome da categoria.');
+    // Grupo existente: entra no fim dele; grupo novo: entra depois de todos
+    const doGrupo = plano.filter(c => c.grupo === grupo).map(c => c.ordem || 0);
+    const ordem = doGrupo.length ? Math.max(...doGrupo) + 1 : Math.max(0, ...plano.map(c => c.ordem || 0)) + 10;
+    const { error } = await supabase.from('plano_contas').insert({ grupo, nome, ordem });
+    if (error) return alert('Erro: ' + (error.message.includes('duplicate') ? 'essa categoria já existe' : error.message));
+    setNovaCat({ grupo, nome: '' });
+    carregar();
+  };
+
   // ── Lista ───────────────────────────────────────────────────────────────
   const termo = busca.trim().toLowerCase();
   const visiveis = contas.filter(c => {
     if (filtro === 'abertas' && c.status !== 'Programado') return false;
     if (filtro === 'pagas' && c.status !== 'Pago') return false;
     if (filtro === 'conciliadas' && c.status !== 'Conciliado') return false;
+    if (filtroCat === 'sem' ? c.categoria_id : filtroCat && c.categoria_id !== filtroCat) return false;
     return !termo || (c.favorecido || '').toLowerCase().includes(termo) || (c.descricao || '').toLowerCase().includes(termo);
   });
   const abertas = contas.filter(c => c.status === 'Programado');
@@ -216,7 +276,17 @@ export default function ContasPagarModule() {
 
       <div className="toolbar">
         <input className="form-control" style={{ maxWidth: '280px' }} placeholder="Buscar favorecido ou descrição…" value={busca} onChange={e => setBusca(e.target.value)} />
+        {plano && (
+          <select className="form-control" style={{ maxWidth: '230px' }} value={filtroCat} onChange={e => setFiltroCat(e.target.value)} aria-label="Filtrar por categoria">
+            <option value="">Todas as categorias</option>
+            <option value="sem">Sem categoria</option>
+            {[...new Set(plano.map(c => c.grupo))].map(g => (
+              <optgroup key={g} label={g}>{plano.filter(c => c.grupo === g).map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}</optgroup>
+            ))}
+          </select>
+        )}
         <span className="spacer" />
+        {plano && <button type="button" className="btn btn-secondary" onClick={() => setModalPlano(true)}>Plano de contas</button>}
         <button type="button" className="btn btn-secondary" onClick={conciliar} disabled={conc?.carregando}><IconeSincronizar /> {conc?.carregando ? 'Consultando o Inter…' : 'Conciliar com extrato'}</button>
         <button type="button" className="btn btn-secondary" onClick={() => setModalRec(true)}><IconeCalendario /> Recorrentes ({recorrentes.filter(r => r.ativo).length})</button>
         <button type="button" className="btn btn-primary" onClick={abrirNova}><IconeMais /> Nova conta</button>
@@ -251,10 +321,15 @@ export default function ContasPagarModule() {
               <span className="kind kind-task">Sem programação</span>
               <div className="att-main">
                 <span className="att-title">{fmtData(s.data)} · {fmt(s.valor)} · {s.titulo}</span>
-                <input className="form-control" style={{ maxWidth: '420px' }} placeholder="Favorecido" value={nomeNova[s.extrato_id] ?? ''} onChange={e => setNomeNova({ ...nomeNova, [s.extrato_id]: e.target.value })} />
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <input className="form-control" style={{ maxWidth: '300px' }} placeholder="Favorecido" value={nomeNova[s.extrato_id] ?? ''}
+                    onChange={e => setNomeNova({ ...nomeNova, [s.extrato_id]: e.target.value })}
+                    onBlur={e => { if (!catNova[s.extrato_id]) setCatNova({ ...catNova, [s.extrato_id]: sugerir(e.target.value, s.doc) }); }} />
+                  {plano && <SelectCategoria plano={plano} style={{ maxWidth: '260px' }} vazio="Categoria…" value={catNova[s.extrato_id]} onChange={v => setCatNova({ ...catNova, [s.extrato_id]: v })} />}
+                </div>
               </div>
               <div className="att-actions">
-                <button type="button" className="btn btn-secondary" onClick={() => acaoSaida({ acao: 'criar', extrato_id: s.extrato_id, data: s.data, favorecido: nomeNova[s.extrato_id] })}>Cadastrar como paga</button>
+                <button type="button" className="btn btn-secondary" onClick={() => acaoSaida({ acao: 'criar', extrato_id: s.extrato_id, data: s.data, favorecido: nomeNova[s.extrato_id], categoria_id: catNova[s.extrato_id] || undefined })}>Cadastrar como paga</button>
                 <button type="button" className="btn btn-secondary" title="Tarifa, transferência entre contas, retirada…" onClick={() => acaoSaida({ acao: 'ignorar', extrato_id: s.extrato_id, data: s.data })}>Não é conta</button>
               </div>
             </div>
@@ -291,7 +366,9 @@ export default function ContasPagarModule() {
                   <td>
                     <div style={{ fontWeight: 700, color: 'var(--secondary)' }}>{c.favorecido}</div>
                     <div className="sub-text">
-                      {c.descricao}{c.recorrencia_id ? <> · <span className="tag tag-neutral">Recorrente</span></> : null}
+                      {catPorId(c.categoria_id) && <span className="tag tag-neutral" title={nomeCat(catPorId(c.categoria_id))}>{catPorId(c.categoria_id).nome}</span>}
+                      {catPorId(c.categoria_id) && (c.descricao || c.recorrencia_id) ? ' · ' : ''}
+                      {c.descricao}{c.recorrencia_id ? <>{c.descricao ? ' · ' : ''}<span className="tag tag-neutral">Recorrente</span></> : null}
                       {c.origem === 'teco' && c.solicitado_por ? ` · enviado por ${c.solicitado_por}` : ''}
                     </div>
                   </td>
@@ -335,9 +412,10 @@ export default function ContasPagarModule() {
             <form onSubmit={salvarConta}>
               <div className="modal-body">
                 <div className="form-row">
-                  <div className="form-group"><label>Favorecido *</label><input className="form-control" value={modalConta.favorecido} onChange={e => setModalConta({ ...modalConta, favorecido: e.target.value })} placeholder="Quem recebe" required /></div>
+                  <div className="form-group"><label>Favorecido *</label><input className="form-control" value={modalConta.favorecido} onChange={e => setModalConta({ ...modalConta, favorecido: e.target.value })} onBlur={e => { if (plano && !modalConta.categoria_id) setModalConta(m => ({ ...m, categoria_id: sugerir(e.target.value, m.favorecido_doc) })); }} placeholder="Quem recebe" required /></div>
                   <div className="form-group"><label>CNPJ/CPF do favorecido</label><input className="form-control" value={modalConta.favorecido_doc} onChange={e => setModalConta({ ...modalConta, favorecido_doc: e.target.value })} placeholder="Ajuda a conciliar Pix" /></div>
                 </div>
+                {plano && <div className="form-group"><label>Categoria</label><SelectCategoria plano={plano} value={modalConta.categoria_id} onChange={v => setModalConta({ ...modalConta, categoria_id: v })} /></div>}
                 <div className="form-group"><label>Descrição</label><input className="form-control" value={modalConta.descricao} onChange={e => setModalConta({ ...modalConta, descricao: e.target.value })} placeholder="Ex.: Honorários contábeis de dezembro" /></div>
                 <div className="form-row">
                   <div className="form-group"><label>Valor (R$) *</label><input className="form-control" inputMode="decimal" value={modalConta.valor} onChange={e => setModalConta({ ...modalConta, valor: e.target.value })} required /></div>
@@ -406,6 +484,7 @@ export default function ContasPagarModule() {
                     <div className="form-group"><label>Favorecido *</label><input className="form-control" value={recForm.favorecido} onChange={e => setRecForm({ ...recForm, favorecido: e.target.value })} required /></div>
                     <div className="form-group"><label>CNPJ/CPF</label><input className="form-control" value={recForm.favorecido_doc} onChange={e => setRecForm({ ...recForm, favorecido_doc: e.target.value })} /></div>
                   </div>
+                  {plano && <div className="form-group"><label>Categoria</label><SelectCategoria plano={plano} value={recForm.categoria_id} onChange={v => setRecForm({ ...recForm, categoria_id: v })} /></div>}
                   <div className="form-group"><label>Descrição</label><input className="form-control" value={recForm.descricao} onChange={e => setRecForm({ ...recForm, descricao: e.target.value })} placeholder="Ex.: Plano de saúde" /></div>
                   <div className="form-row">
                     <div className="form-group"><label>Valor (R$) *</label><input className="form-control" inputMode="decimal" value={recForm.valor} onChange={e => setRecForm({ ...recForm, valor: e.target.value })} required /></div>
@@ -441,13 +520,13 @@ export default function ContasPagarModule() {
                           <tr><td colSpan="6" style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>Nenhuma recorrente ainda.</td></tr>
                         ) : recorrentes.map(r => (
                           <tr key={r.id}>
-                            <td><div style={{ fontWeight: 700, color: 'var(--secondary)' }}>{r.favorecido}</div><div className="sub-text">{r.descricao}</div></td>
+                            <td><div style={{ fontWeight: 700, color: 'var(--secondary)' }}>{r.favorecido}</div><div className="sub-text">{[catPorId(r.categoria_id)?.nome, r.descricao].filter(Boolean).join(' · ')}</div></td>
                             <td className="money"><span className="cur">R$</span>{Number(r.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}{r.valor_variavel && <div><span className="tag tag-warn">Variável</span></div>}</td>
                             <td>{r.dia_vencimento}</td>
                             <td className="sub-text" style={{ color: 'var(--text-main)' }}>{FORMAS[r.forma]}</td>
                             <td><span className={`state ${r.ativo ? 'state-ok' : 'state-todo'}`}>{r.ativo ? 'Ativa' : 'Pausada'}</span></td>
                             <td style={{ textAlign: 'right' }}>
-                              <button type="button" className="icon-btn" aria-label={`Editar recorrente ${r.favorecido}`} onClick={() => setRecForm({ ...REC_VAZIA, ...r, valor: String(r.valor).replace('.', ','), favorecido_doc: r.favorecido_doc || '', descricao: r.descricao || '', pix_chave: r.pix_chave || '', fim: r.fim || '' })}><IconeLapis /></button>
+                              <button type="button" className="icon-btn" aria-label={`Editar recorrente ${r.favorecido}`} onClick={() => setRecForm({ ...REC_VAZIA, ...r, valor: String(r.valor).replace('.', ','), favorecido_doc: r.favorecido_doc || '', descricao: r.descricao || '', pix_chave: r.pix_chave || '', fim: r.fim || '', categoria_id: r.categoria_id || '' })}><IconeLapis /></button>
                             </td>
                           </tr>
                         ))}
@@ -461,6 +540,42 @@ export default function ContasPagarModule() {
                 </div>
               </>
             )}
+          </div>
+        )}
+      </div>
+
+      {/* ── Plano de contas ── */}
+      <div className={`modal-overlay ${modalPlano ? 'active' : ''}`}>
+        {modalPlano && plano && (
+          <div className="modal" style={{ width: '680px' }}>
+            <div className="modal-header"><h2>Plano de contas</h2><button type="button" className="close-modal" onClick={() => setModalPlano(false)}>&times;</button></div>
+            <div className="modal-body">
+              <p className="sub-text" style={{ marginBottom: '12px' }}>Edite o nome direto na tabela. Categoria desativada some das listas, mas continua nas contas que já a usam.</p>
+              <div className="table-container" style={{ marginBottom: '14px' }}>
+                <table>
+                  <thead><tr><th>Grupo</th><th>Categoria</th><th>Contas</th><th>Ativa</th></tr></thead>
+                  <tbody>
+                    {plano.map(c => (
+                      <tr key={c.id} style={{ opacity: c.ativo ? 1 : 0.55 }}>
+                        <td><input className="form-control" defaultValue={c.grupo} onBlur={e => { const v = e.target.value.trim(); if (v && v !== c.grupo) salvarCat(c.id, { grupo: v }); }} /></td>
+                        <td><input className="form-control" defaultValue={c.nome} onBlur={e => { const v = e.target.value.trim(); if (v && v !== c.nome) salvarCat(c.id, { nome: v }); }} /></td>
+                        <td className="sub-text">{contas.filter(x => x.categoria_id === c.id && x.status !== 'Cancelado').length}</td>
+                        <td><input type="checkbox" aria-label={`Ativa: ${nomeCat(c)}`} checked={c.ativo} onChange={e => salvarCat(c.id, { ativo: e.target.checked })} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <form className="form-row" onSubmit={adicionarCat} style={{ alignItems: 'flex-end' }}>
+                <div className="form-group"><label>Grupo</label>
+                  <input className="form-control" list="grupos-plano" value={novaCat.grupo} onChange={e => setNovaCat({ ...novaCat, grupo: e.target.value })} placeholder="Ex.: Administrativo" />
+                  <datalist id="grupos-plano">{[...new Set(plano.map(c => c.grupo))].map(g => <option key={g} value={g} />)}</datalist>
+                </div>
+                <div className="form-group"><label>Nova categoria</label><input className="form-control" value={novaCat.nome} onChange={e => setNovaCat({ ...novaCat, nome: e.target.value })} placeholder="Ex.: Aluguel" /></div>
+                <div className="form-group" style={{ flex: '0 0 auto' }}><button type="submit" className="btn btn-primary"><IconeMais /> Adicionar</button></div>
+              </form>
+            </div>
+            <div className="modal-footer"><button type="button" className="btn btn-secondary" onClick={() => setModalPlano(false)}>Fechar</button></div>
           </div>
         )}
       </div>

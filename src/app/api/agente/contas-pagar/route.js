@@ -1,22 +1,24 @@
 // Contas a pagar pelo Teco (identificadas no WhatsApp ou no e-mail). Tudo que grava exige o "ok" do Thiago.
 //
 //   GET   /api/agente/contas-pagar[?status=abertas|pagas|conciliadas|todas][&q=favorecido][&de=&ate=]
+//         ?categorias=1[&favorecido=&favorecido_doc=] → plano de contas + categoria sugerida pelo histórico do favorecido
 //         ?valor=850,00&data=2026-12-10 → contas que podem ser as desse comprovante (mais prováveis primeiro)
 //
 //   POST  /api/agente/contas-pagar — cadastra (JSON ou multipart com o boleto em "documento").
 //         Se for a guia de uma conta com valor estimado (ex.: DAS da recorrente) do mesmo favorecido e mês,
 //         atualiza essa conta com o valor real — sem precisar de confirmado_por — e devolve { valor_atualizado: true }.
 //         { favorecido, valor, vencimento, forma: boleto|pix|debito|transferencia|outro, descricao?, favorecido_doc?,
-//           codigo_barras?, pix_chave?, solicitado_por, confirmado_por,
+//           codigo_barras?, pix_chave?, categoria? (nome ou id do plano de contas; sem ela usa a sugerida), solicitado_por, confirmado_por,
 //           recorrente?: true, dia_vencimento?, valor_variavel?, fim? }   ← recorrente: gera os próximos meses
 //
 //   PATCH /api/agente/contas-pagar — comprovante recebido: marca como paga, aguardando conciliação
 //         { id, data_pagamento, valor_pago?, confirmado_por } (+ comprovante em "comprovante")
 //         { id, acao: "cancelar", confirmado_por, motivo? }
+//         { id, acao: "categorizar", categoria, confirmado_por, recorrencia?: true }  ← recorrencia: vale para os próximos meses
 import { supabaseAdmin, verificarChave, normalizar, lerValor } from '@/lib/agenteApi';
 import { lerPedido, validarArquivo, salvarArquivo } from '@/lib/pedidoArquivo';
-import { digitos, paraCodigoBarras, acharEstimativa, mesmoNome } from '@/lib/contasPagar.mjs';
-import { conciliarContasPagar, gerarRecorrencias, tabelasProntas } from '@/lib/contasPagarSync';
+import { digitos, paraCodigoBarras, acharEstimativa, mesmoNome, resolverCategoria, sugerirCategoria } from '@/lib/contasPagar.mjs';
+import { conciliarContasPagar, gerarRecorrencias, tabelasProntas, carregarPlano, historicoCategorias } from '@/lib/contasPagarSync';
 
 const FORMAS = ['boleto', 'pix', 'debito', 'transferencia', 'outro'];
 const STATUS = { abertas: ['Programado'], pagas: ['Pago'], conciliadas: ['Conciliado'], todas: ['Programado', 'Pago', 'Conciliado', 'Cancelado'] };
@@ -25,8 +27,10 @@ const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/R
 const dias = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
 const verdadeiro = (v) => v === true || v === 'true' || v === '1' || v === 1;
 
-const resumo = (c) => ({
+const nomeCategoria = (cat) => (cat ? `${cat.grupo} > ${cat.nome}` : null);
+const resumo = (c, plano = []) => ({
   id: c.id, favorecido: c.favorecido, descricao: c.descricao, valor: Number(c.valor), valor_estimado: c.valor_estimado,
+  categoria: nomeCategoria(plano.find(p => p.id === c.categoria_id)),
   vencimento: c.vencimento, forma: c.forma, status: c.status,
   situacao: c.status === 'Programado' ? (c.vencimento < hoje() ? 'vencida' : 'a pagar')
     : c.status === 'Pago' ? 'paga, aguardando conciliação' : c.status === 'Conciliado' ? 'paga e conciliada' : 'cancelada',
@@ -43,6 +47,17 @@ export async function GET(request) {
   const negado = verificarChave(request) || await semTabelas();
   if (negado) return negado;
   const sp = new URL(request.url).searchParams;
+  const plano = await carregarPlano(supabaseAdmin);
+
+  if (sp.get('categorias')) {
+    if (!plano) return Response.json({ error: 'plano de contas ainda não está ativo (falta rodar migration_plano_contas.sql)' }, { status: 503 });
+    let sugestao = null;
+    if (sp.get('favorecido') || sp.get('favorecido_doc')) {
+      const id = sugerirCategoria(await historicoCategorias(supabaseAdmin), { favorecido: sp.get('favorecido'), favorecido_doc: sp.get('favorecido_doc') });
+      sugestao = nomeCategoria(plano.find(c => c.id === id));
+    }
+    return Response.json({ sugestao, categorias: plano.map(nomeCategoria) });
+  }
 
   // Comprovante: quais contas em aberto podem ser essa?
   if (sp.get('valor')) {
@@ -55,7 +70,7 @@ export async function GET(request) {
       .filter(x => (x.mesmoValor || x.mesmoNome || x.c.valor_estimado) && x.dist <= 40)
       .sort((a, b) => (b.mesmoValor - a.mesmoValor) || (b.mesmoNome - a.mesmoNome) || (a.dist - b.dist))
       .slice(0, 5)
-      .map(x => ({ ...resumo(x.c), mesmo_valor: x.mesmoValor }));
+      .map(x => ({ ...resumo(x.c, plano || []), mesmo_valor: x.mesmoValor }));
     return Response.json({ valor, data, candidatas });
   }
 
@@ -66,7 +81,7 @@ export async function GET(request) {
   const { data, error } = await q;
   if (error) return Response.json({ error: error.message }, { status: 500 });
   const termo = normalizar(sp.get('q'));
-  const itens = (data || []).filter(c => !termo || normalizar(c.favorecido).includes(termo) || normalizar(c.descricao).includes(termo)).map(resumo);
+  const itens = (data || []).filter(c => !termo || normalizar(c.favorecido).includes(termo) || normalizar(c.descricao).includes(termo)).map(c => resumo(c, plano || []));
   return Response.json({ quantidade: itens.length, total: itens.reduce((s, c) => s + c.valor, 0), itens });
 }
 
@@ -93,7 +108,18 @@ export async function POST(request) {
   if (b.fim && !dataValida(b.fim)) erros.push('fim deve ser YYYY-MM-DD');
   const erroArq = validarArquivo(doc, 'documento');
   if (erroArq) erros.push(erroArq);
+  const plano = await carregarPlano(supabaseAdmin);
+  let categoria = null;
+  if (plano && String(b.categoria || '').trim()) {
+    categoria = resolverCategoria(plano, b.categoria);
+    if (!categoria) erros.push(`categoria "${b.categoria}" não existe no plano de contas; use uma de: ${plano.map(nomeCategoria).join('; ')}`);
+  }
   if (erros.length) return Response.json({ error: 'dados incompletos', erros }, { status: 400 });
+  if (plano && !categoria) {
+    const id = sugerirCategoria(await historicoCategorias(supabaseAdmin), { favorecido: b.favorecido, favorecido_doc: b.favorecido_doc });
+    categoria = plano.find(c => c.id === id) || null;
+  }
+  const comCategoria = (atual) => (plano && categoria && (!atual || b.categoria) ? { categoria_id: categoria.id } : {});
 
   // Guia com o valor real de uma conta estimada → atualiza a estimativa (o Thiago já aprovou a recorrente)
   if (!recorrente) {
@@ -102,13 +128,14 @@ export async function POST(request) {
     if (est) {
       const campos = {
         valor, valor_estimado: false, vencimento: b.vencimento, updated_at: new Date().toISOString(),
-        ...(codigo ? { codigo_barras: codigo } : {}), ...(b.favorecido_doc && !est.favorecido_doc ? { favorecido_doc: digitos(b.favorecido_doc) } : {}),
+        ...(codigo ? { codigo_barras: codigo } : {}), ...comCategoria(est.categoria_id), ...(b.favorecido_doc && !est.favorecido_doc ? { favorecido_doc: digitos(b.favorecido_doc) } : {}),
         observacao: [est.observacao, `valor real ${valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} pela guia (antes estimado em ${Number(est.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}), atualizado pelo Teco${b.solicitado_por ? ' — ' + String(b.solicitado_por).trim() : ''}`].filter(Boolean).join(' — '),
       };
       if (doc) { try { campos.documento_url = await salvarArquivo(supabaseAdmin, `contas-pagar/${est.id}/documento`, doc); } catch { /* segue sem o arquivo */ } }
       const { error: eU } = await supabaseAdmin.from('contas_pagar').update(campos).eq('id', est.id).eq('valor_estimado', true);
       if (eU) return Response.json({ error: eU.message }, { status: 500 });
-      return Response.json({ criado: false, valor_atualizado: true, id: est.id, favorecido: est.favorecido, valor_anterior: Number(est.valor), valor, vencimento: b.vencimento, vencimento_anterior: est.vencimento, boleto: !!campos.documento_url });
+      return Response.json({ criado: false, valor_atualizado: true, id: est.id, favorecido: est.favorecido,
+        categoria: nomeCategoria(campos.categoria_id ? categoria : plano?.find(c => c.id === est.categoria_id)), valor_anterior: Number(est.valor), valor, vencimento: b.vencimento, vencimento_anterior: est.vencimento, boleto: !!campos.documento_url });
     }
   }
 
@@ -133,7 +160,7 @@ export async function POST(request) {
     const { data: rec, error } = await supabaseAdmin.from('contas_recorrentes').insert({
       favorecido: b.favorecido.trim(), favorecido_doc: digitos(b.favorecido_doc) || null, descricao: (b.descricao || '').trim() || null,
       valor, valor_variavel: verdadeiro(b.valor_variavel), dia_vencimento: dia, forma, pix_chave: (b.pix_chave || '').trim() || null,
-      inicio: b.vencimento, fim: b.fim || null,
+      inicio: b.vencimento, fim: b.fim || null, ...comCategoria(null),
     }).select('id').single();
     if (error) return Response.json({ error: error.message }, { status: 500 });
     recorrenciaId = rec.id;
@@ -142,7 +169,7 @@ export async function POST(request) {
   const { data: nova, error } = await supabaseAdmin.from('contas_pagar').insert({
     favorecido: b.favorecido.trim(), favorecido_doc: digitos(b.favorecido_doc) || null, descricao: (b.descricao || '').trim() || null,
     valor, vencimento: b.vencimento, forma, codigo_barras: codigo, pix_chave: (b.pix_chave || '').trim() || null,
-    recorrencia_id: recorrenciaId, origem: 'teco', solicitado_por: b.solicitado_por.trim(), confirmado_por: b.confirmado_por.trim(),
+    recorrencia_id: recorrenciaId, origem: 'teco', ...comCategoria(null), solicitado_por: b.solicitado_por.trim(), confirmado_por: b.confirmado_por.trim(),
   }).select('id').single();
   if (error) return Response.json({ error: error.message }, { status: 500 });
 
@@ -156,7 +183,7 @@ export async function POST(request) {
   let proximas = 0;
   if (recorrenciaId) { try { proximas = await gerarRecorrencias(supabaseAdmin); } catch { /* a sincronização diária gera depois */ } }
 
-  return Response.json({ criado: true, id: nova.id, favorecido: b.favorecido.trim(), valor, vencimento: b.vencimento, recorrente, proximas_geradas: proximas, aviso });
+  return Response.json({ criado: true, id: nova.id, favorecido: b.favorecido.trim(), valor, vencimento: b.vencimento, categoria: nomeCategoria(categoria), recorrente, proximas_geradas: proximas, aviso });
 }
 
 export async function PATCH(request) {
@@ -169,6 +196,19 @@ export async function PATCH(request) {
   if (!String(b.confirmado_por || '').trim()) return Response.json({ error: 'confirmado_por é obrigatório (só o Thiago confirma)' }, { status: 400 });
   const { data: conta } = await supabaseAdmin.from('contas_pagar').select('*').eq('id', b.id).maybeSingle();
   if (!conta) return Response.json({ error: 'conta não encontrada' }, { status: 404 });
+
+  if (b.acao === 'categorizar') {
+    const plano = await carregarPlano(supabaseAdmin);
+    if (!plano) return Response.json({ error: 'plano de contas ainda não está ativo (falta rodar migration_plano_contas.sql)' }, { status: 503 });
+    const cat = resolverCategoria(plano, b.categoria);
+    if (!cat) return Response.json({ error: `categoria "${b.categoria || ''}" não existe; use uma de: ${plano.map(nomeCategoria).join('; ')}` }, { status: 400 });
+    await supabaseAdmin.from('contas_pagar').update({ categoria_id: cat.id, updated_at: new Date().toISOString() }).eq('id', conta.id);
+    if (verdadeiro(b.recorrencia) && conta.recorrencia_id) {
+      await supabaseAdmin.from('contas_recorrentes').update({ categoria_id: cat.id }).eq('id', conta.recorrencia_id);
+      await supabaseAdmin.from('contas_pagar').update({ categoria_id: cat.id }).eq('recorrencia_id', conta.recorrencia_id).eq('status', 'Programado');
+    }
+    return Response.json({ categorizada: true, categoria: nomeCategoria(cat) });
+  }
 
   if (b.acao === 'cancelar') {
     if (conta.status !== 'Programado') return Response.json({ error: `a conta está "${conta.status}"; só contas a pagar podem ser canceladas` }, { status: 409 });

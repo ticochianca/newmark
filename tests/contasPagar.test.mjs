@@ -136,3 +136,44 @@ test('mesmo favorecido com palavras em outra ordem, acentos ou sufixo LTDA', () 
   assert.equal(mesmoNome('Sul América Saúde', 'Sul America'), true);
   assert.equal(mesmoNome('Sul América', 'Simples Nacional'), false);
 });
+
+// ---- Plano de contas ----
+import { resolverCategoria, sugerirCategoria } from '../src/lib/contasPagar.mjs';
+
+const PLANO = [
+  { id: 'c1', grupo: 'Administrativo', nome: 'Contabilidade' },
+  { id: 'c2', grupo: 'Impostos', nome: 'Simples Nacional (DAS)' },
+  { id: 'c3', grupo: 'Pessoal', nome: 'Plano de saúde' },
+  { id: 'c4', grupo: 'Impostos', nome: 'DARF / federais' },
+];
+
+test('resolverCategoria: por id, nome, grupo > nome, sem acento e parcial única', () => {
+  assert.equal(resolverCategoria(PLANO, 'c3').id, 'c3');
+  assert.equal(resolverCategoria(PLANO, 'contabilidade').id, 'c1');
+  assert.equal(resolverCategoria(PLANO, 'Pessoal > Plano de saude').id, 'c3');
+  assert.equal(resolverCategoria(PLANO, 'das').id, 'c2');
+  assert.equal(resolverCategoria(PLANO, 'impostos'), null); // ambígua
+  assert.equal(resolverCategoria(PLANO, 'aluguel'), null);
+  assert.equal(resolverCategoria(PLANO, ''), null);
+});
+
+test('sugerirCategoria: a mais usada do favorecido, por CNPJ ou nome', () => {
+  const hist = [
+    { favorecido: 'Mota e Carvalho Contabilidade', favorecido_doc: '11222333000144', categoria_id: 'c1', vencimento: '2026-10-05' },
+    { favorecido: 'MOTA E CARVALHO', favorecido_doc: null, categoria_id: 'c1', vencimento: '2026-11-05' },
+    { favorecido: 'Mota e Carvalho', categoria_id: 'c4', vencimento: '2026-12-05' },
+    { favorecido: 'Sul America', categoria_id: 'c3', vencimento: '2026-12-01' },
+    { favorecido: 'Mota e Carvalho', categoria_id: null, vencimento: '2026-12-06' },
+  ];
+  assert.equal(sugerirCategoria(hist, { favorecido: 'Mota e Carvalho LTDA' }), 'c1');
+  assert.equal(sugerirCategoria(hist, { favorecido: 'Outro nome', favorecido_doc: '11.222.333/0001-44' }), 'c1');
+  assert.equal(sugerirCategoria(hist, { favorecido: 'Fornecedor novo' }), null);
+});
+
+test('gerarOcorrencias herda a categoria da recorrente (só se a coluna existir)', () => {
+  const base = { id: 'r1', favorecido: 'X', valor: 10, dia_vencimento: 5, forma: 'pix', inicio: '2026-01-01', ativo: true };
+  const com = gerarOcorrencias({ ...base, categoria_id: 'c1' }, { desde: '2026-01-01', ate: '2026-01-31' });
+  assert.equal(com[0].categoria_id, 'c1');
+  const sem = gerarOcorrencias(base, { desde: '2026-01-01', ate: '2026-01-31' });
+  assert.equal('categoria_id' in sem[0], false);
+});
