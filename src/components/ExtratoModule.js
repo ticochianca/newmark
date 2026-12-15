@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
-import { IconeRecarregar, IconeSincronizar } from '@/components/Icones';
+import { IconeRecarregar, IconeSincronizar, IconeLapis } from '@/components/Icones';
 import { apiFetch } from '@/lib/apiFetch';
 import { SelectCategoria, ModalCategorias, ModalPlanoContas, carregarPlanoERateios } from '@/components/PlanoContasUI';
 import { filtrarExtrato, valorNoFiltro, resumoPorCategoria, ATALHOS, SEM_CATEGORIA } from '@/lib/extratoFiltros.mjs';
@@ -363,25 +363,38 @@ export default function ExtratoModule() {
                             <button type="button" className="btn btn-primary" style={{ fontSize: '11px', padding: '2px 10px' }} onClick={() => abrirTratar(i)}>Tratar</button>
                           </div>
                         )}
-                        {i.tratamento?.status === 'conta' && i.tratamento.texto && <span>{i.tratamento.texto}</span>}
-                        {i.categorias?.length > 0 && (
-                          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                            {i.categorias.map((c, k) => (
-                              <button key={k} type="button" onClick={() => setCategoria(`${c.grupo} › ${c.nome}`)} title={`${c.grupo} › ${c.nome}${c.descricao ? ' — ' + c.descricao : ''} (filtrar)`}
-                                style={{ ...chip(false), fontSize: '11px', padding: '1px 8px', fontWeight: 600 }}>
-                                {c.nome}{i.categorias.length > 1 ? ` · R$ ${fmtValor(c.valor)}` : ''}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                        {i.tratamento?.status === 'conta' && plano && (
-                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                            {!i.categorias?.length && <span style={{ color: '#b45309' }}>Sem categoria</span>}
-                            <button type="button" className="btn btn-secondary" style={{ fontSize: '11px', padding: '2px 10px' }} onClick={() => setModalCat(i.tratamento.conta)}>
-                              {i.categorias?.length ? 'Categorias' : 'Categorizar'}
+                        {i.tratamento?.status === 'conta' && (() => {
+                          const conta = i.tratamento.conta || {};
+                          const outroNome = conta.favorecido && conta.favorecido.trim().toLowerCase() !== String(i.contraparte || '').trim().toLowerCase();
+                          const extra = [outroNome ? conta.favorecido : null, conta.descricao].filter(Boolean).join(' · ');
+                          const editar = plano && (
+                            <button type="button" className="icon-btn" style={{ padding: '0 4px', minWidth: 0, height: 'auto', verticalAlign: 'middle' }}
+                              aria-label={`Editar categorias de ${i.contraparte || i.titulo}`} title="Editar categoria / dividir em várias" onClick={() => setModalCat(conta)}><IconeLapis /></button>
+                          );
+                          const nomeCatLink = (c) => (
+                            <button type="button" onClick={() => setCategoria(`${c.grupo} › ${c.nome}`)} title={`Filtrar por ${c.grupo} > ${c.nome}${c.descricao ? ' — ' + c.descricao : ''}`}
+                              style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit', color: 'inherit', textAlign: 'left' }}>
+                              <strong>{c.grupo}</strong> &gt; {c.nome}
                             </button>
-                          </div>
-                        )}
+                          );
+                          if (!i.categorias?.length) return (
+                            <span><span style={{ color: '#b45309' }}>Sem categoria</span>{extra ? <span> · {extra}</span> : null} {editar}</span>
+                          );
+                          if (i.categorias.length === 1) return (
+                            <span>{nomeCatLink(i.categorias[0])}{extra ? <span> · {extra}</span> : null} {editar}</span>
+                          );
+                          return (
+                            <>
+                              {extra && <span>{extra}</span>}
+                              {i.categorias.map((c, k) => (
+                                <span key={k}>
+                                  {nomeCatLink(c)} · R$ {fmtValor(c.valor)}{c.descricao ? <span style={{ color: 'var(--text-muted)' }}> · {c.descricao}</span> : null}
+                                  {k === i.categorias.length - 1 ? <> {editar}</> : null}
+                                </span>
+                              ))}
+                            </>
+                          );
+                        })()}
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>

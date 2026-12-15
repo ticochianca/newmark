@@ -8,7 +8,7 @@ import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiFetch';
 import { IconeMais, IconeLapis, IconeCalendario } from '@/components/Icones';
 import { sugerirCategoria, totalDaConta } from '@/lib/contasPagar.mjs';
-import { SelectCategoria, ModalCategorias, nomeCat, carregarPlanoERateios } from '@/components/PlanoContasUI';
+import { SelectCategoria, ModalCategorias, carregarPlanoERateios } from '@/components/PlanoContasUI';
 
 const fmt = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtData = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '—');
@@ -258,11 +258,11 @@ export default function ContasPagarModule() {
                     <div className="sub-text">
                       {rateios?.[c.id]?.length ? (
                         <span className={`tag ${Math.abs(rateios[c.id].reduce((t, r) => t + r.valor, 0) - totalDaConta(c)) >= 0.01 ? 'tag-warn' : 'tag-neutral'}`}
-                          title={rateios[c.id].map(r => `${nomeCat(catPorId(r.categoria_id))}: ${fmt(r.valor)}`).join('\n')
+                          title={rateios[c.id].map(r => `${catPorId(r.categoria_id)?.grupo} > ${catPorId(r.categoria_id)?.nome}: ${fmt(r.valor)}`).join('\n')
                             + (Math.abs(rateios[c.id].reduce((t, r) => t + r.valor, 0) - totalDaConta(c)) >= 0.01 ? '\n⚠ a soma não fecha com o valor da conta' : '')}>
                           Dividida em {rateios[c.id].length}
                         </span>
-                      ) : catPorId(c.categoria_id) && <span className="tag tag-neutral" title={nomeCat(catPorId(c.categoria_id))}>{catPorId(c.categoria_id).nome}</span>}
+                      ) : catPorId(c.categoria_id) && <span style={{ color: 'var(--text-main)' }}><strong>{catPorId(c.categoria_id).grupo}</strong> &gt; {catPorId(c.categoria_id).nome}</span>}
                       {(rateios?.[c.id]?.length || catPorId(c.categoria_id)) && (c.descricao || c.recorrencia_id) ? ' · ' : ''}
                       {c.descricao}{c.recorrencia_id ? <>{c.descricao ? ' · ' : ''}<span className="tag tag-neutral">Recorrente</span></> : null}
                       {c.origem === 'teco' && c.solicitado_por ? ` · enviado por ${c.solicitado_por}` : ''}

@@ -119,7 +119,7 @@ export async function GET(request) {
         item.categorias = categoriasDa(conta, item.valor);
         item.tratamento = {
           status: 'conta', texto: [conta.favorecido, conta.descricao].filter(Boolean).join(' · '), metodo: conta.metodo_conciliacao,
-          conta: { id: conta.id, favorecido: conta.favorecido, status: conta.status, valor: Number(conta.valor), valor_pago: conta.valor_pago != null ? Number(conta.valor_pago) : null, categoria_id: conta.categoria_id },
+          conta: { id: conta.id, favorecido: conta.favorecido, descricao: conta.descricao, status: conta.status, valor: Number(conta.valor), valor_pago: conta.valor_pago != null ? Number(conta.valor_pago) : null, categoria_id: conta.categoria_id },
         };
       } else if (ign) item.tratamento = { status: 'nao_e_conta', texto: ign.motivo ? `Não é conta a pagar: ${ign.motivo}` : 'Não é conta a pagar' };
       else {

@@ -11,7 +11,7 @@ import { validarRateio, totalDaConta } from '@/lib/contasPagar.mjs';
 
 const fmt = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const lerValor = (s) => { const t = String(s ?? '').replace(/[R$\s]/g, ''); return Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); };
-export const nomeCat = (cat) => (cat ? `${cat.grupo} › ${cat.nome}` : '');
+export const nomeCat = (cat) => (cat ? `${cat.grupo} > ${cat.nome}` : '');
 const virgula = (v) => Number(v).toFixed(2).replace('.', ',');
 
 // Plano de contas (todas, inclusive desativadas) e rateios por conta; null quando a migration ainda não rodou
