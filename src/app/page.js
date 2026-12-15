@@ -156,7 +156,7 @@ export default function Home() {
           {canSee('parcelas')   && <button type="button" className={`nav-item ${activeTab === 'parcelas'   ? 'active' : ''}`} aria-current={activeTab === 'parcelas' ? 'page' : undefined} onClick={() => setActiveTab('parcelas')}>Parcelas</button>}
           {canSee('alocacoes')  && <button type="button" className={`nav-item ${activeTab === 'alocacoes'  ? 'active' : ''}`} aria-current={activeTab === 'alocacoes' ? 'page' : undefined} onClick={() => setActiveTab('alocacoes')}>Alocações</button>}
           {canSee('emissoes')   && <button type="button" className={`nav-item ${activeTab === 'emissoes'   ? 'active' : ''}`} aria-current={activeTab === 'emissoes' ? 'page' : undefined} onClick={() => setActiveTab('emissoes')}>Emissões</button>}
-          {canSee('extrato')    && <button type="button" className={`nav-item ${activeTab === 'extrato'    ? 'active' : ''}`} aria-current={activeTab === 'extrato' ? 'page' : undefined} onClick={() => setActiveTab('extrato')}>Extrato</button>}
+          {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'extrato'    ? 'active' : ''}`} aria-current={activeTab === 'extrato' ? 'page' : undefined} onClick={() => setActiveTab('extrato')}>Extrato</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'contas_pagar' ? 'active' : ''}`} aria-current={activeTab === 'contas_pagar' ? 'page' : undefined} onClick={() => setActiveTab('contas_pagar')}>Contas a pagar</button>}
           {canSee('agenda')     && <button type="button" className={`nav-item ${activeTab === 'agenda'     ? 'active' : ''}`} aria-current={activeTab === 'agenda' ? 'page' : undefined} onClick={() => setActiveTab('agenda')}>Agenda</button>}
           {canSee('site')       && (
@@ -234,7 +234,7 @@ export default function Home() {
         {activeTab === 'parcelas'   && <ParcelasModule   permissao={perm('parcelas')}   userId={currentProfile?.id} />}
         {activeTab === 'alocacoes'  && <AlocacoesModule  permissao={perm('alocacoes')}  userId={currentProfile?.id} />}
         {activeTab === 'emissoes'   && <EmissoesModule   permissao={perm('emissoes')}   userId={currentProfile?.id} />}
-        {activeTab === 'extrato'    && canSee('extrato') && <ExtratoModule />}
+        {activeTab === 'extrato'    && isAdmin && <ExtratoModule />}
         {activeTab === 'contas_pagar' && isAdmin && <ContasPagarModule />}
         {activeTab === 'agenda'     && <AgendaModule     permissao={perm('agenda')}     userId={currentProfile?.id} />}
         {activeTab === 'site'       && <SiteModule       permissao={perm('site')} />}

@@ -498,8 +498,10 @@ Se for recorrente e ele quiser para os próximos meses também, acrescente `"rec
 **Cancelar** (só com o "ok" do Thiago): `PATCH contas-pagar` com `{"id":"<id>","acao":"cancelar","confirmado_por":"Thiago","motivo":"…"}`.
 
 **Conciliação:** é automática, todo dia, com as saídas do extrato do Inter (boleto pelo código de barras; Pix pelo
-valor, data e CNPJ). O que for ambíguo ou sair do banco sem programação o Thiago resolve na tela *Contas a pagar*
-do painel. Você não concilia manualmente.
+valor, data e CNPJ). O que for ambíguo ou sair do banco sem programação o Thiago resolve na tela *Extrato* do
+painel (botão "Tratar" na saída), onde também ficam as categorias e o plano de contas. Você não concilia
+manualmente. Extrato e contas a pagar são assunto só do Thiago: não comente valores, saídas ou categorias em grupos
+nem com outras pessoas da equipe (quem manda um boleto recebe só a confirmação de que foi recebido/programado).
 
 ## Cadastrar cliente novo (sem contrato)
 

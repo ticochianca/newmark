@@ -1,12 +1,14 @@
 "use client";
 
-// Contas a pagar: programação de pagamentos, recorrências e conciliação com as saídas do extrato do Inter.
+// Contas a pagar: programação de pagamentos e recorrências. A conciliação com as saídas do Inter acontece sozinha
+// todo dia; o que ficar sem par é tratado na tela Extrato (onde também fica o plano de contas).
 // Status: Programado (a pagar) → Pago (comprovante recebido, aguardando conciliação) → Conciliado (achado no extrato).
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiFetch';
-import { IconeMais, IconeLapis, IconeSincronizar, IconeCalendario } from '@/components/Icones';
-import { sugerirCategoria, validarRateio, totalDaConta } from '@/lib/contasPagar.mjs';
+import { IconeMais, IconeLapis, IconeCalendario } from '@/components/Icones';
+import { sugerirCategoria, totalDaConta } from '@/lib/contasPagar.mjs';
+import { SelectCategoria, ModalCategorias, nomeCat, carregarPlanoERateios } from '@/components/PlanoContasUI';
 
 const fmt = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtData = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '—');
@@ -29,24 +31,6 @@ function situacao(c) {
   if (c.status === 'Pago') return { txt: 'Paga, aguardando conciliação', cls: 'state-wait' };
   if (c.status === 'Conciliado') return { txt: 'Conciliada', cls: 'state-ok' };
   return { txt: 'Cancelada', cls: 'state-todo' };
-}
-
-const nomeCat = (cat) => (cat ? `${cat.grupo} › ${cat.nome}` : '');
-
-// Select do plano de contas agrupado; mostra também a categoria atual mesmo se tiver sido desativada
-function SelectCategoria({ plano, value, onChange, vazio = 'Sem categoria', style }) {
-  const opcoes = plano.filter(c => c.ativo || c.id === value);
-  const grupos = [...new Set(opcoes.map(c => c.grupo))];
-  return (
-    <select className="form-control" style={style} value={value || ''} onChange={e => onChange(e.target.value)}>
-      <option value="">{vazio}</option>
-      {grupos.map(g => (
-        <optgroup key={g} label={g}>
-          {opcoes.filter(c => c.grupo === g).map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
-        </optgroup>
-      ))}
-    </select>
-  );
 }
 
 async function enviarArquivo(contaId, tipo, arquivo) {
@@ -78,33 +62,20 @@ export default function ContasPagarModule() {
   const [modalRec, setModalRec] = useState(false);
   const [recForm, setRecForm] = useState(null);
 
-  const [conc, setConc] = useState(null); // { carregando, dados, erro }
-  const [escolha, setEscolha] = useState({}); // extrato_id → conta_id
-  const [nomeNova, setNomeNova] = useState({}); // extrato_id → favorecido
-  const [catNova, setCatNova] = useState({}); // extrato_id → categoria_id
-
   const [plano, setPlano] = useState(null); // null = migration_plano_contas.sql ainda não rodou
   const [filtroCat, setFiltroCat] = useState('');
-  const [modalPlano, setModalPlano] = useState(false);
-  const [novaCat, setNovaCat] = useState({ grupo: '', nome: '' });
 
   const [rateios, setRateios] = useState(null); // conta_id → [{categoria_id, valor, descricao}]; null = sem migration
-  const [modalCat, setModalCat] = useState(null); // { conta, linhas: [{categoria_id, valor, descricao}] }
+  const [modalCat, setModalCat] = useState(null); // conta cujas categorias estão sendo editadas
 
   const carregar = useCallback(async () => {
-    const [{ data, error }, { data: recs }, { data: cats, error: eCats }] = await Promise.all([
+    const [{ data, error }, { data: recs }, pr] = await Promise.all([
       supabase.from('contas_pagar').select('*').order('vencimento', { ascending: true }),
       supabase.from('contas_recorrentes').select('*').order('favorecido'),
-      supabase.from('plano_contas').select('*').order('ordem').order('nome'),
+      carregarPlanoERateios(),
     ]);
-    setPlano(eCats ? null : (cats || []));
-    const { data: rats, error: eRats } = await supabase.from('contas_pagar_rateio').select('conta_id, categoria_id, valor, descricao');
-    if (eRats) setRateios(null);
-    else {
-      const m = {};
-      (rats || []).forEach(r => (m[r.conta_id] ||= []).push({ ...r, valor: Number(r.valor) }));
-      setRateios(m);
-    }
+    setPlano(pr.plano);
+    setRateios(pr.rateios);
     if (error) setFaltaMigracao(/does not exist|relation|schema cache/i.test(error.message));
     setContas(data || []);
     setRecorrentes(recs || []);
@@ -210,82 +181,6 @@ export default function ContasPagarModule() {
     carregar();
   };
 
-  // ── Conciliação ─────────────────────────────────────────────────────────
-  const conciliar = async () => {
-    setConc({ carregando: true });
-    try {
-      const res = await apiFetch('/api/contas-pagar/conciliacao?dias=60');
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'erro ao consultar o Inter');
-      setConc({ dados: json });
-      setEscolha({});
-      setNomeNova(Object.fromEntries((json.sem_programacao || []).map(s => [s.extrato_id, s.favorecido || ''])));
-      setCatNova(Object.fromEntries((json.sem_programacao || []).map(s => [s.extrato_id, s.favorecido || s.doc ? sugerir(s.favorecido, s.doc) : ''])));
-      carregar();
-    } catch (err) {
-      setConc({ erro: err.message });
-    }
-  };
-  const acaoSaida = async (corpo) => {
-    const res = await apiFetch('/api/contas-pagar/conciliacao', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
-    const json = await res.json();
-    if (!res.ok) return alert(json.error || 'Erro');
-    conciliar();
-  };
-
-  // ── Categorias / rateio de uma conta ────────────────────────────────────
-  const abrirCategorias = (c) => {
-    const r = rateios?.[c.id];
-    setModalCat({
-      conta: c,
-      linhas: r?.length
-        ? r.map(x => ({ categoria_id: x.categoria_id, valor: x.valor.toFixed(2).replace('.', ','), descricao: x.descricao || '' }))
-        : [{ categoria_id: c.categoria_id || '', valor: totalDaConta(c).toFixed(2).replace('.', ','), descricao: '' }],
-    });
-  };
-  const linhaCat = (i, campos) => setModalCat(m => ({ ...m, linhas: m.linhas.map((l, j) => (j === i ? { ...l, ...campos } : l)) }));
-  const salvarCategorias = async () => {
-    const { conta, linhas } = modalCat;
-    const preenchidas = linhas.filter(l => l.categoria_id || lerValor(l.valor) > 0);
-    setSalvando(true);
-    let erro;
-    if (preenchidas.length <= 1) {
-      // categoria única: tira o rateio
-      const { error } = await supabase.from('contas_pagar').update({ categoria_id: preenchidas[0]?.categoria_id || null, updated_at: new Date().toISOString() }).eq('id', conta.id);
-      erro = error?.message;
-      if (!erro && rateios) erro = (await supabase.from('contas_pagar_rateio').delete().eq('conta_id', conta.id)).error?.message;
-    } else {
-      const r = validarRateio(preenchidas, totalDaConta(conta), plano, lerValor);
-      if (r.erros.length) { setSalvando(false); return alert(r.erros.join('\n')); }
-      erro = (await supabase.from('contas_pagar_rateio').delete().eq('conta_id', conta.id)).error?.message
-        || (await supabase.from('contas_pagar_rateio').insert(r.itens.map(x => ({ ...x, conta_id: conta.id })))).error?.message
-        || (await supabase.from('contas_pagar').update({ categoria_id: null, updated_at: new Date().toISOString() }).eq('id', conta.id)).error?.message;
-    }
-    setSalvando(false);
-    if (erro) return alert('Erro: ' + erro);
-    setModalCat(null);
-    carregar();
-  };
-
-  // ── Plano de contas ─────────────────────────────────────────────────────
-  const salvarCat = async (id, campos) => {
-    const { error } = await supabase.from('plano_contas').update(campos).eq('id', id);
-    if (error) return alert('Erro: ' + (error.message.includes('duplicate') ? 'já existe uma categoria com esse nome nesse grupo' : error.message));
-    carregar();
-  };
-  const adicionarCat = async (e) => {
-    e.preventDefault();
-    const grupo = novaCat.grupo.trim(), nome = novaCat.nome.trim();
-    if (!grupo || !nome) return alert('Informe o grupo e o nome da categoria.');
-    // Grupo existente: entra no fim dele; grupo novo: entra depois de todos
-    const doGrupo = plano.filter(c => c.grupo === grupo).map(c => c.ordem || 0);
-    const ordem = doGrupo.length ? Math.max(...doGrupo) + 1 : Math.max(0, ...plano.map(c => c.ordem || 0)) + 10;
-    const { error } = await supabase.from('plano_contas').insert({ grupo, nome, ordem });
-    if (error) return alert('Erro: ' + (error.message.includes('duplicate') ? 'essa categoria já existe' : error.message));
-    setNovaCat({ grupo, nome: '' });
-    carregar();
-  };
-
   // ── Lista ───────────────────────────────────────────────────────────────
   const termo = busca.trim().toLowerCase();
   const visiveis = contas.filter(c => {
@@ -331,59 +226,9 @@ export default function ContasPagarModule() {
           </select>
         )}
         <span className="spacer" />
-        {plano && <button type="button" className="btn btn-secondary" onClick={() => setModalPlano(true)}>Plano de contas</button>}
-        <button type="button" className="btn btn-secondary" onClick={conciliar} disabled={conc?.carregando}><IconeSincronizar /> {conc?.carregando ? 'Consultando o Inter…' : 'Conciliar com extrato'}</button>
         <button type="button" className="btn btn-secondary" onClick={() => setModalRec(true)}><IconeCalendario /> Recorrentes ({recorrentes.filter(r => r.ativo).length})</button>
         <button type="button" className="btn btn-primary" onClick={abrirNova}><IconeMais /> Nova conta</button>
       </div>
-
-      {conc && !conc.carregando && (
-        <div className="attention" style={{ marginBottom: '18px' }}>
-          <div className="attention-head">
-            <h3>Conciliação com o extrato do Inter</h3>
-            <span className="sub">
-              {conc.erro ? `Não consegui consultar: ${conc.erro}` : `${conc.dados.conciliadas_automaticamente} conciliada(s) agora · últimos 60 dias`}
-            </span>
-            <button type="button" className="btn btn-secondary" onClick={() => setConc(null)}>Fechar</button>
-          </div>
-          {conc.dados?.precisa_de_atencao?.map(({ saida, candidatos }) => (
-            <div className="att-row" key={saida.extrato_id}>
-              <span className="kind kind-bank">Escolher conta</span>
-              <div className="att-main">
-                <span className="att-title">{fmtData(saida.data)} · {fmt(saida.valor)} · {saida.favorecido || saida.titulo}</span>
-                <select className="form-control" style={{ maxWidth: '420px' }} value={escolha[saida.extrato_id] || ''} onChange={e => setEscolha({ ...escolha, [saida.extrato_id]: e.target.value })}>
-                  <option value="">Qual conta é esse pagamento?</option>
-                  {candidatos.map(c => <option key={c.id} value={c.id}>{c.favorecido} — {fmt(c.valor)} — venc. {fmtData(c.vencimento)}</option>)}
-                </select>
-              </div>
-              <div className="att-actions">
-                <button type="button" className="btn btn-primary" disabled={!escolha[saida.extrato_id]} onClick={() => acaoSaida({ acao: 'vincular', conta_id: escolha[saida.extrato_id], extrato_id: saida.extrato_id, data: saida.data })}>Vincular</button>
-              </div>
-            </div>
-          ))}
-          {conc.dados?.sem_programacao?.map(s => (
-            <div className="att-row" key={s.extrato_id}>
-              <span className="kind kind-task">Sem programação</span>
-              <div className="att-main">
-                <span className="att-title">{fmtData(s.data)} · {fmt(s.valor)} · {s.titulo}</span>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <input className="form-control" style={{ maxWidth: '300px' }} placeholder="Favorecido" value={nomeNova[s.extrato_id] ?? ''}
-                    onChange={e => setNomeNova({ ...nomeNova, [s.extrato_id]: e.target.value })}
-                    onBlur={e => { if (!catNova[s.extrato_id]) setCatNova({ ...catNova, [s.extrato_id]: sugerir(e.target.value, s.doc) }); }} />
-                  {plano && <SelectCategoria plano={plano} style={{ maxWidth: '260px' }} vazio="Categoria…" value={catNova[s.extrato_id]} onChange={v => setCatNova({ ...catNova, [s.extrato_id]: v })} />}
-                </div>
-              </div>
-              <div className="att-actions">
-                <button type="button" className="btn btn-secondary" onClick={() => acaoSaida({ acao: 'criar', extrato_id: s.extrato_id, data: s.data, favorecido: nomeNova[s.extrato_id], categoria_id: catNova[s.extrato_id] || undefined })}>Cadastrar como paga</button>
-                <button type="button" className="btn btn-secondary" title="Tarifa, transferência entre contas, retirada…" onClick={() => acaoSaida({ acao: 'ignorar', extrato_id: s.extrato_id, data: s.data })}>Não é conta</button>
-              </div>
-            </div>
-          ))}
-          {conc.dados && !conc.dados.precisa_de_atencao?.length && !conc.dados.sem_programacao?.length && (
-            <div className="att-row"><span className="kind kind-contract">Tudo certo</span><div className="att-main"><span className="att-meta">Todas as saídas do período estão conciliadas ou marcadas.</span></div></div>
-          )}
-        </div>
-      )}
 
       <div className="seg" role="group" aria-label="Filtrar contas">
         {FILTROS.map(f => (
@@ -442,7 +287,7 @@ export default function ContasPagarModule() {
                     {c.status === 'Programado' && <button type="button" className="btn btn-primary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirPagar(c)}>Pagar</button>}
                     {c.status === 'Pago' && <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirPagar(c)}>Comprovante</button>}
                     {plano && rateios && c.status !== 'Cancelado' && (
-                      <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px', marginLeft: '6px' }} title="Categoria ou divisão em várias categorias" onClick={() => abrirCategorias(c)}>Categorias</button>
+                      <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px', marginLeft: '6px' }} title="Categoria ou divisão em várias categorias" onClick={() => setModalCat(c)}>Categorias</button>
                     )}
                     {['Programado', 'Pago'].includes(c.status) && (
                       <button type="button" className="icon-btn" aria-label={`Editar conta de ${c.favorecido}`} title="Editar" onClick={() => abrirEditar(c)}><IconeLapis /></button>
@@ -600,83 +445,10 @@ export default function ContasPagarModule() {
         )}
       </div>
 
-      {/* ── Categorias / rateio ── */}
-      <div className={`modal-overlay ${modalCat ? 'active' : ''}`}>
-        {modalCat && plano && (() => {
-          const total = totalDaConta(modalCat.conta);
-          const soma = modalCat.linhas.reduce((t, l) => t + (lerValor(l.valor) || 0), 0);
-          const falta = Math.round((total - soma) * 100) / 100;
-          return (
-            <div className="modal" style={{ width: '720px' }}>
-              <div className="modal-header"><h2>Categorias da conta</h2><button type="button" className="close-modal" onClick={() => setModalCat(null)}>&times;</button></div>
-              <div className="modal-body">
-                <p className="sub-text" style={{ marginBottom: '12px' }}>
-                  <strong style={{ color: 'var(--secondary)' }}>{modalCat.conta.favorecido}</strong> · total {fmt(total)}<br />
-                  A conta continua sendo um lançamento só (é o que bate com o extrato). Divida o total em categorias — ex.: fatura do cartão, reembolso.
-                </p>
-                {modalCat.linhas.map((l, i) => (
-                  <div className="form-row" key={i} style={{ alignItems: 'flex-end' }}>
-                    <div className="form-group" style={{ flex: 2 }}>{i === 0 && <label>Categoria</label>}<SelectCategoria plano={plano} value={l.categoria_id} vazio="Escolha…" onChange={v => linhaCat(i, { categoria_id: v })} /></div>
-                    <div className="form-group" style={{ flex: 1 }}>{i === 0 && <label>Valor (R$)</label>}<input className="form-control" inputMode="decimal" value={l.valor} onChange={e => linhaCat(i, { valor: e.target.value })} /></div>
-                    <div className="form-group" style={{ flex: 2 }}>{i === 0 && <label>Detalhe (opcional)</label>}<input className="form-control" value={l.descricao} placeholder="Ex.: Uber, almoço cliente" onChange={e => linhaCat(i, { descricao: e.target.value })} /></div>
-                    {modalCat.linhas.length > 1 && (
-                      <div className="form-group" style={{ flex: '0 0 auto' }}><button type="button" className="icon-btn danger" aria-label="Remover linha" onClick={() => setModalCat(m => ({ ...m, linhas: m.linhas.filter((_, j) => j !== i) }))}>×</button></div>
-                    )}
-                  </div>
-                ))}
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <button type="button" className="btn btn-secondary" onClick={() => setModalCat(m => ({ ...m, linhas: [...m.linhas, { categoria_id: '', valor: falta > 0 ? falta.toFixed(2).replace('.', ',') : '', descricao: '' }] }))}><IconeMais /> Dividir em mais uma categoria</button>
-                  {modalCat.linhas.length > 1 && (
-                    <span className="sub-text" style={{ color: Math.abs(falta) >= 0.01 ? 'var(--danger)' : undefined }}>
-                      {Math.abs(falta) < 0.01 ? 'Soma fecha com o total ✓' : falta > 0 ? `Faltam ${fmt(falta)}` : `Passou ${fmt(-falta)} do total`}
-                    </span>
-                  )}
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setModalCat(null)}>Cancelar</button>
-                <button type="button" className="btn btn-primary" disabled={salvando || (modalCat.linhas.length > 1 && Math.abs(falta) >= 0.01)} onClick={salvarCategorias}>{salvando ? 'Salvando…' : 'Salvar'}</button>
-              </div>
-            </div>
-          );
-        })()}
-      </div>
-
-      {/* ── Plano de contas ── */}
-      <div className={`modal-overlay ${modalPlano ? 'active' : ''}`}>
-        {modalPlano && plano && (
-          <div className="modal" style={{ width: '680px' }}>
-            <div className="modal-header"><h2>Plano de contas</h2><button type="button" className="close-modal" onClick={() => setModalPlano(false)}>&times;</button></div>
-            <div className="modal-body">
-              <p className="sub-text" style={{ marginBottom: '12px' }}>Edite o nome direto na tabela. Categoria desativada some das listas, mas continua nas contas que já a usam.</p>
-              <div className="table-container" style={{ marginBottom: '14px' }}>
-                <table>
-                  <thead><tr><th>Grupo</th><th>Categoria</th><th>Contas</th><th>Ativa</th></tr></thead>
-                  <tbody>
-                    {plano.map(c => (
-                      <tr key={c.id} style={{ opacity: c.ativo ? 1 : 0.55 }}>
-                        <td><input className="form-control" defaultValue={c.grupo} onBlur={e => { const v = e.target.value.trim(); if (v && v !== c.grupo) salvarCat(c.id, { grupo: v }); }} /></td>
-                        <td><input className="form-control" defaultValue={c.nome} onBlur={e => { const v = e.target.value.trim(); if (v && v !== c.nome) salvarCat(c.id, { nome: v }); }} /></td>
-                        <td className="sub-text">{contas.filter(x => x.status !== 'Cancelado' && (x.categoria_id === c.id || rateios?.[x.id]?.some(r => r.categoria_id === c.id))).length}</td>
-                        <td><input type="checkbox" aria-label={`Ativa: ${nomeCat(c)}`} checked={c.ativo} onChange={e => salvarCat(c.id, { ativo: e.target.checked })} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <form className="form-row" onSubmit={adicionarCat} style={{ alignItems: 'flex-end' }}>
-                <div className="form-group"><label>Grupo</label>
-                  <input className="form-control" list="grupos-plano" value={novaCat.grupo} onChange={e => setNovaCat({ ...novaCat, grupo: e.target.value })} placeholder="Ex.: Administrativo" />
-                  <datalist id="grupos-plano">{[...new Set(plano.map(c => c.grupo))].map(g => <option key={g} value={g} />)}</datalist>
-                </div>
-                <div className="form-group"><label>Nova categoria</label><input className="form-control" value={novaCat.nome} onChange={e => setNovaCat({ ...novaCat, nome: e.target.value })} placeholder="Ex.: Aluguel" /></div>
-                <div className="form-group" style={{ flex: '0 0 auto' }}><button type="submit" className="btn btn-primary"><IconeMais /> Adicionar</button></div>
-              </form>
-            </div>
-            <div className="modal-footer"><button type="button" className="btn btn-secondary" onClick={() => setModalPlano(false)}>Fechar</button></div>
-          </div>
-        )}
-      </div>
+      {modalCat && plano && (
+        <ModalCategorias conta={modalCat} rateioAtual={rateios?.[modalCat.id]} plano={plano} podeRatear={!!rateios}
+          onClose={() => setModalCat(null)} onSaved={() => { setModalCat(null); carregar(); }} />
+      )}
     </section>
   );
 }

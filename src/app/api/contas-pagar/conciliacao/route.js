@@ -1,4 +1,4 @@
-// Conciliação das contas a pagar com as saídas do extrato do Inter (tela Contas a pagar; só Administrador).
+// Conciliação das contas a pagar com as saídas do extrato do Inter (tela Extrato; só Administrador).
 //   GET  ?dias=45  — gera recorrências, concilia o que for seguro e devolve "precisa de atenção" e "sem programação"
 //   POST { acao: 'vincular', conta_id, extrato_id, data }
 //        { acao: 'ignorar', extrato_id, data, motivo? }                         — não é conta a pagar
@@ -49,9 +49,9 @@ export async function POST(request) {
         vencimento: saida.vencimento || saida.data, forma: FORMA[saida.tipo] || 'outro', codigo_barras: saida.codigo_barras,
         pix_chave: saida.pix_chave, origem: 'extrato', ...(b.categoria_id ? { categoria_id: b.categoria_id } : {}),
       };
-      const { error } = await supabaseAdmin.from('contas_pagar').insert({ ...base, ...alteracoesConciliacao(base, saida, 'manual') });
+      const { data: nova, error } = await supabaseAdmin.from('contas_pagar').insert({ ...base, ...alteracoesConciliacao(base, saida, 'manual') }).select('id, favorecido, status, valor, valor_pago, categoria_id').single();
       if (error) return Response.json({ error: error.message.includes('duplicate') ? 'essa saída já foi usada em outra conta' : error.message }, { status: 409 });
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, conta: nova });
     }
     return Response.json({ error: 'ação inválida' }, { status: 400 });
   } catch (e) {

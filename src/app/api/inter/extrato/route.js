@@ -1,22 +1,17 @@
 // GET /api/inter/extrato?de=YYYY-MM-DD&ate=YYYY-MM-DD   (padrão: mês atual; máx. 89 dias — limite do Inter)
 // Extrato da conta no Inter (entradas e saídas), do mais novo para o mais antigo. Cada entrada vem com o
 // tratamento dado pela conciliação: parcela (cliente / serviço / NF / competência), pendência, não cliente etc.
-// Acesso: usuário logado que seja Administrador ou tenha a permissão "extrato" liberada.
+// Cada saída vem com a conta a pagar conciliada e suas categorias (ou rateio), ou "não é conta" / "sem programação".
+// Saídas sem conta trazem as contas a pagar candidatas e a categoria sugerida, para conciliar direto na tela.
+// Acesso: só Administrador.
 import { createClient } from '@supabase/supabase-js';
 import { listarExtrato } from '@/lib/inter';
+import { exigirLogin } from '@/lib/authApi';
+import { normalizarSaida, indicio, sugerirCategoria } from '@/lib/contasPagar.mjs';
+import { historicoCategorias } from '@/lib/contasPagarSync';
 
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 const isoDia = (d) => (d ? String(d).slice(0, 10) : null);
-
-async function podeVer(request) {
-  const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  if (!token) return false;
-  const { data, error } = await supabaseAdmin.auth.getUser(token);
-  if (error || !data?.user) return false;
-  const { data: perfil } = await supabaseAdmin.from('profiles').select('perfil, ativo, permissoes').eq('id', data.user.id).single();
-  if (!perfil || perfil.ativo === false) return false;
-  return perfil.perfil === 'Administrador' || ['ver_tudo', 'alterar'].includes(perfil.permissoes?.extrato);
-}
 
 function competencia(p) {
   const base = p.data_original || p.data_vencimento;
@@ -26,7 +21,8 @@ function competencia(p) {
 }
 
 export async function GET(request) {
-  if (!(await podeVer(request))) return Response.json({ error: 'não autorizado' }, { status: 401 });
+  const negado = await exigirLogin(request, { admin: true });
+  if (negado) return negado;
 
   const sp = new URL(request.url).searchParams;
   const hoje = new Date();
@@ -56,6 +52,37 @@ export async function GET(request) {
     nossos.length ? supabaseAdmin.from('inter_cobrancas').select(`nosso_numero, seu_numero, status_confirmacao, situacao, parcelas(${selParcela})`).in('nosso_numero', nossos) : { data: [] },
   ]);
   const pixPorId = Object.fromEntries((pix || []).map(x => [x.identificador, x]));
+
+  // Saídas: conta a pagar conciliada (+ categoria/rateio) ou marcada como "não é conta". Tolera tabelas ainda não criadas.
+  const idsSaida = transacoes.filter(t => t.tipoOperacao !== 'C').map(t => t.idTransacao);
+  const [{ data: contas }, { data: ignoradas }, { data: plano }, { data: abertas }, historico] = await Promise.all([
+    idsSaida.length ? supabaseAdmin.from('contas_pagar').select('id, extrato_id, favorecido, descricao, categoria_id, metodo_conciliacao, status, valor, valor_pago').in('extrato_id', idsSaida) : { data: [] },
+    idsSaida.length ? supabaseAdmin.from('extrato_saidas_ignoradas').select('extrato_id, motivo').in('extrato_id', idsSaida) : { data: [] },
+    supabaseAdmin.from('plano_contas').select('id, grupo, nome, ativo'),
+    supabaseAdmin.from('contas_pagar').select('*').in('status', ['Programado', 'Pago']).is('extrato_id', null),
+    historicoCategorias(supabaseAdmin),
+  ]);
+  const { data: rateios } = contas?.length
+    ? await supabaseAdmin.from('contas_pagar_rateio').select('conta_id, categoria_id, valor, descricao').in('conta_id', contas.map(c => c.id))
+    : { data: [] };
+  const contaPorExtrato = Object.fromEntries((contas || []).map(c => [c.extrato_id, c]));
+  const ignoradaPorId = Object.fromEntries((ignoradas || []).map(x => [x.extrato_id, x]));
+  const catPorId = Object.fromEntries((plano || []).map(c => [c.id, c]));
+  const rateioPorConta = {};
+  (rateios || []).forEach(r => (rateioPorConta[r.conta_id] ||= []).push(r));
+  const categoriasDa = (conta, valor) => {
+    const r = rateioPorConta[conta.id];
+    if (r?.length) return r.filter(x => catPorId[x.categoria_id]).map(x => ({ categoria_id: x.categoria_id, grupo: catPorId[x.categoria_id].grupo, nome: catPorId[x.categoria_id].nome, valor: Number(x.valor), descricao: x.descricao }));
+    const c = catPorId[conta.categoria_id];
+    return c ? [{ categoria_id: c.id, grupo: c.grupo, nome: c.nome, valor }] : [];
+  };
+  // Contas a pagar em aberto que podem ser essa saída (mais fortes primeiro)
+  const candidatasPara = (saida) => (abertas || [])
+    .map(c => ({ c, forca: indicio(saida, c) }))
+    .filter(x => x.forca > 0)
+    .sort((a, b) => b.forca - a.forca || Math.abs(Date.parse(a.c.vencimento) - Date.parse(saida.data)) - Math.abs(Date.parse(b.c.vencimento) - Date.parse(saida.data)))
+    .slice(0, 5)
+    .map(({ c }) => ({ id: c.id, favorecido: c.favorecido, descricao: c.descricao, valor: Number(c.valor), vencimento: c.vencimento, status: c.status }));
   const bolPorNosso = Object.fromEntries((bols || []).map(x => [x.nosso_numero, x]));
 
   const descParcela = (p) => p && ({
@@ -83,8 +110,30 @@ export async function GET(request) {
         ? (d.nomePagador || d.nomeEmpresaPagador || d.nome || null)
         : (d.nomeRecebedor || d.nomeEmpresaRecebedor || d.nomeDestinatario || d.empresaEmissora || d.estabelecimento || null),
       tratamento: null,
+      categorias: [],
     };
-    if (!entrada) return item;
+    if (!entrada) {
+      const conta = contaPorExtrato[t.idTransacao];
+      const ign = ignoradaPorId[t.idTransacao];
+      if (conta) {
+        item.categorias = categoriasDa(conta, item.valor);
+        item.tratamento = {
+          status: 'conta', texto: [conta.favorecido, conta.descricao].filter(Boolean).join(' · '), metodo: conta.metodo_conciliacao,
+          conta: { id: conta.id, favorecido: conta.favorecido, status: conta.status, valor: Number(conta.valor), valor_pago: conta.valor_pago != null ? Number(conta.valor_pago) : null, categoria_id: conta.categoria_id },
+        };
+      } else if (ign) item.tratamento = { status: 'nao_e_conta', texto: ign.motivo ? `Não é conta a pagar: ${ign.motivo}` : 'Não é conta a pagar' };
+      else {
+        const saida = normalizarSaida(t);
+        const sugerida = sugerirCategoria(historico, { favorecido: saida.favorecido, favorecido_doc: saida.doc });
+        item.tratamento = {
+          status: 'sem_programacao', texto: 'Sem conta a pagar',
+          candidatas: candidatasPara(saida),
+          favorecido_sugerido: saida.favorecido || null,
+          categoria_sugerida: catPorId[sugerida]?.ativo ? sugerida : null,
+        };
+      }
+      return item;
+    }
 
     if (t.tipoTransacao === 'PIX') {
       const reg = pixPorId[d.endToEndId || t.idTransacao];

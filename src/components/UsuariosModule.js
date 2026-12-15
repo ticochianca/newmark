@@ -11,7 +11,6 @@ const MODULOS_PERM = [
   { key: 'parcelas',   label: 'Parcelas',   niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
   { key: 'alocacoes',  label: 'Alocações',  niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
   { key: 'emissoes',   label: 'Emissões',   niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
-  { key: 'extrato',    label: 'Extrato bancário', niveis: ['sem_acesso', 'ver_tudo'], padrao: 'sem_acesso' },
   { key: 'agenda',     label: 'Agenda',     niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
   { key: 'reembolsos', label: 'Reembolsos', niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
   { key: 'site',       label: 'Site',       niveis: ['sem_acesso', 'ver_tudo', 'alterar'] },
