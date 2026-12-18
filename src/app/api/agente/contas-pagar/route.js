@@ -20,12 +20,20 @@
 //         { id, acao: "cancelar", confirmado_por, motivo? }
 //         { id, acao: "observacao", observacao, acrescentar?: true, confirmado_por }  ← qualquer conta, inclusive paga,
 //         conciliada ou cancelada; sem acrescentar substitui (texto vazio apaga), com acrescentar junta ao fim
+//         { id, acao: "completar", descricao?, favorecido_doc?, pix_e2e?, observacao? (acrescenta), confirmado_por }
+//           (+ "documento" e/ou "comprovante") ← completa uma conta que já existe (inclusive conciliada), sem criar outra
 //   observacao? também é aceita no POST (cadastro) e no PATCH de pagamento (é acrescentada)
+//
+//   Duplicidade: o cadastro e o pagamento são recusados (200 { duplicado: true, conta_existente }) quando o
+//   endToEndId do Pix aponta para uma saída do extrato já ligada a outra conta; e devolvem
+//   { possivel_duplicado: true, contas } quando já existe conta paga/conciliada com o mesmo valor a até 10 dias —
+//   reenviar com forcar: true só se o Thiago disser que é outro pagamento.
 //         { id, acao: "categorizar", categoria, confirmado_por, recorrencia?: true }  ← recorrencia: vale para os próximos meses
 //         { id, acao: "categorizar", rateio: [{ categoria, valor, descricao? }], confirmado_por }  ← divide em várias categorias
 import { supabaseAdmin, verificarChave, normalizar, lerValor } from '@/lib/agenteApi';
 import { lerPedido, validarArquivo, salvarArquivo } from '@/lib/pedidoArquivo';
-import { novaObservacao, digitos, paraCodigoBarras, acharEstimativa, mesmoNome, resolverCategoria, sugerirCategoria, validarRateio, totalDaConta } from '@/lib/contasPagar.mjs';
+import { listarExtrato } from '@/lib/inter';
+import { normalizarSaida, dataDoE2e, possiveisDuplicadas, novaObservacao, digitos, paraCodigoBarras, acharEstimativa, mesmoNome, resolverCategoria, sugerirCategoria, validarRateio, totalDaConta } from '@/lib/contasPagar.mjs';
 import { txidDoPixCopiaECola, e2eValido, txidValido } from '@/lib/conciliacaoAgente.mjs';
 import { conciliarContasPagar, gerarRecorrencias, tabelasProntas, carregarPlano, historicoCategorias, carregarRateios, salvarRateio } from '@/lib/contasPagarSync';
 
@@ -46,6 +54,36 @@ function lerIdsPix(b, erros) {
   return out;
 }
 const erroColunaPix = (msg) => /pix_e2e|pix_txid/.test(msg || '') ? 'identificador Pix ainda não está ativo (falta rodar migration_conciliacao_agente.sql)' : msg;
+
+const somaDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+
+// Conta que já está ligada à saída do extrato com esse endToEndId (ou null). Falha do Inter não bloqueia.
+async function contaDoPix(e2e) {
+  const d = dataDoE2e(e2e);
+  if (!d) return null;
+  try {
+    const ts = await listarExtrato({ dataInicio: somaDias(d, -1), dataFim: somaDias(d, 1), tipoOperacao: 'D' });
+    const t = ts.find(x => normalizarSaida(x).e2e === e2e);
+    if (!t) return null;
+    const { data } = await supabaseAdmin.from('contas_pagar').select('*').eq('extrato_id', t.idTransacao).maybeSingle();
+    return data || null;
+  } catch { return null; }
+}
+const existente = (c) => ({ id: c.id, favorecido: c.favorecido, descricao: c.descricao, valor: Number(c.valor_pago ?? c.valor), status: c.status,
+  data_pagamento: c.data_pagamento || c.extrato_data, tem_boleto: !!c.documento_url, tem_comprovante: !!c.comprovante_url });
+const respDuplicado = (c) => Response.json({
+  criado: false, duplicado: true, id: c.id, conta_existente: existente(c),
+  mensagem: `Esse pagamento já está lançado como "${c.favorecido}"${c.descricao ? ` (${c.descricao})` : ''}. Para acrescentar descrição, boleto ou comprovante, use acao "completar" nessa conta.`,
+});
+async function talvezDuplicada({ valor, data, ignorarId }) {
+  const de = somaDias(data, -40), ate = somaDias(data, 40);
+  const { data: cs } = await supabaseAdmin.from('contas_pagar').select('*').in('status', ['Pago', 'Conciliado']).gte('vencimento', de).lte('vencimento', ate);
+  return possiveisDuplicadas(cs || [], { valor, data, ignorarId });
+}
+const respPossivel = (lista) => Response.json({
+  criado: false, possivel_duplicado: true, contas: lista.map(existente),
+  mensagem: 'Já existe conta paga com esse valor nessa época. Se for o mesmo pagamento, complete a existente (acao "completar"); se for outro, reenvie com forcar: true.',
+});
 
 const nomeCategoria = (cat) => (cat ? `${cat.grupo} > ${cat.nome}` : null);
 // rateio chega como array (JSON) ou texto JSON (multipart); undefined se não veio
@@ -193,12 +231,15 @@ export async function POST(request) {
   // (linha digitável e código de barras do mesmo boleto são comparados no formato de 44 dígitos)
   const barras = codigo ? paraCodigoBarras(codigo) : null;
   const [{ data: mesmoDia }, { data: comCodigo }] = await Promise.all([
-    supabaseAdmin.from('contas_pagar').select('id, favorecido, valor, vencimento').neq('status', 'Cancelado').eq('vencimento', b.vencimento),
-    barras ? supabaseAdmin.from('contas_pagar').select('id, codigo_barras').neq('status', 'Cancelado').not('codigo_barras', 'is', null) : { data: [] },
+    supabaseAdmin.from('contas_pagar').select('*').neq('status', 'Cancelado').eq('vencimento', b.vencimento),
+    barras ? supabaseAdmin.from('contas_pagar').select('*').neq('status', 'Cancelado').not('codigo_barras', 'is', null) : { data: [] },
   ]);
   const dup = (comCodigo || []).find(c => paraCodigoBarras(c.codigo_barras) === barras)
     || (mesmoDia || []).find(c => mesmoNome(c.favorecido, b.favorecido) && Math.abs(Number(c.valor) - valor) < 0.01);
-  if (dup) return Response.json({ criado: false, duplicado: true, id: dup.id, mensagem: 'Essa conta já está cadastrada.' });
+  if (dup) return respDuplicado(dup);
+  // Mesmo pagamento já lançado com outro nome (ex.: cadastrado pelo Extrato)
+  if (idsPix.pix_e2e) { const c = await contaDoPix(idsPix.pix_e2e); if (c) return respDuplicado(c); }
+  if (!verdadeiro(b.forcar)) { const l = await talvezDuplicada({ valor, data: b.vencimento }); if (l.length) return respPossivel(l); }
 
   let recorrenciaId = null;
   if (recorrente) {
@@ -237,7 +278,7 @@ export async function PATCH(request) {
   const negado = verificarChave(request) || await semTabelas();
   if (negado) return negado;
   let pedido;
-  try { pedido = await lerPedido(request, ['comprovante']); } catch { return Response.json({ error: 'corpo inválido (JSON ou multipart)' }, { status: 400 }); }
+  try { pedido = await lerPedido(request, ['comprovante', 'documento']); } catch { return Response.json({ error: 'corpo inválido (JSON ou multipart)' }, { status: 400 }); }
   const b = pedido.campos;
   if (!b.id) return Response.json({ error: 'id é obrigatório' }, { status: 400 });
   if (!String(b.confirmado_por || '').trim()) return Response.json({ error: 'confirmado_por é obrigatório (só o Thiago confirma)' }, { status: 400 });
@@ -250,6 +291,28 @@ export async function PATCH(request) {
     const { error } = await supabaseAdmin.from('contas_pagar').update({ observacao, updated_at: new Date().toISOString() }).eq('id', conta.id);
     if (error) return Response.json({ error: error.message }, { status: 500 });
     return Response.json({ ok: true, id: conta.id, favorecido: conta.favorecido, status: conta.status, observacao_anterior: conta.observacao || null, observacao });
+  }
+
+  if (b.acao === 'completar') {
+    if (conta.status === 'Cancelado') return Response.json({ error: 'essa conta está cancelada' }, { status: 409 });
+    const erros = [];
+    const ids = lerIdsPix(b, erros);
+    for (const k of ['documento', 'comprovante']) { const e = validarArquivo(pedido.arquivos[k], k); if (e) erros.push(e); }
+    if (erros.length) return Response.json({ error: erros.join('; ') }, { status: 400 });
+    const campos = { updated_at: new Date().toISOString() };
+    if (String(b.descricao || '').trim()) campos.descricao = String(b.descricao).trim().slice(0, 300);
+    if (digitos(b.favorecido_doc) && !conta.favorecido_doc) campos.favorecido_doc = digitos(b.favorecido_doc);
+    if (ids.pix_e2e && !conta.pix_e2e) campos.pix_e2e = ids.pix_e2e;
+    if (String(b.observacao || '').trim()) campos.observacao = novaObservacao(conta.observacao, b.observacao, { acrescentar: true });
+    for (const k of ['documento', 'comprovante']) {
+      if (!pedido.arquivos[k]) continue;
+      try { campos[`${k}_url`] = await salvarArquivo(supabaseAdmin, `contas-pagar/${conta.id}/${k}`, pedido.arquivos[k]); }
+      catch (e) { return Response.json({ error: `não consegui salvar o ${k}: ` + e.message }, { status: 500 }); }
+    }
+    if (Object.keys(campos).length === 1) return Response.json({ error: 'nada para completar (mande descricao, observacao, favorecido_doc, pix_e2e, documento ou comprovante)' }, { status: 400 });
+    const { error } = await supabaseAdmin.from('contas_pagar').update(campos).eq('id', conta.id);
+    if (error) return Response.json({ error: erroColunaPix(error.message) }, { status: 500 });
+    return Response.json({ completada: true, id: conta.id, favorecido: conta.favorecido, status: conta.status, alterado: Object.keys(campos).filter(k => k !== 'updated_at') });
   }
 
   if (b.acao === 'categorizar') {
@@ -294,6 +357,14 @@ export async function PATCH(request) {
   const errosPix = [];
   const idsPix = lerIdsPix(b, errosPix);
   if (errosPix.length) return Response.json({ error: errosPix.join('; ') }, { status: 400 });
+  if (idsPix.pix_e2e) {
+    const c = await contaDoPix(idsPix.pix_e2e);
+    if (c && c.id !== conta.id) return respDuplicado(c);
+  }
+  if (!verdadeiro(b.forcar)) {
+    const l = (await talvezDuplicada({ valor: valorPago, data: b.data_pagamento, ignorarId: conta.id })).filter(c => c.status === 'Conciliado');
+    if (l.length) return respPossivel(l);
+  }
   const campos = { status: 'Pago', data_pagamento: b.data_pagamento, valor_pago: valorPago, confirmado_por: b.confirmado_por.trim(), updated_at: new Date().toISOString(), ...idsPix };
   if (String(b.observacao || '').trim()) campos.observacao = novaObservacao(conta.observacao, b.observacao, { acrescentar: true });
   if (conta.valor_estimado) Object.assign(campos, { valor: valorPago, valor_estimado: false });

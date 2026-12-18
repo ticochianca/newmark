@@ -86,6 +86,7 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Conferir/dar baixa de contas já pagas pelo extrato do Inter | `GET contas-pagar/conciliacao` → `POST` nas `confirmavel` (baixa) e `muito_provavel` (sugestão) (ver **Baixa pelo extrato**) |
 | O que vence / o que falta pagar? | `GET contas-pagar` (+ `?status=`, `?q=`, `?de=&ate=`) |
 | Anotar / corrigir a observação de uma conta (inclusive já paga ou conciliada) | `PATCH contas-pagar` `acao=observacao` (ver **Observações**) |
+| Pôr descrição, boleto ou comprovante numa conta que já existe (inclusive conciliada) | `PATCH contas-pagar` `acao=completar` (ver **Já lançado**) |
 | Trocar categoria de uma conta / dividir em várias (cartão, reembolso) / ver plano de contas | `PATCH contas-pagar` `acao=categorizar` (`categoria` ou `rateio`) / `GET contas-pagar?categorias=1` |
 | Quais pendências / tarefas estão abertas? | `GET pendencias` (+ `?q=cliente`, `?mes=`) |
 | "Anota que…", "lança como pendência…", tarefa identificada na conversa | `POST pendencias` (ver **Pendências**) |
@@ -444,7 +445,8 @@ curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" \
 - Recorrente (o Thiago disse que é mensal): acrescente `-F "recorrente=true" -F "dia_vencimento=20"` e, se o valor
   muda todo mês (DAS, impostos), `-F "valor_variavel=true"`. O painel cria os próximos meses sozinho.
 - Sem arquivo: JSON com os mesmos campos. Pix: `forma=pix` e `pix_chave`.
-- `criado: true` → "Programado ✅ — vence em 20/12/2026". `duplicado: true` → já estava programado (diga isso).
+- `criado: true` → "Programado ✅ — vence em 20/12/2026". `duplicado: true` ou `possivel_duplicado: true` → **não
+  crie de novo**; veja **Já lançado**.
   `dados incompletos` → pergunte o que falta (`erros`; se a categoria não existir, a mensagem traz a lista).
   Sem `categoria`, a rota usa a sugerida pelo histórico do favorecido; a resposta sempre traz a `categoria` usada.
 - **Guia com o valor real de uma estimativa** (ex.: o DAS do mês chega por e-mail e a recorrente do DAS está com
@@ -475,6 +477,25 @@ curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" \
    juros", "reembolso a cobrar do cliente" — vai em `-F "observacao=…"`: é acrescentado às observações da conta.)
 5. `pago: true` → "Registrado ✅ — paga em 18/12". Se `conciliada: true`, acrescente "e já conciliada com o extrato do
    Inter"; senão, "a conciliação acontece quando o pagamento aparecer no extrato". `ja_conciliado: true` → já estava.
+   `duplicado: true` ou `possivel_duplicado: true` → nada foi gravado; veja **Já lançado**.
+
+**Já lançado (duplicidade)** — o mesmo pagamento pode já estar no painel com outro nome (ex.: o Thiago cadastrou
+"Cef Matriz" pelo Extrato e a guia diz "Caixa Econômica Federal").
+- `duplicado: true` + `conta_existente`: o endToEndId (ou o boleto, ou favorecido + valor + vencimento) já está
+  lançado nessa conta. **Não crie outra.** Diga ao Thiago: "Esse pagamento já está lançado como *Cef Matriz —
+  R$ 23.709,01, conciliado em 10/12*. Quer que eu ponha a descrição, a guia e o comprovante nele?"
+- `possivel_duplicado: true` + `contas`: existe conta paga com o mesmo valor a até 10 dias. Mostre a(s) conta(s) e
+  pergunte se é o mesmo pagamento. Se for **outro**, reenvie o mesmo pedido com `forcar=true`.
+- Para completar a conta existente (depois do "ok"):
+```bash
+curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" \
+  "https://newmark-app.vercel.app/api/agente/contas-pagar" \
+  -F "id=<conta_existente.id>" -F "acao=completar" -F "descricao=FGTS rescisório — Erika" \
+  -F "observacao=Guia enviada pela Mota & Carvalho em 07/12" -F "pix_e2e=E0041…" -F "confirmado_por=Thiago" \
+  -F "documento=@/caminho/da/guia.pdf" -F "comprovante=@/caminho/do/comprovante.pdf"
+```
+  Todos os campos são opcionais (mande ao menos um). Funciona em conta a pagar, paga ou conciliada; a observação é
+  acrescentada. Resposta: `completada: true` e a lista `alterado`.
 
 **Conta em várias categorias (rateio)** — fatura de cartão de crédito, reembolso de várias despesas etc. A conta
 continua sendo **um lançamento só** com o valor total (é ele que bate com a saída do extrato); o rateio diz como o

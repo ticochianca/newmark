@@ -149,6 +149,24 @@ export function acharEstimativa(contas, { favorecido, favorecido_doc, vencimento
 }
 
 // Observação da conta: substitui (texto vazio apaga) ou, com acrescentar, junta ao fim do que já existe (sem repetir)
+// Data (YYYY-MM-DD, UTC) embutida no endToEndId do Pix: E + ISPB(8) + yyyyMMddHHmm + sequencial
+export function dataDoE2e(e2e) {
+  const m = /^[ED]\d{8}(\d{4})(\d{2})(\d{2})/.exec(String(e2e || '').trim());
+  if (!m) return null;
+  const iso = `${m[1]}-${m[2]}-${m[3]}`;
+  return Number.isNaN(Date.parse(iso)) ? null : iso;
+}
+
+// Pagamento que já parece lançado: conta paga ou conciliada, com o mesmo valor (centavo a centavo) e data de
+// pagamento/extrato/vencimento a até 10 dias de "data". Pega o caso de a mesma saída ter sido cadastrada com outro
+// nome (ex.: "Cef Matriz" no Extrato e "Caixa Econômica Federal" pelo Teco).
+export function possiveisDuplicadas(contas, { valor, data, ignorarId = null }) {
+  const perto = (d) => d && Math.abs(Date.parse(String(d).slice(0, 10)) - Date.parse(data)) <= 10 * 86400000;
+  return contas.filter(c => c.id !== ignorarId && ['Pago', 'Conciliado'].includes(c.status)
+    && Math.abs(Number(c.valor_pago ?? c.valor) - Number(valor)) < 0.005
+    && [c.extrato_data, c.data_pagamento, c.vencimento].some(perto));
+}
+
 export const OBS_MAX = 2000;
 export function novaObservacao(atual, texto, { acrescentar = false } = {}) {
   const t = String(texto ?? '').trim();

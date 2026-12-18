@@ -211,3 +211,17 @@ test('novaObservacao: substitui, apaga, acrescenta sem duplicar e corta no limit
   assert.equal(novaObservacao('NF pedida', '  ', { acrescentar: true }), 'NF pedida');
   assert.equal(novaObservacao(null, 'x'.repeat(OBS_MAX + 50)).length, OBS_MAX);
 });
+
+test('duplicidade: data do endToEndId e conta paga/conciliada com mesmo valor perto da data', async () => {
+  const { dataDoE2e, possiveisDuplicadas } = await import('../src/lib/contasPagar.mjs');
+  assert.equal(dataDoE2e('E004169682026121008164agHm3eA6D4'), '2026-12-10');
+  assert.equal(dataDoE2e('xyz'), null);
+  const contas = [
+    { id: 'cef', status: 'Conciliado', valor: 24316.2, valor_pago: 24316.2, extrato_data: '2026-12-10', vencimento: '2026-12-10', favorecido: 'Cef Matriz' },
+    { id: 'aberta', status: 'Programado', valor: 24316.2, vencimento: '2026-12-14' },
+    { id: 'longe', status: 'Conciliado', valor: 24316.2, valor_pago: 24316.2, extrato_data: '2026-11-10', vencimento: '2026-11-10' },
+    { id: 'outro', status: 'Pago', valor: 100, valor_pago: 100, data_pagamento: '2026-12-10', vencimento: '2026-12-10' },
+  ];
+  assert.deepEqual(possiveisDuplicadas(contas, { valor: 24316.2, data: '2026-12-14' }).map(c => c.id), ['cef']);
+  assert.deepEqual(possiveisDuplicadas(contas, { valor: 24316.2, data: '2026-12-14', ignorarId: 'cef' }), []);
+});

@@ -125,6 +125,15 @@ Para editar a observação de qualquer lançamento já feito (a pagar, pago, con
 Sem `acrescentar`, o texto substitui o anterior (vazio apaga). A resposta traz `observacao_anterior` e `observacao`.
 Os itens do GET trazem `conta.observacao`.
 
+**Duplicidade no cadastro e no pagamento** (`/api/agente/contas-pagar`). Antes de gravar, a rota confere:
+- se o `pix_e2e` enviado corresponde a uma saída do extrato (consultada na data embutida no endToEndId, ±1 dia) já
+  ligada a outra conta → `{ duplicado: true, conta_existente }`, nada é gravado;
+- se já existe conta paga/conciliada (no pagamento: conciliada) com o mesmo valor e data a até 10 dias →
+  `{ possivel_duplicado: true, contas }`; reenviar com `forcar: true` grava assim mesmo.
+
+Para completar uma conta existente sem criar outra: `PATCH` com `acao: "completar"` e `descricao`, `observacao`
+(acrescentada), `favorecido_doc`, `pix_e2e`, `documento` e/ou `comprovante`.
+
 Passos do servidor:
 1. Lê o extrato dos últimos 89 dias até agora.
 2. Revalida as regras do GET.

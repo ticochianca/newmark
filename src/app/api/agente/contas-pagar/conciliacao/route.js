@@ -142,7 +142,10 @@ export async function POST(request) {
     await registrar({ conta_id: conta.id, extrato_id: transacaoId, acao: 'conflito', motivo: previo.motivo, executado_por: executadoPor, estado_anterior: conta });
     return Response.json({ resultado: 'conflito', error: previo.motivo }, { status: 409 });
   }
-  if (previo.acao === 'recusar') return Response.json({ resultado: 'recusada', error: previo.motivo }, { status: previo.status });
+  if (previo.acao === 'recusar') {
+    const texto = MOTIVOS[previo.motivo] || previo.motivo;
+    return Response.json({ resultado: 'recusada', ...(previo.situacao ? { situacao: previo.situacao, motivo: previo.motivo, motivo_texto: texto } : {}), error: texto }, { status: previo.status });
+  }
 
   // Revalida com o extrato inteiro da janela máxima até hoje: acha a saída (mesmo paga adiantada), confere que ela
   // não serve para outra conta e enxerga estornos posteriores
