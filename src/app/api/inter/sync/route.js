@@ -13,8 +13,8 @@
 //  - já lançado manualmente (parcela paga, mesmo valor, data próxima) → só registra que foi Pix;
 //  - pagador é cliente mas nenhuma parcela compatível → vira pendência; pagador não é cliente → ignorado.
 import { createClient } from '@supabase/supabase-js';
-import { listarCobrancas, listarCreditosExtrato, codigoParcela } from '@/lib/inter';
-import { conciliarContasPagar } from '@/lib/contasPagarSync';
+import { listarCobrancas, listarCreditosExtrato, listarExtrato, codigoParcela } from '@/lib/inter';
+import { conciliarContasPagar, sinalizarEstornos } from '@/lib/contasPagarSync';
 
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 
@@ -254,7 +254,18 @@ async function sincronizar(request) {
 
   // Contas a pagar: gera recorrências e concilia saídas do extrato (falha aqui não derruba os recebimentos)
   const contasPagar = async () => {
-    try { return await conciliarContasPagar(supabaseAdmin, { simular }); }
+    try {
+      const r = await conciliarContasPagar(supabaseAdmin, { simular });
+      // Pagamentos conciliados que foram estornados/devolvidos depois → marcados para revisão
+      if (!simular && !r.indisponivel) {
+        try {
+          const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Recife' });
+          const de = new Date(Date.parse(hoje + 'T12:00:00Z') - 60 * 86400000).toISOString().slice(0, 10);
+          r.estornos_sinalizados = await sinalizarEstornos(supabaseAdmin, await listarExtrato({ dataInicio: de, dataFim: hoje }));
+        } catch (e) { r.estornos_erro = e.message; }
+      }
+      return r;
+    }
     catch (e) { return { erro: e.message }; }
   };
 

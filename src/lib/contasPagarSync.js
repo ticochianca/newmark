@@ -2,6 +2,7 @@
 // Chamado pela sincronização diária (/api/inter/sync), pela tela de Contas a pagar e pelo Teco.
 import { listarExtrato } from '@/lib/inter';
 import { normalizarSaida, gerarOcorrencias, conciliar, alteracoesConciliacao } from '@/lib/contasPagar.mjs';
+import { estornoDa, centavos } from '@/lib/conciliacaoAgente.mjs';
 
 const MESES_A_FRENTE = 3;
 const hojeISO = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Recife' }); // YYYY-MM-DD
@@ -87,13 +88,15 @@ export async function buscarSaida({ extrato_id, data }) {
 }
 
 // Liga manualmente uma conta a uma saída do extrato
-export async function vincularManual(sb, { conta_id, extrato_id, data }) {
+// observacao: undefined mantém a da conta; texto (ou '') substitui
+export async function vincularManual(sb, { conta_id, extrato_id, data, observacao }) {
   const saida = await buscarSaida({ extrato_id, data });
   if (!saida) return { erro: 'saída não encontrada no extrato do Inter nessa data', status: 404 };
   const { data: conta } = await sb.from('contas_pagar').select('*').eq('id', conta_id).maybeSingle();
   if (!conta) return { erro: 'conta não encontrada', status: 404 };
   if (conta.extrato_id) return { erro: 'essa conta já está conciliada com outra saída', status: 409 };
-  const { data: up, error } = await sb.from('contas_pagar').update(alteracoesConciliacao(conta, saida, 'manual'))
+  const obs = observacao === undefined ? {} : { observacao: String(observacao).trim() || null };
+  const { data: up, error } = await sb.from('contas_pagar').update({ ...alteracoesConciliacao(conta, saida, 'manual'), ...obs })
     .eq('id', conta.id).is('extrato_id', null).select('id');
   if (error) return { erro: error.message.includes('duplicate') ? 'essa saída já foi usada em outra conta' : error.message, status: 409 };
   if (!up?.length) return { erro: 'a conta mudou durante o pedido; recarregue', status: 409 };
@@ -136,4 +139,29 @@ export async function salvarRateio(sb, contaId, itens) {
   const { error } = await sb.from('contas_pagar_rateio').insert(itens.map(i => ({ ...i, conta_id: contaId })));
   if (error) throw error;
   await sb.from('contas_pagar').update({ categoria_id: null, updated_at: new Date().toISOString() }).eq('id', contaId);
+}
+
+// Pagamentos já conciliados que foram estornados/devolvidos depois: marca a conta para revisão e registra na auditoria.
+// transacoes: extrato cru (D e C). Devolve quantas contas foram sinalizadas agora. Tolera migration ainda não rodada.
+export async function sinalizarEstornos(sb, transacoes, executadoPor = 'sincronizacao-diaria') {
+  const saidas = transacoes.filter(t => t.tipoOperacao !== 'C').map(normalizarSaida).filter(s => s.extrato_id);
+  const creditos = transacoes.filter(t => t.tipoOperacao === 'C');
+  const estornos = new Map(saidas.map(s => [s.extrato_id, estornoDa(s, creditos)]).filter(([, e]) => e));
+  if (!estornos.size) return 0;
+  const { data: contas, error } = await sb.from('contas_pagar').select('*')
+    .in('extrato_id', [...estornos.keys()]).eq('status', 'Conciliado').is('revisao_conciliacao', null);
+  if (error || !contas?.length) return 0;
+  let n = 0;
+  for (const c of contas) {
+    const est = estornos.get(c.extrato_id);
+    const motivo = `estornada: ${est.evidencia} (R$ ${(est.valor_centavos / 100).toFixed(2)} de R$ ${(centavos(c.valor_pago) / 100).toFixed(2)}) — revisar em Extrato`;
+    const { data } = await sb.from('contas_pagar').update({ revisao_conciliacao: motivo, revisao_conciliacao_em: new Date().toISOString() })
+      .eq('id', c.id).is('revisao_conciliacao', null).select('id');
+    if (!data?.length) continue;
+    n++;
+    await sb.from('contas_pagar_conciliacao_log').insert({
+      conta_id: c.id, extrato_id: c.extrato_id, acao: 'estorno_sinalizado', motivo, executado_por: executadoPor, evidencia: est, estado_anterior: c,
+    });
+  }
+  return n;
 }

@@ -32,6 +32,12 @@ export function normalizarSaida(t) {
     pix_chave: pix ? d.chavePixRecebedor || null : null,
     codigo_barras: paraCodigoBarras(d.codBarras) || paraCodigoBarras(d.linhaDigitavel),
     vencimento: isoDia(d.dataVencimento),
+    // Pix: identificadores verificáveis (E2E do comprovante; txid da cobrança/QR) e devoluções já feitas
+    e2e: pix ? String(d.endToEndId || '').trim() || null : null,
+    txid: pix ? String(d.txId || '').trim() || null : null,
+    devolvido: pix && Array.isArray(d.devolucoes) ? Math.round(d.devolucoes.reduce((t, x) => t + (Number(x.valorRetornado) || 0), 0) * 100) / 100 : 0,
+    // Boleto: juros e multa pagos junto
+    juros: Math.round(((Number(d.juros) || 0) + (Number(d.multa) || 0)) * 100) / 100,
   };
 }
 

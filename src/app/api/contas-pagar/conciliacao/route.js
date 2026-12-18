@@ -1,8 +1,8 @@
 // Conciliação das contas a pagar com as saídas do extrato do Inter (tela Extrato; só Administrador).
 //   GET  ?dias=45  — gera recorrências, concilia o que for seguro e devolve "precisa de atenção" e "sem programação"
-//   POST { acao: 'vincular', conta_id, extrato_id, data }
-//        { acao: 'ignorar', extrato_id, data, motivo? }                         — não é conta a pagar
-//        { acao: 'criar', extrato_id, data, favorecido, descricao?, categoria_id? } — cadastra já conciliada
+//   POST { acao: 'vincular', conta_id, extrato_id, data, observacao? }
+//        { acao: 'ignorar', extrato_id, data, motivo? }                         — não é conta a pagar (motivo = observações)
+//        { acao: 'criar', extrato_id, data, favorecido, descricao?, categoria_id?, observacao? } — cadastra já conciliada
 import { createClient } from '@supabase/supabase-js';
 import { exigirLogin } from '@/lib/authApi';
 import { conciliarContasPagar, vincularManual, buscarSaida } from '@/lib/contasPagarSync';
@@ -47,9 +47,9 @@ export async function POST(request) {
       const base = {
         favorecido, favorecido_doc: saida.doc, descricao: (b.descricao || '').trim() || null, valor: saida.valor,
         vencimento: saida.vencimento || saida.data, forma: FORMA[saida.tipo] || 'outro', codigo_barras: saida.codigo_barras,
-        pix_chave: saida.pix_chave, origem: 'extrato', ...(b.categoria_id ? { categoria_id: b.categoria_id } : {}),
+        pix_chave: saida.pix_chave, origem: 'extrato', observacao: String(b.observacao || '').trim() || null, ...(b.categoria_id ? { categoria_id: b.categoria_id } : {}),
       };
-      const { data: nova, error } = await supabaseAdmin.from('contas_pagar').insert({ ...base, ...alteracoesConciliacao(base, saida, 'manual') }).select('id, favorecido, status, valor, valor_pago, categoria_id').single();
+      const { data: nova, error } = await supabaseAdmin.from('contas_pagar').insert({ ...base, ...alteracoesConciliacao(base, saida, 'manual') }).select('id, favorecido, status, valor, valor_pago, categoria_id, observacao').single();
       if (error) return Response.json({ error: error.message.includes('duplicate') ? 'essa saída já foi usada em outra conta' : error.message }, { status: 409 });
       return Response.json({ ok: true, conta: nova });
     }

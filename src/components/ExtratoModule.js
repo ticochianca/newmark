@@ -10,7 +10,7 @@ import { filtrarExtrato, valorNoFiltro, resumoPorCategoria, ATALHOS, SEM_CATEGOR
 // Extrato da conta no Banco Inter (entradas e saídas), do mais novo para o mais antigo.
 // Só Administrador. Entradas mostram como foram tratadas pela conciliação (cliente / serviço / NF / competência).
 // Saídas: a conta a pagar conciliada e suas categorias; as sem conta são tratadas aqui (vincular a uma conta a pagar,
-// cadastrar como paga com categoria, ou "não é conta"). O plano de contas também fica aqui.
+// cadastrar como paga com categoria, ou "não é conta"), sempre com observações opcionais. O plano de contas também fica aqui.
 // Saídas mostram a conta a pagar conciliada e suas categorias (ou o rateio). Filtros: tipo, busca inteligente
 // (texto, valor exato, faixas >5000 / <100 / 100-500), categoria/grupo e atalhos.
 
@@ -56,6 +56,9 @@ const chip = (ativo) => ({
   background: ativo ? 'var(--primary)' : 'transparent', color: ativo ? '#fff' : 'var(--text-main)',
 });
 
+const botaoLapis = { padding: '0 4px', minWidth: 0, height: 'auto', verticalAlign: 'middle' };
+const estiloObs = { color: 'var(--text-muted)', fontStyle: 'italic', whiteSpace: 'pre-wrap' };
+
 export default function ExtratoModule() {
   const [filtro, setFiltro] = useState('tudo'); // 'tudo' | 'entradas' | 'saidas'
   const [de, setDe] = useState(inicioMes());
@@ -73,7 +76,8 @@ export default function ExtratoModule() {
   const [usos, setUsos] = useState({});
   const [modalPlano, setModalPlano] = useState(false);
   const [modalCat, setModalCat] = useState(null); // conta
-  const [tratar, setTratar] = useState(null); // { item, modo: 'vincular'|'criar'|'ignorar', conta_id, favorecido, descricao, categoria_id, dividir, motivo }
+  const [tratar, setTratar] = useState(null); // { item, modo: 'vincular'|'criar'|'ignorar', conta_id, favorecido, descricao, categoria_id, dividir, obs }
+  const [modalObs, setModalObs] = useState(null); // { item, texto } — observação de saída marcada como "não é conta"
   const [salvando, setSalvando] = useState(false);
   const [conciliando, setConciliando] = useState(false);
   const [aviso, setAviso] = useState(null);
@@ -135,9 +139,10 @@ export default function ExtratoModule() {
 
   const abrirTratar = (i) => {
     const t = i.tratamento;
+    const unica = t.candidatas?.length === 1 ? t.candidatas[0] : null;
     setTratar({
-      item: i, modo: t.candidatas?.length ? 'vincular' : 'criar', conta_id: t.candidatas?.length === 1 ? t.candidatas[0].id : '',
-      favorecido: t.favorecido_sugerido || i.contraparte || '', descricao: '', categoria_id: t.categoria_sugerida || '', dividir: false, motivo: '',
+      item: i, modo: t.candidatas?.length ? 'vincular' : 'criar', conta_id: unica?.id || '',
+      favorecido: t.favorecido_sugerido || i.contraparte || '', descricao: '', categoria_id: t.categoria_sugerida || '', dividir: false, obs: unica?.observacao || '',
     });
   };
   const confirmarTratar = async () => {
@@ -146,11 +151,11 @@ export default function ExtratoModule() {
     let corpo;
     if (modo === 'vincular') {
       if (!tratar.conta_id) return alert('Escolha a conta a pagar.');
-      corpo = { ...base, acao: 'vincular', conta_id: tratar.conta_id };
+      corpo = { ...base, acao: 'vincular', conta_id: tratar.conta_id, observacao: tratar.obs };
     } else if (modo === 'criar') {
       if (!tratar.favorecido.trim()) return alert('Informe o favorecido.');
-      corpo = { ...base, acao: 'criar', favorecido: tratar.favorecido, descricao: tratar.descricao, categoria_id: tratar.dividir ? undefined : (tratar.categoria_id || undefined) };
-    } else corpo = { ...base, acao: 'ignorar', motivo: tratar.motivo };
+      corpo = { ...base, acao: 'criar', favorecido: tratar.favorecido, descricao: tratar.descricao, categoria_id: tratar.dividir ? undefined : (tratar.categoria_id || undefined), observacao: tratar.obs };
+    } else corpo = { ...base, acao: 'ignorar', motivo: tratar.obs };
     setSalvando(true);
     const res = await apiFetch('/api/contas-pagar/conciliacao', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
     const json = await res.json().catch(() => ({}));
@@ -160,6 +165,15 @@ export default function ExtratoModule() {
     setTratar(null);
     recarregarTudo();
     if (dividir) setModalCat({ ...json.conta, valor: Number(json.conta.valor), valor_pago: json.conta.valor_pago != null ? Number(json.conta.valor_pago) : null });
+  };
+
+  const salvarObsIgnorada = async () => {
+    setSalvando(true);
+    const { error } = await supabase.from('extrato_saidas_ignoradas').update({ motivo: modalObs.texto.trim() || null }).eq('extrato_id', modalObs.item.id);
+    setSalvando(false);
+    if (error) return alert('Erro: ' + error.message);
+    setModalObs(null);
+    carregar(de, ate);
   };
 
   const aplicarPeriodo = (novoDe, novoAte) => { setDe(novoDe); setAte(novoAte); };
@@ -351,11 +365,20 @@ export default function ExtratoModule() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
                         {st && (
                           <span style={{ alignSelf: 'flex-start', fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', backgroundColor: st.bg, color: st.color }}>
-                            {st.label}{i.tratamento.metodo === 'automatico' ? ' · automática' : ''}
+                            {st.label}{i.tratamento.metodo === 'automatico' ? ' · automática' : i.tratamento.metodo === 'agente' ? ' · baixa pelo Teco' : ''}
                           </span>
                         )}
-                        {i.tratamento?.status !== 'sem_programacao' && i.tratamento?.texto && i.tratamento.status !== 'conta' && (
-                          <span style={{ color: 'var(--text-muted)' }}>{i.tratamento.texto}</span>
+                        {i.tratamento?.revisao && (
+                          <span style={{ alignSelf: 'flex-start', fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', backgroundColor: '#fef2f2', color: '#b91c1c' }} title={i.tratamento.revisao}>
+                            Revisar: {i.tratamento.revisao}
+                          </span>
+                        )}
+                        {i.tratamento?.status === 'nao_e_conta' && (
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            {i.tratamento.observacao ? <span style={estiloObs}>Obs.: {i.tratamento.observacao}</span> : 'Sem observações'}
+                            {' '}<button type="button" className="icon-btn" style={botaoLapis} aria-label={`Editar observações de ${i.contraparte || i.titulo}`} title="Editar observações"
+                              onClick={() => setModalObs({ item: i, texto: i.tratamento.observacao || '' })}><IconeLapis /></button>
+                          </span>
                         )}
                         {i.tratamento?.status === 'sem_programacao' && (
                           <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -368,8 +391,8 @@ export default function ExtratoModule() {
                           const outroNome = conta.favorecido && conta.favorecido.trim().toLowerCase() !== String(i.contraparte || '').trim().toLowerCase();
                           const extra = [outroNome ? conta.favorecido : null, conta.descricao].filter(Boolean).join(' · ');
                           const editar = plano && (
-                            <button type="button" className="icon-btn" style={{ padding: '0 4px', minWidth: 0, height: 'auto', verticalAlign: 'middle' }}
-                              aria-label={`Editar categorias de ${i.contraparte || i.titulo}`} title="Editar categoria / dividir em várias" onClick={() => setModalCat(conta)}><IconeLapis /></button>
+                            <button type="button" className="icon-btn" style={botaoLapis}
+                              aria-label={`Editar categorias e observações de ${i.contraparte || i.titulo}`} title="Editar categoria, dividir em várias ou lançar observação" onClick={() => setModalCat(conta)}><IconeLapis /></button>
                           );
                           const nomeCatLink = (c) => (
                             <button type="button" onClick={() => setCategoria(`${c.grupo} › ${c.nome}`)} title={`Filtrar por ${c.grupo} > ${c.nome}${c.descricao ? ' — ' + c.descricao : ''}`}
@@ -377,11 +400,12 @@ export default function ExtratoModule() {
                               <strong>{c.grupo}</strong> &gt; {c.nome}
                             </button>
                           );
+                          const obs = conta.observacao ? <span style={estiloObs}>Obs.: {conta.observacao}</span> : null;
                           if (!i.categorias?.length) return (
-                            <span><span style={{ color: '#b45309' }}>Sem categoria</span>{extra ? <span> · {extra}</span> : null} {editar}</span>
+                            <><span><span style={{ color: '#b45309' }}>Sem categoria</span>{extra ? <span> · {extra}</span> : null} {editar}</span>{obs}</>
                           );
                           if (i.categorias.length === 1) return (
-                            <span>{nomeCatLink(i.categorias[0])}{extra ? <span> · {extra}</span> : null} {editar}</span>
+                            <><span>{nomeCatLink(i.categorias[0])}{extra ? <span> · {extra}</span> : null} {editar}</span>{obs}</>
                           );
                           return (
                             <>
@@ -392,6 +416,7 @@ export default function ExtratoModule() {
                                   {k === i.categorias.length - 1 ? <> {editar}</> : null}
                                 </span>
                               ))}
+                              {obs}
                             </>
                           );
                         })()}
@@ -457,7 +482,7 @@ export default function ExtratoModule() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   {tratar.item.tratamento.candidatas.map(c => (
                     <label key={c.id} className="check-label" style={{ padding: '8px 10px', border: '1px solid var(--border-color, #e2e8f0)', borderRadius: '6px' }}>
-                      <input type="radio" name="conta-candidata" checked={tratar.conta_id === c.id} onChange={() => setTratar({ ...tratar, conta_id: c.id })} />
+                      <input type="radio" name="conta-candidata" checked={tratar.conta_id === c.id} onChange={() => setTratar({ ...tratar, conta_id: c.id, obs: c.observacao || '' })} />
                       {' '}<strong>{c.favorecido}</strong> — R$ {fmtValor(c.valor)} — venc. {fmtData(c.vencimento)}{c.descricao ? ` · ${c.descricao}` : ''}{c.status === 'Pago' ? ' · já marcada como paga' : ''}
                     </label>
                   ))}
@@ -482,15 +507,38 @@ export default function ExtratoModule() {
                 </>
               )}
 
-              {tratar.modo === 'ignorar' && (
-                <div className="form-group"><label>Motivo (opcional)</label><input className="form-control" value={tratar.motivo} onChange={e => setTratar({ ...tratar, motivo: e.target.value })} placeholder="Ex.: transferência entre contas, tarifa, aplicação" /></div>
-              )}
+              <div className="form-group" style={{ marginTop: '14px' }}>
+                <label>{tratar.modo === 'ignorar' ? 'Motivo / observações (opcional)' : 'Observações (opcional)'}</label>
+                <textarea className="form-control" rows="2" value={tratar.obs} onChange={e => setTratar({ ...tratar, obs: e.target.value })}
+                  placeholder={tratar.modo === 'ignorar' ? 'Ex.: transferência entre contas, tarifa, aplicação' : 'Ex.: pago com juros, reembolso a cobrar do cliente, NF a pedir'} />
+                {tratar.modo === 'vincular' && <span className="sub-text">Fica gravada na conta a pagar (substitui a observação que ela já tinha).</span>}
+              </div>
             </div>
             <div className="modal-footer">
               <button type="button" className="btn btn-secondary" onClick={() => setTratar(null)}>Cancelar</button>
               <button type="button" className="btn btn-primary" disabled={salvando} onClick={confirmarTratar}>
                 {salvando ? 'Salvando…' : tratar.modo === 'vincular' ? 'Conciliar' : tratar.modo === 'criar' ? (tratar.dividir ? 'Cadastrar e dividir' : 'Cadastrar como paga') : 'Marcar como não é conta'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {modalObs && (
+        <div className="modal-overlay active">
+          <div className="modal" style={{ width: '520px' }}>
+            <div className="modal-header"><h2>Observações</h2><button type="button" className="close-modal" onClick={() => setModalObs(null)}>&times;</button></div>
+            <div className="modal-body">
+              <p className="sub-text" style={{ marginBottom: '12px' }}>
+                <strong style={{ color: 'var(--secondary)' }}>{modalObs.item.contraparte || modalObs.item.titulo}</strong> · R$ {fmtValor(modalObs.item.valor)} · {fmtData(modalObs.item.data)} · não é conta a pagar
+              </p>
+              <div className="form-group"><label>Motivo / observações</label>
+                <textarea className="form-control" rows="3" value={modalObs.texto} onChange={e => setModalObs({ ...modalObs, texto: e.target.value })} placeholder="Ex.: transferência entre contas, tarifa, aplicação" />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={() => setModalObs(null)}>Cancelar</button>
+              <button type="button" className="btn btn-primary" disabled={salvando} onClick={salvarObsIgnorada}>{salvando ? 'Salvando…' : 'Salvar'}</button>
             </div>
           </div>
         </div>

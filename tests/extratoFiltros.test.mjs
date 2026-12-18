@@ -70,3 +70,12 @@ test('resumoPorCategoria: soma rateio por parte, ignora "não é conta" e entrad
   assert.deepEqual(r.grupos[0].categorias, [{ nome: 'Software e assinaturas', total: 1240 }, { nome: 'Contabilidade', total: 850 }]);
   assert.deepEqual(r.sem_categoria, { total: 352.5, quantidade: 1 });
 });
+
+test('busca: acha pelas observações da conta e da saída "não é conta"', () => {
+  const itens = [
+    { ...ITENS[2], tratamento: { ...ITENS[2].tratamento, conta: { observacao: 'Reembolso a cobrar do cliente' } } },
+    { ...ITENS[5], tratamento: { ...ITENS[5].tratamento, observacao: 'Transferência entre contas' } },
+  ];
+  assert.deepEqual(ids(filtrarExtrato(itens, { busca: 'reembolso' })), ['s1']);
+  assert.deepEqual(ids(filtrarExtrato(itens, { busca: 'transferencia' })), ['s4']);
+});

@@ -2,7 +2,7 @@
 
 // Peças do plano de contas usadas no Extrato e em Contas a pagar (só Administrador; RLS garante no banco):
 //   SelectCategoria  — select agrupado do plano
-//   ModalCategorias  — categoria única ou rateio de uma conta (a soma fecha o total/valor pago)
+//   ModalCategorias  — categoria única ou rateio de uma conta (a soma fecha o total/valor pago) e observações
 //   ModalPlanoContas — criar, renomear e desativar categorias
 import { useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -44,13 +44,14 @@ export function SelectCategoria({ plano, value, onChange, vazio = 'Sem categoria
   );
 }
 
-// conta: { id, favorecido, status, valor, valor_pago, categoria_id }; rateioAtual: [{categoria_id, valor, descricao}]
+// conta: { id, favorecido, status, valor, valor_pago, categoria_id, observacao? }; rateioAtual: [{categoria_id, valor, descricao}]
 // podeRatear: false quando migration_rateio_contas.sql ainda não rodou (só categoria única)
 export function ModalCategorias({ conta, rateioAtual, plano, podeRatear = true, onClose, onSaved }) {
   const total = totalDaConta(conta);
   const [linhas, setLinhas] = useState(() => (rateioAtual?.length
     ? rateioAtual.map(x => ({ categoria_id: x.categoria_id, valor: virgula(x.valor), descricao: x.descricao || '' }))
     : [{ categoria_id: conta.categoria_id || '', valor: virgula(total), descricao: '' }]));
+  const [obs, setObs] = useState(conta.observacao || '');
   const [salvando, setSalvando] = useState(false);
   const linha = (i, campos) => setLinhas(ls => ls.map((l, j) => (j === i ? { ...l, ...campos } : l)));
   const soma = linhas.reduce((t, l) => t + (lerValor(l.valor) || 0), 0);
@@ -61,15 +62,17 @@ export function ModalCategorias({ conta, rateioAtual, plano, podeRatear = true, 
     const preenchidas = linhas.filter(l => l.categoria_id || lerValor(l.valor) > 0);
     setSalvando(true);
     let erro;
+    // só mexe na observação se ela veio com a conta (não apaga a que já existe por engano)
+    const observacao = 'observacao' in conta ? { observacao: obs.trim() || null } : {};
     if (preenchidas.length <= 1) {
-      erro = (await supabase.from('contas_pagar').update({ categoria_id: preenchidas[0]?.categoria_id || null, updated_at: new Date().toISOString() }).eq('id', conta.id)).error?.message;
+      erro = (await supabase.from('contas_pagar').update({ categoria_id: preenchidas[0]?.categoria_id || null, ...observacao, updated_at: new Date().toISOString() }).eq('id', conta.id)).error?.message;
       if (!erro && podeRatear) erro = (await supabase.from('contas_pagar_rateio').delete().eq('conta_id', conta.id)).error?.message;
     } else {
       const r = validarRateio(preenchidas, total, plano, lerValor);
       if (r.erros.length) { setSalvando(false); return alert(r.erros.join('\n')); }
       erro = (await supabase.from('contas_pagar_rateio').delete().eq('conta_id', conta.id)).error?.message
         || (await supabase.from('contas_pagar_rateio').insert(r.itens.map(x => ({ ...x, conta_id: conta.id })))).error?.message
-        || (await supabase.from('contas_pagar').update({ categoria_id: null, updated_at: new Date().toISOString() }).eq('id', conta.id)).error?.message;
+        || (await supabase.from('contas_pagar').update({ categoria_id: null, ...observacao, updated_at: new Date().toISOString() }).eq('id', conta.id)).error?.message;
     }
     setSalvando(false);
     if (erro) return alert('Erro: ' + erro);
@@ -79,7 +82,7 @@ export function ModalCategorias({ conta, rateioAtual, plano, podeRatear = true, 
   return (
     <div className="modal-overlay active">
       <div className="modal" style={{ width: '720px' }}>
-        <div className="modal-header"><h2>Categorias</h2><button type="button" className="close-modal" onClick={onClose}>&times;</button></div>
+        <div className="modal-header"><h2>Categorias e observações</h2><button type="button" className="close-modal" onClick={onClose}>&times;</button></div>
         <div className="modal-body">
           <p className="sub-text" style={{ marginBottom: '12px' }}>
             <strong style={{ color: 'var(--secondary)' }}>{conta.favorecido}</strong> · total {fmt(total)}<br />
@@ -108,6 +111,12 @@ export function ModalCategorias({ conta, rateioAtual, plano, podeRatear = true, 
                   {Math.abs(falta) < 0.01 ? 'Soma fecha com o total ✓' : falta > 0 ? `Faltam ${fmt(falta)}` : `Passou ${fmt(-falta)} do total`}
                 </span>
               )}
+            </div>
+          )}
+          {'observacao' in conta && (
+            <div className="form-group" style={{ marginTop: '14px' }}>
+              <label>Observações</label>
+              <textarea className="form-control" rows="2" value={obs} onChange={e => setObs(e.target.value)} placeholder="Ex.: pago com atraso, reembolso pendente do cliente, nota fiscal a pedir" />
             </div>
           )}
         </div>

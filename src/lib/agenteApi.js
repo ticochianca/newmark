@@ -21,6 +21,19 @@ export function verificarChave(request) {
   return null;
 }
 
+// Conciliação de contas a pagar (/api/agente/contas-pagar/conciliacao).
+// Padrão: a mesma chave do Teco (OPENCLAW_API_KEY). Se OPENCLAW_CONCILIACAO_API_KEY estiver configurada, a rota passa
+// a exigir só ela (permissão própria) e a chave geral recebe 403.
+export function verificarChaveConciliacao(request) {
+  const propria = process.env.OPENCLAW_CONCILIACAO_API_KEY;
+  if (!propria) return verificarChave(request);
+  const recebida = Buffer.from((request.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''));
+  const igual = (chave) => { const b = Buffer.from(chave || ''); return b.length > 0 && recebida.length === b.length && timingSafeEqual(recebida, b); };
+  if (igual(propria)) return null;
+  if (igual(process.env.OPENCLAW_API_KEY)) return Response.json({ error: 'essa operação exige a permissão de conciliação (chave própria)' }, { status: 403 });
+  return Response.json({ error: 'não autorizado' }, { status: 401 });
+}
+
 export const hojeISO = () => new Date().toISOString().split('T')[0];
 
 // Minúsculas e sem acento, para casar "caribe" com "Caribé"

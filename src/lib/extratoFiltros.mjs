@@ -34,6 +34,7 @@ export function interpretarBusca(busca) {
 
 const textoDo = (i) => norm([
   i.contraparte, i.titulo, i.descricao, i.tipo_transacao, i.tratamento?.texto,
+  i.tratamento?.observacao, i.tratamento?.conta?.observacao,
   i.tratamento?.parcela?.cliente, i.tratamento?.parcela?.servico, i.tratamento?.parcela?.nf && `nf ${i.tratamento.parcela.nf}`,
   ...(i.categorias || []).flatMap(c => [c.grupo, c.nome, c.descricao]),
 ].filter(Boolean).join(' | '));
@@ -52,7 +53,7 @@ export function valorNoFiltro(item, categoria) {
 }
 
 export const ATALHOS = {
-  pendencias: { label: 'Pendências', title: 'Entradas sem parcela e saídas sem conta a pagar', fn: (i) => PENDENTES.includes(i.tratamento?.status) },
+  pendencias: { label: 'Pendências', title: 'Entradas sem parcela, saídas sem conta a pagar e conciliações a revisar (estorno)', fn: (i) => PENDENTES.includes(i.tratamento?.status) || !!i.tratamento?.revisao },
   sem_categoria: { label: 'Saídas sem categoria', title: 'Saídas que ainda não têm categoria (com ou sem conta a pagar)', fn: (i) => i.tipo === 'saida' && i.tratamento?.status !== 'nao_e_conta' && !i.categorias?.length },
   rateadas: { label: 'Divididas', title: 'Saídas rateadas em várias categorias', fn: (i) => (i.categorias || []).length > 1 },
   conciliadas: { label: 'Conciliadas', title: 'Entradas ligadas a parcela e saídas ligadas a conta a pagar', fn: (i) => ['vinculado', 'conta'].includes(i.tratamento?.status) },

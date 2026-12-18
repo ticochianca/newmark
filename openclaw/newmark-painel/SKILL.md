@@ -40,7 +40,7 @@ Os dois grupos abaixo são exceções: neles ninguém precisa marcar o Teco.
 ## Como chamar
 
 Todas as chamadas vão para `https://newmark-app.vercel.app/api/agente/...` com o cabeçalho
-`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH), `propostas` (POST), `clientes` (POST/PATCH), `vincular-documentos` (POST), `contratos-aprovacao` (POST), `reembolsos` (POST/PATCH), `encerrar-contrato` (POST) e `contas-pagar` (POST/PATCH) gravam algo. Exemplo:
+`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH), `propostas` (POST), `clientes` (POST/PATCH), `vincular-documentos` (POST), `contratos-aprovacao` (POST), `reembolsos` (POST/PATCH), `encerrar-contrato` (POST), `contas-pagar` (POST/PATCH) e `contas-pagar/conciliacao` (POST) gravam algo. Exemplo:
 
 ```bash
 curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.app/api/agente/cliente?q=vais"
@@ -83,6 +83,7 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Cliente encerrou o contrato | `GET/POST encerrar-contrato` (ver **Encerrar contrato**) |
 | Chegou boleto / fatura / cobrança (WhatsApp ou e-mail) | `POST contas-pagar` (ver **Contas a pagar**) |
 | Thiago mandou comprovante de pagamento | `GET contas-pagar?valor=…` → `PATCH contas-pagar` (ver **Contas a pagar**) |
+| Conferir/dar baixa de contas já pagas pelo extrato do Inter | `GET contas-pagar/conciliacao` → `POST` só nas `confirmavel` (ver **Baixa pelo extrato**) |
 | O que vence / o que falta pagar? | `GET contas-pagar` (+ `?status=`, `?q=`, `?de=&ate=`) |
 | Trocar categoria de uma conta / dividir em várias (cartão, reembolso) / ver plano de contas | `PATCH contas-pagar` `acao=categorizar` (`categoria` ou `rateio`) / `GET contas-pagar?categorias=1` |
 | Quais pendências / tarefas estão abertas? | `GET pendencias` (+ `?q=cliente`, `?mes=`) |
@@ -403,7 +404,8 @@ Você identifica contas a pagar em dois lugares e **nunca cadastra sem o "ok" do
 
 **1. Leia a conta** e extraia: favorecido (quem recebe), CNPJ/CPF dele, valor, vencimento, forma (boleto, Pix,
 débito automático, transferência), **linha digitável** (boleto: copie os 47/48 dígitos do PDF; é o que faz a
-conciliação ser exata) ou chave Pix, e uma descrição curta ("Honorários contábeis — dezembro"). Se algo não estiver
+conciliação ser exata) ou chave Pix (se vier um **Pix copia e cola**, mande o texto inteiro em `pix_copia_cola`: o
+painel tira dele o txid da cobrança, que permite a baixa automática), e uma descrição curta ("Honorários contábeis — dezembro"). Se algo não estiver
 claro, deixe em branco e pergunte.
 
 **Categoria (plano de contas):** antes de mandar ao Thiago, consulte
@@ -453,7 +455,8 @@ curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" \
   `valor_atualizado` ou um erro pedindo `confirmado_por`, é conta nova: siga os passos 2 e 3.
 
 **Comprovante** (o Thiago te manda o comprovante de um pagamento):
-1. Leia do comprovante: valor, data do pagamento e favorecido.
+1. Leia do comprovante: valor, data do pagamento e favorecido. Se for **Pix**, copie também o **ID da transação /
+   endToEndId** (32 caracteres começando com `E`, ex.: `E00416968202612181200…`).
 2. `GET contas-pagar?valor=850,00&data=2026-12-18&q=<favorecido>` → `candidatas` (as mais prováveis primeiro;
    `mesmo_valor: true` é o melhor sinal).
 3. Confirme: "É o pagamento de *Mota e Carvalho — R$ 850,00 (venc. 20/12)*? Vou marcar como paga em 18/12,
@@ -464,8 +467,10 @@ curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" \
 curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" \
   "https://newmark-app.vercel.app/api/agente/contas-pagar" \
   -F "id=<id>" -F "data_pagamento=2026-12-18" -F "valor_pago=850,00" -F "confirmado_por=Thiago" \
+  -F "pix_e2e=E00416968202612181200xxxxxxxxxxx" \
   -F "comprovante=@/caminho/do/comprovante.pdf"
 ```
+   (`pix_e2e` só no Pix; é o que liga o pagamento à conta na baixa pelo extrato.)
 5. `pago: true` → "Registrado ✅ — paga em 18/12". Se `conciliada: true`, acrescente "e já conciliada com o extrato do
    Inter"; senão, "a conciliação acontece quando o pagamento aparecer no extrato". `ja_conciliado: true` → já estava.
 
@@ -497,10 +502,32 @@ Se for recorrente e ele quiser para os próximos meses também, acrescente `"rec
 
 **Cancelar** (só com o "ok" do Thiago): `PATCH contas-pagar` com `{"id":"<id>","acao":"cancelar","confirmado_por":"Thiago","motivo":"…"}`.
 
-**Conciliação:** é automática, todo dia, com as saídas do extrato do Inter (boleto pelo código de barras; Pix pelo
-valor, data e CNPJ). O que for ambíguo ou sair do banco sem programação o Thiago resolve na tela *Extrato* do
-painel (botão "Tratar" na saída), onde também ficam as categorias e o plano de contas. Você não concilia
-manualmente. Extrato e contas a pagar são assunto só do Thiago: não comente valores, saídas ou categorias em grupos
+**Conciliação:** roda todo dia com as saídas do extrato do Inter. O que for ambíguo ou sair do banco sem programação
+o Thiago resolve na tela *Extrato* do painel (botão "Tratar" na saída), onde também ficam as categorias e o plano de
+contas.
+
+**Baixa pelo extrato** (`contas-pagar/conciliacao`). Só **registra** um pagamento
+que já saiu da conta: nunca paga, autoriza ou agenda nada.
+1. `GET contas-pagar/conciliacao` (padrão: últimos 30 dias; `?de=&ate=` até 89 dias; `?conta_id=`; `?situacao=`;
+   `?pagina=&por_pagina=`). Cada item traz `conta_id`, `situacao`, `transacao_id`, `data_liquidacao`,
+   `valor_centavos`, `meio_pagamento`, `motivo`/`motivo_texto`; a resposta traz `extrato_atualizado_em`.
+   - `confirmavel` → boleto com código de barras e valor exatos, ou Pix com endToEndId/txid e valor exatos, uma só
+     saída e uma só conta. **Pode dar baixa sem perguntar.**
+   - `ambigua` → só nome/CNPJ/valor/data batem, juros, pagamento parcial, estorno ou mais de um candidato. **Não dê
+     baixa**: diga ao Thiago que está em *Extrato → Tratar*.
+   - `sem_correspondencia` → ainda não apareceu no extrato. `ja_conciliada` → nada a fazer; se vier `revisao`
+     (ex.: estornada), avise o Thiago.
+2. Para cada `confirmavel`, mande **só** os dois IDs (data e valor vêm do extrato):
+```bash
+curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "X-Executado-Por: Teco" \
+  -H "Content-Type: application/json" "https://newmark-app.vercel.app/api/agente/contas-pagar/conciliacao" \
+  -d '{"conta_id":"<conta_id>","transacao_id":"<transacao_id>"}'
+```
+3. `201 conciliada` → avise o Thiago no privado: "Baixa pelo extrato ✅ — *Mota e Carvalho*, R$ 850,00 em 18/12".
+   `200 ja_conciliada` → já estava (repetir não duplica). `409 conflito` ou `422 recusada` → não insista; diga que
+   ficou para *Extrato → Tratar* com o `motivo_texto`.
+
+Extrato e contas a pagar são assunto só do Thiago: não comente valores, saídas ou categorias em grupos
 nem com outras pessoas da equipe (quem manda um boleto recebe só a confirmação de que foi recebido/programado).
 
 ## Cadastrar cliente novo (sem contrato)

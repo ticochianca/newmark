@@ -56,7 +56,7 @@ export async function GET(request) {
   // Saídas: conta a pagar conciliada (+ categoria/rateio) ou marcada como "não é conta". Tolera tabelas ainda não criadas.
   const idsSaida = transacoes.filter(t => t.tipoOperacao !== 'C').map(t => t.idTransacao);
   const [{ data: contas }, { data: ignoradas }, { data: plano }, { data: abertas }, historico] = await Promise.all([
-    idsSaida.length ? supabaseAdmin.from('contas_pagar').select('id, extrato_id, favorecido, descricao, categoria_id, metodo_conciliacao, status, valor, valor_pago').in('extrato_id', idsSaida) : { data: [] },
+    idsSaida.length ? supabaseAdmin.from('contas_pagar').select('id, extrato_id, favorecido, descricao, observacao, categoria_id, metodo_conciliacao, status, valor, valor_pago').in('extrato_id', idsSaida) : { data: [] },
     idsSaida.length ? supabaseAdmin.from('extrato_saidas_ignoradas').select('extrato_id, motivo').in('extrato_id', idsSaida) : { data: [] },
     supabaseAdmin.from('plano_contas').select('id, grupo, nome, ativo'),
     supabaseAdmin.from('contas_pagar').select('*').in('status', ['Programado', 'Pago']).is('extrato_id', null),
@@ -65,6 +65,11 @@ export async function GET(request) {
   const { data: rateios } = contas?.length
     ? await supabaseAdmin.from('contas_pagar_rateio').select('conta_id, categoria_id, valor, descricao').in('conta_id', contas.map(c => c.id))
     : { data: [] };
+  // Conciliações marcadas para revisão (ex.: estorno depois de conciliar); coluna de migration_conciliacao_agente.sql
+  const { data: revisoes } = contas?.length
+    ? await supabaseAdmin.from('contas_pagar').select('id, revisao_conciliacao').in('id', contas.map(c => c.id)).not('revisao_conciliacao', 'is', null)
+    : { data: [] };
+  const revisaoPorConta = Object.fromEntries((revisoes || []).map(x => [x.id, x.revisao_conciliacao]));
   const contaPorExtrato = Object.fromEntries((contas || []).map(c => [c.extrato_id, c]));
   const ignoradaPorId = Object.fromEntries((ignoradas || []).map(x => [x.extrato_id, x]));
   const catPorId = Object.fromEntries((plano || []).map(c => [c.id, c]));
@@ -82,7 +87,7 @@ export async function GET(request) {
     .filter(x => x.forca > 0)
     .sort((a, b) => b.forca - a.forca || Math.abs(Date.parse(a.c.vencimento) - Date.parse(saida.data)) - Math.abs(Date.parse(b.c.vencimento) - Date.parse(saida.data)))
     .slice(0, 5)
-    .map(({ c }) => ({ id: c.id, favorecido: c.favorecido, descricao: c.descricao, valor: Number(c.valor), vencimento: c.vencimento, status: c.status }));
+    .map(({ c }) => ({ id: c.id, favorecido: c.favorecido, descricao: c.descricao, valor: Number(c.valor), vencimento: c.vencimento, status: c.status, observacao: c.observacao || '' }));
   const bolPorNosso = Object.fromEntries((bols || []).map(x => [x.nosso_numero, x]));
 
   const descParcela = (p) => p && ({
@@ -119,9 +124,10 @@ export async function GET(request) {
         item.categorias = categoriasDa(conta, item.valor);
         item.tratamento = {
           status: 'conta', texto: [conta.favorecido, conta.descricao].filter(Boolean).join(' · '), metodo: conta.metodo_conciliacao,
-          conta: { id: conta.id, favorecido: conta.favorecido, descricao: conta.descricao, status: conta.status, valor: Number(conta.valor), valor_pago: conta.valor_pago != null ? Number(conta.valor_pago) : null, categoria_id: conta.categoria_id },
+          conta: { id: conta.id, favorecido: conta.favorecido, descricao: conta.descricao, status: conta.status, valor: Number(conta.valor), valor_pago: conta.valor_pago != null ? Number(conta.valor_pago) : null, categoria_id: conta.categoria_id, observacao: conta.observacao || '' },
+          revisao: revisaoPorConta[conta.id] || null,
         };
-      } else if (ign) item.tratamento = { status: 'nao_e_conta', texto: ign.motivo ? `Não é conta a pagar: ${ign.motivo}` : 'Não é conta a pagar' };
+      } else if (ign) item.tratamento = { status: 'nao_e_conta', texto: 'Não é conta a pagar', observacao: ign.motivo || '' };
       else {
         const saida = normalizarSaida(t);
         const sugerida = sugerirCategoria(historico, { favorecido: saida.favorecido, favorecido_doc: saida.doc });

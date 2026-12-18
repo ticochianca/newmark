@@ -8,19 +8,22 @@
 //         Se for a guia de uma conta com valor estimado (ex.: DAS da recorrente) do mesmo favorecido e mês,
 //         atualiza essa conta com o valor real — sem precisar de confirmado_por — e devolve { valor_atualizado: true }.
 //         { favorecido, valor, vencimento, forma: boleto|pix|debito|transferencia|outro, descricao?, favorecido_doc?,
-//           codigo_barras?, pix_chave?, categoria? (nome ou id do plano de contas; sem ela usa a sugerida), solicitado_por, confirmado_por,
+//           codigo_barras?, pix_chave?, pix_copia_cola? (extrai o txid), pix_txid?, categoria? (nome ou id do plano de contas; sem ela usa a sugerida), solicitado_por, confirmado_por,
 //           recorrente?: true, dia_vencimento?, valor_variavel?, fim? }   ← recorrente: gera os próximos meses
 //         rateio?: [{ categoria, valor, descricao? }]  ← fatura de cartão/reembolso em várias categorias; a soma fecha o valor
 //         (em multipart, mande rateio como texto JSON). Com rateio, não mande "categoria".
 //
 //   PATCH /api/agente/contas-pagar — comprovante recebido: marca como paga, aguardando conciliação
-//         { id, data_pagamento, valor_pago?, confirmado_por } (+ comprovante em "comprovante")
+//         { id, data_pagamento, valor_pago?, pix_e2e?, confirmado_por } (+ comprovante em "comprovante")
+//         pix_e2e/pix_txid: identificador do Pix (E2E do comprovante; txid da cobrança) — permite a baixa automática em
+//         /api/agente/contas-pagar/conciliacao
 //         { id, acao: "cancelar", confirmado_por, motivo? }
 //         { id, acao: "categorizar", categoria, confirmado_por, recorrencia?: true }  ← recorrencia: vale para os próximos meses
 //         { id, acao: "categorizar", rateio: [{ categoria, valor, descricao? }], confirmado_por }  ← divide em várias categorias
 import { supabaseAdmin, verificarChave, normalizar, lerValor } from '@/lib/agenteApi';
 import { lerPedido, validarArquivo, salvarArquivo } from '@/lib/pedidoArquivo';
 import { digitos, paraCodigoBarras, acharEstimativa, mesmoNome, resolverCategoria, sugerirCategoria, validarRateio, totalDaConta } from '@/lib/contasPagar.mjs';
+import { txidDoPixCopiaECola, e2eValido, txidValido } from '@/lib/conciliacaoAgente.mjs';
 import { conciliarContasPagar, gerarRecorrencias, tabelasProntas, carregarPlano, historicoCategorias, carregarRateios, salvarRateio } from '@/lib/contasPagarSync';
 
 const FORMAS = ['boleto', 'pix', 'debito', 'transferencia', 'outro'];
@@ -29,6 +32,17 @@ const dataValida = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !Number
 const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Recife' });
 const dias = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
 const verdadeiro = (v) => v === true || v === 'true' || v === '1' || v === 1;
+
+// Identificadores Pix opcionais { pix_e2e?, pix_txid? } (colunas de migration_conciliacao_agente.sql); erros na lista
+function lerIdsPix(b, erros) {
+  const out = {};
+  const e2e = String(b.pix_e2e || '').trim();
+  if (e2e) { if (e2eValido(e2e)) out.pix_e2e = e2e; else erros.push('pix_e2e inválido (endToEndId do comprovante: E + 31 letras/números)'); }
+  const txid = String(b.pix_txid || '').trim() || (b.pix_copia_cola ? txidDoPixCopiaECola(b.pix_copia_cola) : '');
+  if (txid) { if (txidValido(txid)) out.pix_txid = txid; else erros.push('pix_txid inválido (1 a 35 letras/números)'); }
+  return out;
+}
+const erroColunaPix = (msg) => /pix_e2e|pix_txid/.test(msg || '') ? 'identificador Pix ainda não está ativo (falta rodar migration_conciliacao_agente.sql)' : msg;
 
 const nomeCategoria = (cat) => (cat ? `${cat.grupo} > ${cat.nome}` : null);
 // rateio chega como array (JSON) ou texto JSON (multipart); undefined se não veio
@@ -118,6 +132,7 @@ export async function POST(request) {
   const dia = Number(b.dia_vencimento || String(b.vencimento || '').slice(8, 10));
   if (recorrente && !(dia >= 1 && dia <= 31)) erros.push('dia_vencimento (1–31) é obrigatório para conta recorrente');
   if (b.fim && !dataValida(b.fim)) erros.push('fim deve ser YYYY-MM-DD');
+  const idsPix = lerIdsPix(b, erros);
   const erroArq = validarArquivo(doc, 'documento');
   if (erroArq) erros.push(erroArq);
   const plano = await carregarPlano(supabaseAdmin);
@@ -196,8 +211,9 @@ export async function POST(request) {
     favorecido: b.favorecido.trim(), favorecido_doc: digitos(b.favorecido_doc) || null, descricao: (b.descricao || '').trim() || null,
     valor, vencimento: b.vencimento, forma, codigo_barras: codigo, pix_chave: (b.pix_chave || '').trim() || null,
     recorrencia_id: recorrenciaId, origem: 'teco', ...comCategoria(null), solicitado_por: b.solicitado_por.trim(), confirmado_por: b.confirmado_por.trim(),
+    ...idsPix,
   }).select('id').single();
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) return Response.json({ error: erroColunaPix(error.message) }, { status: 500 });
 
   let aviso;
   if (rateio) { try { await salvarRateio(supabaseAdmin, nova.id, rateio); } catch (e) { aviso = 'conta cadastrada, mas o rateio não foi salvo: ' + e.message; } }
@@ -263,14 +279,17 @@ export async function PATCH(request) {
   const valorPago = b.valor_pago != null && b.valor_pago !== '' ? lerValor(b.valor_pago) : Number(conta.valor);
   if (!(valorPago > 0)) return Response.json({ error: 'valor_pago inválido' }, { status: 400 });
 
-  const campos = { status: 'Pago', data_pagamento: b.data_pagamento, valor_pago: valorPago, confirmado_por: b.confirmado_por.trim(), updated_at: new Date().toISOString() };
+  const errosPix = [];
+  const idsPix = lerIdsPix(b, errosPix);
+  if (errosPix.length) return Response.json({ error: errosPix.join('; ') }, { status: 400 });
+  const campos = { status: 'Pago', data_pagamento: b.data_pagamento, valor_pago: valorPago, confirmado_por: b.confirmado_por.trim(), updated_at: new Date().toISOString(), ...idsPix };
   if (conta.valor_estimado) Object.assign(campos, { valor: valorPago, valor_estimado: false });
   if (comp) {
     try { campos.comprovante_url = await salvarArquivo(supabaseAdmin, `contas-pagar/${conta.id}/comprovante`, comp); }
     catch (e) { return Response.json({ error: 'não consegui salvar o comprovante: ' + e.message }, { status: 500 }); }
   }
   const { error } = await supabaseAdmin.from('contas_pagar').update(campos).eq('id', conta.id).neq('status', 'Conciliado');
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) return Response.json({ error: erroColunaPix(error.message) }, { status: 500 });
 
   // Tenta conciliar na hora (o pagamento costuma já estar no extrato)
   let conciliada = false;
