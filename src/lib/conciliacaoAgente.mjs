@@ -11,8 +11,12 @@
 //       Pix    → endToEndId (do comprovante) ou txid (da cobrança/QR) igual ao gravado na conta;
 //   • valor exato (centavo a centavo), sem juros/multa, e conta com valor que não é estimativa;
 //   • correspondência única: a conta tem uma única saída assim e essa saída só serve para essa conta.
-// Só nome, CNPJ, chave Pix, valor ou data coincidindo, juros, pagamento parcial ou mais de um candidato → "ambigua"
-// (revisão em Extrato → Tratar).
+// "muito_provavel" (não dá baixa; vira sugestão para o Thiago confirmar em Contas a pagar) quando há UM único
+// candidato, que só serve para essa conta, e:
+//   • o identificador confere mas houve juros/multa, a saída foi maior ou o valor da conta ainda é estimativa; ou
+//   • sem identificador, valor exato + data na janela + CNPJ, chave Pix ou nome do favorecido iguais.
+// Pagamento parcial, estorno, mais de um candidato ou só valor/data → "ambigua" (revisão em Extrato → Tratar).
+// Uma saída que o Thiago recusou para a conta (sugestoes_recusadas) nunca volta a ser candidata dela.
 import { normalizarSaida, paraCodigoBarras, indicio, digitos, mesmoNome } from './contasPagar.mjs';
 
 export const centavos = (v) => Math.round(Number(v || 0) * 100);
@@ -23,7 +27,7 @@ export const meioPagamento = (tipoTransacao) => MEIO[tipoTransacao] || 'outro';
 const aberta = (c) => ['Programado', 'Pago'].includes(c.status) && !c.extrato_id;
 const valorEsperado = (c) => Number(c.status === 'Pago' && c.valor_pago ? c.valor_pago : c.valor);
 
-export const SITUACOES = ['confirmavel', 'ambigua', 'sem_correspondencia', 'ja_conciliada'];
+export const SITUACOES = ['confirmavel', 'muito_provavel', 'ambigua', 'sem_correspondencia', 'ja_conciliada'];
 export const MOTIVOS = {
   codigo_barras: 'código de barras e valor exatos',
   pix_end_to_end: 'endToEndId do Pix e valor exatos',
@@ -38,7 +42,17 @@ export const MOTIVOS = {
   saida_disputada: 'a mesma saída corresponde a mais de uma conta',
   mais_de_um_candidato: 'mais de uma saída pode ser essa conta',
   conciliada: 'já conciliada',
+  sugestao_recusada: 'o Thiago já disse que essa saída não é essa conta',
 };
+
+// Motivos que, com candidato único e exclusivo, tornam a correspondência "muito provável"
+const PROVAVEIS = new Set(['juros_ou_multa', 'valor_maior', 'valor_estimado']);
+export function muitoProvavel(m) {
+  if (!m || m.forte) return false;
+  if (PROVAVEIS.has(m.motivo)) return true;
+  return m.motivo === 'sem_identificador' && (m.coincidencias || []).some(x => ['cnpj', 'chave_pix', 'nome'].includes(x));
+}
+const recusadas = (c) => new Set(Array.isArray(c.sugestoes_recusadas) ? c.sugestoes_recusadas : []);
 
 // ---- Pix copia e cola (BR Code): txid do campo 62/05 (QR estático); "***" = sem txid ----
 function lerTLV(s) {
@@ -117,7 +131,7 @@ export function correspondencia(saida, conta, estorno = null) {
 }
 
 const transacaoDe = (s) => ({ transacao_id: s.extrato_id, data_liquidacao: s.data, valor_centavos: centavos(s.valor), meio_pagamento: meioPagamento(s.tipo) });
-const contaResumo = (c) => ({ favorecido: c.favorecido, descricao: c.descricao || null, vencimento: c.vencimento, valor_centavos: centavos(c.valor), status: c.status });
+const contaResumo = (c) => ({ favorecido: c.favorecido, descricao: c.descricao || null, vencimento: c.vencimento, valor_centavos: centavos(c.valor), status: c.status, observacao: c.observacao || null });
 
 // Classifica cada conta.
 //   contas: contas em aberto (todas — a unicidade é verificada contra todas) + as já vinculadas que interessam
@@ -135,14 +149,17 @@ export function avaliarConciliacao({ contas, transacoes, ignoradas = [] }) {
 
   const porConta = new Map();
   const fortesPorSaida = new Map();
+  const contasPorSaida = new Map(); // quantas contas em aberto cada saída poderia ser (qualquer correspondência)
   for (const c of contas.filter(aberta)) {
-    const ms = livres.map(s => ({ s, m: correspondencia(s, c, estornos.get(s.extrato_id)) })).filter(x => x.m);
+    const nao = recusadas(c);
+    const ms = livres.filter(s => !nao.has(s.extrato_id)).map(s => ({ s, m: correspondencia(s, c, estornos.get(s.extrato_id)) })).filter(x => x.m);
     porConta.set(c.id, ms);
+    ms.forEach(x => contasPorSaida.set(x.s.extrato_id, (contasPorSaida.get(x.s.extrato_id) || 0) + 1));
     ms.filter(x => x.m.forte).forEach(x => fortesPorSaida.set(x.s.extrato_id, (fortesPorSaida.get(x.s.extrato_id) || 0) + 1));
   }
 
   return contas.map(c => {
-    const base = { conta_id: c.id, conta: contaResumo(c), transacao_id: null, data_liquidacao: null, valor_centavos: null, meio_pagamento: null, candidatos: [], revisao: null };
+    const base = { conta_id: c.id, conta: contaResumo(c), transacao_id: null, data_liquidacao: null, valor_centavos: null, meio_pagamento: null, candidatos: [], revisao: null, sugestao: aberta(c) ? c.sugestao_conciliacao || null : null };
     if (c.extrato_id) {
       const s = saidaPorId.get(c.extrato_id);
       const est = s ? estornos.get(s.extrato_id) : null;
@@ -160,6 +177,11 @@ export function avaliarConciliacao({ contas, transacoes, ignoradas = [] }) {
       return { ...base, situacao: 'confirmavel', motivo: fortes[0].m.motivo, ...transacaoDe(fortes[0].s) };
     }
     if (!ms.length) return { ...base, situacao: 'sem_correspondencia', motivo: 'nenhuma saída corresponde' };
+    const unico = ms.length === 1 && !fortes.length && contasPorSaida.get(ms[0].s.extrato_id) === 1 && !fortesPorSaida.get(ms[0].s.extrato_id);
+    if (unico && muitoProvavel(ms[0].m)) {
+      const m = ms[0].m;
+      return { ...base, situacao: 'muito_provavel', motivo: m.motivo, ...transacaoDe(ms[0].s), ...(m.coincidencias ? { coincidencias: m.coincidencias } : {}) };
+    }
     const motivo = fortes.length > 1 ? 'mais_de_uma_saida'
       : fortes.length === 1 ? 'saida_disputada'
         : ms.length > 1 ? 'mais_de_um_candidato' : ms[0].m.motivo;
@@ -170,7 +192,8 @@ export function avaliarConciliacao({ contas, transacoes, ignoradas = [] }) {
   });
 }
 
-// Decide o que fazer com POST { conta_id, transacao_id }. A gravação em si (função SQL) revalida tudo sob trava.
+// Decide o que fazer com POST { conta_id, transacao_id }: conciliar (baixa), sugerir (muito provável: fica para o
+// Thiago confirmar), ja_sugerida, ja_conciliada, conflito ou recusar. A gravação em si (função SQL) revalida tudo sob trava.
 //   conta: a conta (ou null); vinculoDaTransacao: id da conta que já usa a transação (ou null);
 //   ignorada: transação marcada como "não é conta"; avaliacao: item de avaliarConciliacao para a conta (ou null)
 export function planejarBaixa({ conta, transacaoId, vinculoDaTransacao = null, ignorada = false, avaliacao = null }) {
@@ -180,14 +203,18 @@ export function planejarBaixa({ conta, transacaoId, vinculoDaTransacao = null, i
   if (vinculoDaTransacao && vinculoDaTransacao !== conta.id) return { acao: 'conflito', motivo: 'a transação já está vinculada a outra conta' };
   if (ignorada) return { acao: 'conflito', motivo: 'a transação foi marcada como "não é conta a pagar" no Extrato' };
   if (!['Programado', 'Pago'].includes(conta.status)) return { acao: 'recusar', status: 409, motivo: `a conta está "${conta.status}"` };
+  if (recusadas(conta).has(transacaoId)) return { acao: 'recusar', status: 422, situacao: 'ambigua', motivo: 'sugestao_recusada' };
   if (!avaliacao) return { acao: 'recusar', status: 422, motivo: 'transação não encontrada entre as saídas do extrato' };
+  if (avaliacao.situacao === 'muito_provavel' && avaliacao.transacao_id === transacaoId) {
+    return conta.sugestao_conciliacao?.transacao_id === transacaoId ? { acao: 'ja_sugerida' } : { acao: 'sugerir' };
+  }
   if (avaliacao.situacao !== 'confirmavel') return { acao: 'recusar', status: 422, situacao: avaliacao.situacao, motivo: avaliacao.motivo };
   if (avaliacao.transacao_id !== transacaoId) return { acao: 'recusar', status: 422, situacao: 'ambigua', motivo: 'a saída que corresponde a essa conta é outra transação' };
   return { acao: 'conciliar' };
 }
 
 // Ordena (o que pede ação primeiro) e pagina
-const ORDEM = { confirmavel: 0, ambigua: 1, sem_correspondencia: 2, ja_conciliada: 3 };
+const ORDEM = { confirmavel: 0, muito_provavel: 1, ambigua: 2, sem_correspondencia: 3, ja_conciliada: 4 };
 export function paginar(itens, { pagina = 1, porPagina = 50 } = {}) {
   const ord = [...itens].sort((a, b) => ORDEM[a.situacao] - ORDEM[b.situacao] || String(a.conta.vencimento).localeCompare(String(b.conta.vencimento)));
   const total = ord.length, totalPaginas = Math.max(1, Math.ceil(total / porPagina));

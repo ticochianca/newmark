@@ -200,3 +200,14 @@ test('totalDaConta: valor pago quando paga, senão o valor', () => {
   assert.equal(totalDaConta({ status: 'Programado', valor: '10', valor_pago: null }), 10);
   assert.equal(totalDaConta({ status: 'Conciliado', valor: '10', valor_pago: '12.5' }), 12.5);
 });
+
+test('novaObservacao: substitui, apaga, acrescenta sem duplicar e corta no limite', async () => {
+  const { novaObservacao, OBS_MAX } = await import('../src/lib/contasPagar.mjs');
+  assert.equal(novaObservacao('antiga', ' nova '), 'nova');
+  assert.equal(novaObservacao('antiga', ''), null);
+  assert.equal(novaObservacao(null, 'pago com juros', { acrescentar: true }), 'pago com juros');
+  assert.equal(novaObservacao('NF pedida', 'pago com juros', { acrescentar: true }), 'NF pedida — pago com juros');
+  assert.equal(novaObservacao('NF pedida — pago com juros', 'pago com juros', { acrescentar: true }), 'NF pedida — pago com juros');
+  assert.equal(novaObservacao('NF pedida', '  ', { acrescentar: true }), 'NF pedida');
+  assert.equal(novaObservacao(null, 'x'.repeat(OBS_MAX + 50)).length, OBS_MAX);
+});

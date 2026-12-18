@@ -83,8 +83,9 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Cliente encerrou o contrato | `GET/POST encerrar-contrato` (ver **Encerrar contrato**) |
 | Chegou boleto / fatura / cobrança (WhatsApp ou e-mail) | `POST contas-pagar` (ver **Contas a pagar**) |
 | Thiago mandou comprovante de pagamento | `GET contas-pagar?valor=…` → `PATCH contas-pagar` (ver **Contas a pagar**) |
-| Conferir/dar baixa de contas já pagas pelo extrato do Inter | `GET contas-pagar/conciliacao` → `POST` só nas `confirmavel` (ver **Baixa pelo extrato**) |
+| Conferir/dar baixa de contas já pagas pelo extrato do Inter | `GET contas-pagar/conciliacao` → `POST` nas `confirmavel` (baixa) e `muito_provavel` (sugestão) (ver **Baixa pelo extrato**) |
 | O que vence / o que falta pagar? | `GET contas-pagar` (+ `?status=`, `?q=`, `?de=&ate=`) |
+| Anotar / corrigir a observação de uma conta (inclusive já paga ou conciliada) | `PATCH contas-pagar` `acao=observacao` (ver **Observações**) |
 | Trocar categoria de uma conta / dividir em várias (cartão, reembolso) / ver plano de contas | `PATCH contas-pagar` `acao=categorizar` (`categoria` ou `rateio`) / `GET contas-pagar?categorias=1` |
 | Quais pendências / tarefas estão abertas? | `GET pendencias` (+ `?q=cliente`, `?mes=`) |
 | "Anota que…", "lança como pendência…", tarefa identificada na conversa | `POST pendencias` (ver **Pendências**) |
@@ -470,7 +471,8 @@ curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" \
   -F "pix_e2e=E00416968202612181200xxxxxxxxxxx" \
   -F "comprovante=@/caminho/do/comprovante.pdf"
 ```
-   (`pix_e2e` só no Pix; é o que liga o pagamento à conta na baixa pelo extrato.)
+   (`pix_e2e` só no Pix; é o que liga o pagamento à conta na baixa pelo extrato. Algo a registrar — "pago com
+   juros", "reembolso a cobrar do cliente" — vai em `-F "observacao=…"`: é acrescentado às observações da conta.)
 5. `pago: true` → "Registrado ✅ — paga em 18/12". Se `conciliada: true`, acrescente "e já conciliada com o extrato do
    Inter"; senão, "a conciliação acontece quando o pagamento aparecer no extrato". `ja_conciliado: true` → já estava.
 
@@ -500,6 +502,15 @@ Se o `PATCH` de pagamento vier com `aviso` sobre o rateio (pagou valor diferente
 Se for recorrente e ele quiser para os próximos meses também, acrescente `"recorrencia": true`. O id vem de
 `GET contas-pagar` (cada item traz `categoria`). Pedido do Thiago já é o "ok".
 
+**Observações** — anotações livres da conta ("pago com juros", "NF a pedir", "reembolso a cobrar do cliente").
+No cadastro, mande `observacao` junto no `POST`. Para uma conta que já existe (a pagar, paga, conciliada ou
+cancelada), use o `id` de `GET contas-pagar` (cada item traz `observacao`) e:
+- acrescentar ao que já existe: `{"id":"<id>","acao":"observacao","observacao":"reembolso a cobrar da Caribé","acrescentar":true,"confirmado_por":"Thiago"}`
+- trocar o texto inteiro: `{"id":"<id>","acao":"observacao","observacao":"texto novo","confirmado_por":"Thiago"}`
+  (texto vazio apaga).
+Prefira **acrescentar**; só substitua quando o Thiago pedir para corrigir ou apagar. Pedido do Thiago já é o "ok".
+A resposta traz `observacao_anterior` e `observacao`: confirme a ele em uma linha.
+
 **Cancelar** (só com o "ok" do Thiago): `PATCH contas-pagar` com `{"id":"<id>","acao":"cancelar","confirmado_por":"Thiago","motivo":"…"}`.
 
 **Conciliação:** roda todo dia com as saídas do extrato do Inter. O que for ambíguo ou sair do banco sem programação
@@ -513,19 +524,27 @@ que já saiu da conta: nunca paga, autoriza ou agenda nada.
    `valor_centavos`, `meio_pagamento`, `motivo`/`motivo_texto`; a resposta traz `extrato_atualizado_em`.
    - `confirmavel` → boleto com código de barras e valor exatos, ou Pix com endToEndId/txid e valor exatos, uma só
      saída e uma só conta. **Pode dar baixa sem perguntar.**
-   - `ambigua` → só nome/CNPJ/valor/data batem, juros, pagamento parcial, estorno ou mais de um candidato. **Não dê
-     baixa**: diga ao Thiago que está em *Extrato → Tratar*.
+   - `muito_provavel` → um único candidato, mas com juros/multa, valor maior, valor estimado ou só CNPJ/chave/nome +
+     valor + data. **Mande o mesmo POST**: não há baixa, a conta fica destacada como "Muito provável" em *Contas a
+     pagar* para o Thiago confirmar ou recusar.
+   - `ambigua` → pagamento parcial, estorno, mais de um candidato ou só valor/data. **Não mande POST**: diga ao Thiago
+     que está em *Extrato → Tratar*.
    - `sem_correspondencia` → ainda não apareceu no extrato. `ja_conciliada` → nada a fazer; se vier `revisao`
      (ex.: estornada), avise o Thiago.
-2. Para cada `confirmavel`, mande **só** os dois IDs (data e valor vêm do extrato):
+2. Para cada `confirmavel` ou `muito_provavel`, mande **só** os dois IDs (data e valor vêm do extrato):
 ```bash
 curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "X-Executado-Por: Teco" \
   -H "Content-Type: application/json" "https://newmark-app.vercel.app/api/agente/contas-pagar/conciliacao" \
-  -d '{"conta_id":"<conta_id>","transacao_id":"<transacao_id>"}'
+  -d '{"conta_id":"<conta_id>","transacao_id":"<transacao_id>","observacao":"baixa pelo comprovante de 18/12"}'
 ```
+   (`observacao` é opcional, é acrescentada às observações da conta e não muda a regra da baixa.)
 3. `201 conciliada` → avise o Thiago no privado: "Baixa pelo extrato ✅ — *Mota e Carvalho*, R$ 850,00 em 18/12".
+   `202 sugerida` → **não houve baixa**; avise: "Muito provável 🟦 — *Mota e Carvalho*, R$ 852,40 em 18/12 (pago com
+   juros). Confirme em Contas a pagar." Nunca diga que deu baixa. `200 ja_sugerida` → já estava esperando o Thiago;
+   não avise de novo.
    `200 ja_conciliada` → já estava (repetir não duplica). `409 conflito` ou `422 recusada` → não insista; diga que
-   ficou para *Extrato → Tratar* com o `motivo_texto`.
+   ficou para *Extrato → Tratar* com o `motivo_texto` (`sugestao_recusada` = o Thiago já disse que não é; não volte
+   a sugerir).
 
 Extrato e contas a pagar são assunto só do Thiago: não comente valores, saídas ou categorias em grupos
 nem com outras pessoas da equipe (quem manda um boleto recebe só a confirmação de que foi recebido/programado).

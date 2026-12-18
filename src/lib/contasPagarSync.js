@@ -88,19 +88,19 @@ export async function buscarSaida({ extrato_id, data }) {
 }
 
 // Liga manualmente uma conta a uma saída do extrato
-// observacao: undefined mantém a da conta; texto (ou '') substitui
-export async function vincularManual(sb, { conta_id, extrato_id, data, observacao }) {
+// observacao: undefined mantém a da conta; texto (ou '') substitui. extra: outras colunas gravadas na mesma atualização
+export async function vincularManual(sb, { conta_id, extrato_id, data, observacao }, extra = {}) {
   const saida = await buscarSaida({ extrato_id, data });
   if (!saida) return { erro: 'saída não encontrada no extrato do Inter nessa data', status: 404 };
   const { data: conta } = await sb.from('contas_pagar').select('*').eq('id', conta_id).maybeSingle();
   if (!conta) return { erro: 'conta não encontrada', status: 404 };
   if (conta.extrato_id) return { erro: 'essa conta já está conciliada com outra saída', status: 409 };
   const obs = observacao === undefined ? {} : { observacao: String(observacao).trim() || null };
-  const { data: up, error } = await sb.from('contas_pagar').update({ ...alteracoesConciliacao(conta, saida, 'manual'), ...obs })
+  const { data: up, error } = await sb.from('contas_pagar').update({ ...alteracoesConciliacao(conta, saida, 'manual'), ...obs, ...extra })
     .eq('id', conta.id).is('extrato_id', null).select('id');
   if (error) return { erro: error.message.includes('duplicate') ? 'essa saída já foi usada em outra conta' : error.message, status: 409 };
   if (!up?.length) return { erro: 'a conta mudou durante o pedido; recarregue', status: 409 };
-  return { ok: true, saida };
+  return { ok: true, saida, conta };
 }
 
 export { hojeISO, somaDias };

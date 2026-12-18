@@ -3,6 +3,8 @@
 // Contas a pagar: programação de pagamentos e recorrências. A conciliação com as saídas do Inter acontece sozinha
 // todo dia; o que ficar sem par é tratado na tela Extrato (onde também fica o plano de contas).
 // Status: Programado (a pagar) → Pago (comprovante recebido, aguardando conciliação) → Conciliado (achado no extrato).
+// "Muito provável": o Teco achou a saída do extrato mas não tinha certeza para dar baixa (juros, valor estimado,
+// só nome/CNPJ + valor + data…). Fica destacado aqui para o Administrador confirmar ou recusar.
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiFetch';
@@ -20,10 +22,12 @@ const FORMAS = { boleto: 'Boleto', pix: 'Pix', debito: 'Débito automático', tr
 const FILTROS = [
   { k: 'abertas', label: 'A pagar' },
   { k: 'pagas', label: 'Pagas, aguardando conciliação' },
+  { k: 'provaveis', label: 'Muito prováveis' },
   { k: 'conciliadas', label: 'Conciliadas' },
   { k: 'todas', label: 'Todas' },
 ];
 const CONTA_VAZIA = { favorecido: '', favorecido_doc: '', descricao: '', valor: '', vencimento: '', forma: 'boleto', codigo_barras: '', pix_chave: '', observacao: '', categoria_id: '' };
+const MEIOS = { boleto: 'boleto', pix: 'Pix', debito: 'débito', transferencia: 'transferência', outro: 'saída' };
 const REC_VAZIA = { favorecido: '', favorecido_doc: '', descricao: '', valor: '', valor_variavel: false, dia_vencimento: '', forma: 'boleto', pix_chave: '', inicio: '', fim: '', ativo: true, categoria_id: '' };
 
 function situacao(c) {
@@ -67,6 +71,7 @@ export default function ContasPagarModule() {
 
   const [rateios, setRateios] = useState(null); // conta_id → [{categoria_id, valor, descricao}]; null = sem migration
   const [modalCat, setModalCat] = useState(null); // conta cujas categorias estão sendo editadas
+  const [decidindo, setDecidindo] = useState(null); // sugestão "Muito provável" em andamento (conta_id)
 
   const carregar = useCallback(async () => {
     const [{ data, error }, { data: recs }, pr] = await Promise.all([
@@ -181,9 +186,37 @@ export default function ContasPagarModule() {
     carregar();
   };
 
+  // ── Muito provável (sugestão do Teco) ───────────────────────────────────
+  // Só vale para conta em aberto e saída que ainda não foi usada em outra conta
+  const usadas = new Set(contas.filter(c => c.extrato_id).map(c => c.extrato_id));
+  const sugestaoDe = (c) => {
+    const sg = c.sugestao_conciliacao;
+    return sg?.transacao_id && ['Programado', 'Pago'].includes(c.status) && !c.extrato_id && !usadas.has(sg.transacao_id) ? sg : null;
+  };
+  const provaveis = contas.filter(sugestaoDe);
+  const decidirSugestao = async (c, confirmar) => {
+    const sg = sugestaoDe(c);
+    const txt = `${c.favorecido} (${fmt(c.valor)}, venc. ${fmtData(c.vencimento)})\n↔ saída de ${fmt(sg.valor_centavos / 100)} em ${fmtData(sg.data_liquidacao)}`;
+    if (!confirm(confirmar ? `Confirmar a conciliação?\n\n${txt}\n\nA conta fica paga com a data e o valor do extrato.` : `Essa saída NÃO é essa conta?\n\n${txt}\n\nA sugestão some e não volta a ser feita para essa conta.`)) return;
+    setDecidindo(c.id);
+    const res = await apiFetch('/api/contas-pagar/conciliacao', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ acao: confirmar ? 'confirmar_sugestao' : 'recusar_sugestao', conta_id: c.id }),
+    });
+    const json = await res.json().catch(() => ({}));
+    setDecidindo(null);
+    if (!res.ok) alert('Não deu certo: ' + (json.error || res.status) + (confirmar ? '\n\nSe a saída não é mais válida, use “Não é”.' : ''));
+    carregar();
+  };
+  const linhaSugestao = (sg) => [
+    `${MEIOS[sg.meio_pagamento] || 'saída'} de ${fmt(sg.valor_centavos / 100)} em ${fmtData(sg.data_liquidacao)}`,
+    sg.descricao, sg.motivo_texto,
+  ].filter(Boolean).join(' · ');
+
   // ── Lista ───────────────────────────────────────────────────────────────
   const termo = busca.trim().toLowerCase();
   const visiveis = contas.filter(c => {
+    if (filtro === 'provaveis' && !sugestaoDe(c)) return false;
     if (filtro === 'abertas' && c.status !== 'Programado') return false;
     if (filtro === 'pagas' && c.status !== 'Pago') return false;
     if (filtro === 'conciliadas' && c.status !== 'Conciliado') return false;
@@ -214,6 +247,31 @@ export default function ContasPagarModule() {
         <div className="metric-card"><h3>Pagas, aguardando conciliação</h3><div className="value">{aguardando.length}</div><span className="trend neutral">{fmt(aguardando.reduce((s, c) => s + Number(c.valor_pago || c.valor), 0))}</span></div>
       </div>
 
+      {provaveis.length > 0 && (
+        <div className="attention attention-provavel">
+          <div className="attention-head">
+            <h3>Muito prováveis</h3>
+            <span className="sub">O Teco achou o pagamento no extrato, mas não tinha certeza para dar baixa sozinho. Confirme ou recuse.</span>
+          </div>
+          {provaveis.map(c => {
+            const sg = sugestaoDe(c);
+            return (
+              <div key={c.id} className="att-row">
+                <span className="kind kind-contract">Muito provável</span>
+                <div className="att-main">
+                  <span className="att-title">{c.favorecido} · {fmt(c.valor_pago || c.valor)} · venc. {fmtData(c.vencimento)}{c.valor_estimado ? ' (estimativa)' : ''}</span>
+                  <span className="att-meta">↔ {linhaSugestao(sg)}{sg.observacao ? ` · Teco: ${sg.observacao}` : ''}</span>
+                </div>
+                <div className="att-actions">
+                  <button type="button" className="btn btn-primary" disabled={decidindo === c.id} onClick={() => decidirSugestao(c, true)}>Confirmar</button>
+                  <button type="button" className="btn btn-secondary" disabled={decidindo === c.id} onClick={() => decidirSugestao(c, false)}>Não é</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <div className="toolbar">
         <input className="form-control" style={{ maxWidth: '280px' }} placeholder="Buscar favorecido ou descrição…" value={busca} onChange={e => setBusca(e.target.value)} />
         {plano && (
@@ -234,6 +292,7 @@ export default function ContasPagarModule() {
         {FILTROS.map(f => (
           <button key={f.k} type="button" aria-pressed={filtro === f.k} onClick={() => setFiltro(f.k)}>
             {f.label}{f.k === 'abertas' && vencidas.length > 0 && <span className="n">{vencidas.length}</span>}
+            {f.k === 'provaveis' && provaveis.length > 0 && <span className="n" style={{ color: 'var(--info)' }}>{provaveis.length}</span>}
           </button>
         ))}
       </div>
@@ -250,8 +309,9 @@ export default function ContasPagarModule() {
               <tr><td colSpan="7" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>Nenhuma conta aqui. Use “Nova conta” ou cadastre uma recorrente.</td></tr>
             ) : visiveis.map(c => {
               const s = situacao(c);
+              const sg = sugestaoDe(c);
               return (
-                <tr key={c.id}>
+                <tr key={c.id} className={sg ? 'row-provavel' : undefined}>
                   <td style={{ whiteSpace: 'nowrap' }}>{fmtData(c.vencimento)}</td>
                   <td>
                     <div style={{ fontWeight: 700, color: 'var(--secondary)' }}>{c.favorecido}</div>
@@ -275,7 +335,8 @@ export default function ContasPagarModule() {
                   <td className="sub-text" style={{ color: 'var(--text-main)' }}>{FORMAS[c.forma] || c.forma}</td>
                   <td>
                     <span className={`state ${s.cls}`}>{s.txt}</span>
-                    {c.data_pagamento && <div className="sub-text">pago em {fmtData(c.data_pagamento)}{c.metodo_conciliacao === 'automatico' ? ' · conciliado automaticamente' : ''}</div>}
+                    {c.data_pagamento && <div className="sub-text">pago em {fmtData(c.data_pagamento)}{c.metodo_conciliacao === 'automatico' ? ' · conciliado automaticamente' : c.metodo_conciliacao === 'agente' ? ' · baixa pelo Teco' : ''}</div>}
+                    {sg && <div><span className="tag tag-info" title={linhaSugestao(sg)}>Muito provável</span></div>}
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     {c.documento_url && <a className="file-link" href={c.documento_url} target="_blank" rel="noopener noreferrer">Boleto</a>}
@@ -284,7 +345,11 @@ export default function ContasPagarModule() {
                     {!c.documento_url && !c.comprovante_url && <span className="sub-text">—</span>}
                   </td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {c.status === 'Programado' && <button type="button" className="btn btn-primary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirPagar(c)}>Pagar</button>}
+                    {sg && <>
+                      <button type="button" className="btn btn-primary" style={{ padding: '4px 10px', fontSize: '13px' }} disabled={decidindo === c.id} title={linhaSugestao(sg)} onClick={() => decidirSugestao(c, true)}>Confirmar</button>
+                      <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px', margin: '0 6px' }} disabled={decidindo === c.id} onClick={() => decidirSugestao(c, false)}>Não é</button>
+                    </>}
+                    {c.status === 'Programado' && !sg && <button type="button" className="btn btn-primary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirPagar(c)}>Pagar</button>}
                     {c.status === 'Pago' && <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirPagar(c)}>Comprovante</button>}
                     {plano && rateios && c.status !== 'Cancelado' && (
                       <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px', marginLeft: '6px' }} title="Categoria ou divisão em várias categorias" onClick={() => setModalCat(c)}>Categorias</button>

@@ -148,6 +148,16 @@ export function acharEstimativa(contas, { favorecido, favorecido_doc, vencimento
   return cands[0].c;
 }
 
+// Observação da conta: substitui (texto vazio apaga) ou, com acrescentar, junta ao fim do que já existe (sem repetir)
+export const OBS_MAX = 2000;
+export function novaObservacao(atual, texto, { acrescentar = false } = {}) {
+  const t = String(texto ?? '').trim();
+  if (!acrescentar) return t ? t.slice(0, OBS_MAX) : null;
+  if (!t) return atual || null;
+  if (atual && atual.includes(t)) return atual; // pedido repetido não duplica
+  return [atual, t].filter(Boolean).join(' — ').slice(0, OBS_MAX);
+}
+
 // ---- Plano de contas ----
 
 // Categoria pelo id ou pelo nome ("Contabilidade", "Administrativo > Contabilidade"); null se não achar ou se for ambígua

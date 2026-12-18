@@ -18,11 +18,14 @@
 //         pix_e2e/pix_txid: identificador do Pix (E2E do comprovante; txid da cobrança) — permite a baixa automática em
 //         /api/agente/contas-pagar/conciliacao
 //         { id, acao: "cancelar", confirmado_por, motivo? }
+//         { id, acao: "observacao", observacao, acrescentar?: true, confirmado_por }  ← qualquer conta, inclusive paga,
+//         conciliada ou cancelada; sem acrescentar substitui (texto vazio apaga), com acrescentar junta ao fim
+//   observacao? também é aceita no POST (cadastro) e no PATCH de pagamento (é acrescentada)
 //         { id, acao: "categorizar", categoria, confirmado_por, recorrencia?: true }  ← recorrencia: vale para os próximos meses
 //         { id, acao: "categorizar", rateio: [{ categoria, valor, descricao? }], confirmado_por }  ← divide em várias categorias
 import { supabaseAdmin, verificarChave, normalizar, lerValor } from '@/lib/agenteApi';
 import { lerPedido, validarArquivo, salvarArquivo } from '@/lib/pedidoArquivo';
-import { digitos, paraCodigoBarras, acharEstimativa, mesmoNome, resolverCategoria, sugerirCategoria, validarRateio, totalDaConta } from '@/lib/contasPagar.mjs';
+import { novaObservacao, digitos, paraCodigoBarras, acharEstimativa, mesmoNome, resolverCategoria, sugerirCategoria, validarRateio, totalDaConta } from '@/lib/contasPagar.mjs';
 import { txidDoPixCopiaECola, e2eValido, txidValido } from '@/lib/conciliacaoAgente.mjs';
 import { conciliarContasPagar, gerarRecorrencias, tabelasProntas, carregarPlano, historicoCategorias, carregarRateios, salvarRateio } from '@/lib/contasPagarSync';
 
@@ -60,6 +63,7 @@ const resumo = (c, plano = [], rateios = {}) => ({
     : c.status === 'Pago' ? 'paga, aguardando conciliação' : c.status === 'Conciliado' ? 'paga e conciliada' : 'cancelada',
   data_pagamento: c.data_pagamento, valor_pago: c.valor_pago != null ? Number(c.valor_pago) : null,
   tem_boleto: !!c.documento_url, tem_comprovante: !!c.comprovante_url, recorrente: !!c.recorrencia_id,
+  observacao: c.observacao || null,
 });
 
 async function semTabelas() {
@@ -169,7 +173,7 @@ export async function POST(request) {
       const campos = {
         valor, valor_estimado: false, vencimento: b.vencimento, updated_at: new Date().toISOString(),
         ...(codigo ? { codigo_barras: codigo } : {}), ...comCategoria(est.categoria_id), ...(b.favorecido_doc && !est.favorecido_doc ? { favorecido_doc: digitos(b.favorecido_doc) } : {}),
-        observacao: [est.observacao, `valor real ${valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} pela guia (antes estimado em ${Number(est.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}), atualizado pelo Teco${b.solicitado_por ? ' — ' + String(b.solicitado_por).trim() : ''}`].filter(Boolean).join(' — '),
+        observacao: [est.observacao, `valor real ${valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} pela guia (antes estimado em ${Number(est.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}), atualizado pelo Teco${b.solicitado_por ? ' — ' + String(b.solicitado_por).trim() : ''}`, String(b.observacao || '').trim()].filter(Boolean).join(' — ').slice(0, 2000),
       };
       if (doc) { try { campos.documento_url = await salvarArquivo(supabaseAdmin, `contas-pagar/${est.id}/documento`, doc); } catch { /* segue sem o arquivo */ } }
       const { error: eU } = await supabaseAdmin.from('contas_pagar').update(campos).eq('id', est.id).eq('valor_estimado', true);
@@ -211,7 +215,7 @@ export async function POST(request) {
     favorecido: b.favorecido.trim(), favorecido_doc: digitos(b.favorecido_doc) || null, descricao: (b.descricao || '').trim() || null,
     valor, vencimento: b.vencimento, forma, codigo_barras: codigo, pix_chave: (b.pix_chave || '').trim() || null,
     recorrencia_id: recorrenciaId, origem: 'teco', ...comCategoria(null), solicitado_por: b.solicitado_por.trim(), confirmado_por: b.confirmado_por.trim(),
-    ...idsPix,
+    observacao: novaObservacao(null, b.observacao), ...idsPix,
   }).select('id').single();
   if (error) return Response.json({ error: erroColunaPix(error.message) }, { status: 500 });
 
@@ -239,6 +243,14 @@ export async function PATCH(request) {
   if (!String(b.confirmado_por || '').trim()) return Response.json({ error: 'confirmado_por é obrigatório (só o Thiago confirma)' }, { status: 400 });
   const { data: conta } = await supabaseAdmin.from('contas_pagar').select('*').eq('id', b.id).maybeSingle();
   if (!conta) return Response.json({ error: 'conta não encontrada' }, { status: 404 });
+
+  if (b.acao === 'observacao') {
+    if (b.observacao === undefined) return Response.json({ error: 'mande "observacao" (texto; vazio apaga)' }, { status: 400 });
+    const observacao = novaObservacao(conta.observacao, b.observacao, { acrescentar: verdadeiro(b.acrescentar) });
+    const { error } = await supabaseAdmin.from('contas_pagar').update({ observacao, updated_at: new Date().toISOString() }).eq('id', conta.id);
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    return Response.json({ ok: true, id: conta.id, favorecido: conta.favorecido, status: conta.status, observacao_anterior: conta.observacao || null, observacao });
+  }
 
   if (b.acao === 'categorizar') {
     const plano = await carregarPlano(supabaseAdmin);
@@ -283,6 +295,7 @@ export async function PATCH(request) {
   const idsPix = lerIdsPix(b, errosPix);
   if (errosPix.length) return Response.json({ error: errosPix.join('; ') }, { status: 400 });
   const campos = { status: 'Pago', data_pagamento: b.data_pagamento, valor_pago: valorPago, confirmado_por: b.confirmado_por.trim(), updated_at: new Date().toISOString(), ...idsPix };
+  if (String(b.observacao || '').trim()) campos.observacao = novaObservacao(conta.observacao, b.observacao, { acrescentar: true });
   if (conta.valor_estimado) Object.assign(campos, { valor: valorPago, valor_estimado: false });
   if (comp) {
     try { campos.comprovante_url = await salvarArquivo(supabaseAdmin, `contas-pagar/${conta.id}/comprovante`, comp); }

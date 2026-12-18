@@ -776,6 +776,11 @@ tbody tr:hover td {
 .tag-warn { background-color: var(--warning-bg); color: var(--warning); }
 .tag-late { background-color: var(--danger-bg); color: var(--danger); }
 .tag-ok { background-color: var(--success-bg); color: var(--success); }
+.tag-info { background-color: var(--info-bg); color: var(--info); }
+
+/* "Muito provável": conciliação sugerida pelo Teco, aguardando confirmação */
+.attention-provavel { border-color: var(--info); box-shadow: inset 3px 0 0 var(--info); }
+tr.row-provavel > td { background-color: var(--info-bg); }
 
 /* Botão só com ícone (sempre com aria-label) */
 .icon-btn {

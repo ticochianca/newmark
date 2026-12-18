@@ -40,13 +40,18 @@ test('Pix: endToEndId ou txid gravado na conta + valor exato → confirmavel', (
   assert.equal(item(r, 'b').meio_pagamento, 'pix');
 });
 
-test('só nome, CNPJ, chave, valor e data coincidem → ambigua (sem identificador), nunca baixa automática', () => {
+test('só nome, CNPJ, chave, valor e data coincidem → muito_provavel (sugestão), nunca baixa automática', () => {
   const c = conta('a', { favorecido: 'Mota e Carvalho', favorecido_doc: '12.345.678/0001-90', pix_chave: 'fin@mota.com' });
   const r = avaliarConciliacao({ contas: [c], transacoes: [pix('t1', '100.00')] });
-  assert.equal(item(r, 'a').situacao, 'ambigua');
+  assert.equal(item(r, 'a').situacao, 'muito_provavel');
   assert.equal(item(r, 'a').motivo, 'sem_identificador');
-  assert.deepEqual(item(r, 'a').candidatos[0].coincidencias, ['valor', 'data', 'cnpj', 'chave_pix', 'nome']);
-  assert.equal(planejarBaixa({ conta: c, transacaoId: 't1', avaliacao: item(r, 'a') }).status, 422);
+  assert.equal(item(r, 'a').transacao_id, 't1');
+  assert.deepEqual(item(r, 'a').coincidencias, ['valor', 'data', 'cnpj', 'chave_pix', 'nome']);
+  assert.deepEqual(planejarBaixa({ conta: c, transacaoId: 't1', avaliacao: item(r, 'a') }), { acao: 'sugerir' });
+  // só valor e data (nome diferente, sem CNPJ/chave) → continua ambígua
+  const fraco = avaliarConciliacao({ contas: [conta('b', { favorecido: 'Outra Empresa' })], transacoes: [pix('t1', '100.00')] });
+  assert.deepEqual([item(fraco, 'b').situacao, item(fraco, 'b').motivo], ['ambigua', 'sem_identificador']);
+  assert.equal(planejarBaixa({ conta: conta('b'), transacaoId: 't1', avaliacao: item(fraco, 'b') }).status, 422);
 });
 
 test('valor igual em contas diferentes: sem identificador as duas ficam ambíguas; com código cada uma acha a sua', () => {
@@ -101,20 +106,48 @@ test('gravação: repetir o pedido devolve a conciliação existente; transaçã
   assert.equal(planejarBaixa({ conta: conta('b'), transacaoId: 't9', avaliacao: ok }).status, 422); // a saída certa é outra
 });
 
-test('pagamento parcial, valor maior e juros/multa → ambigua e recusa na gravação', () => {
+test('pagamento parcial → ambigua e recusa; valor maior, juros/multa e estimativa → muito_provavel (sem baixa)', () => {
   const c = conta('a', { codigo_barras: cod(1) });
   const parcial = avaliarConciliacao({ contas: [c], transacoes: [boleto('t1', '60.00', cod(1))] });
   assert.deepEqual([item(parcial, 'a').situacao, item(parcial, 'a').motivo], ['ambigua', 'pagamento_parcial']);
   assert.equal(planejarBaixa({ conta: c, transacaoId: 't1', avaliacao: item(parcial, 'a') }).status, 422);
 
   const maior = avaliarConciliacao({ contas: [c], transacoes: [boleto('t1', '105.00', cod(1))] });
-  assert.equal(item(maior, 'a').motivo, 'valor_maior');
+  assert.deepEqual([item(maior, 'a').situacao, item(maior, 'a').motivo], ['muito_provavel', 'valor_maior']);
+  assert.equal(planejarBaixa({ conta: c, transacaoId: 't1', avaliacao: item(maior, 'a') }).acao, 'sugerir');
   // juros embutidos: mesmo que a conta tenha sido cadastrada já com o valor final, vai para revisão
   const juros = avaliarConciliacao({ contas: [conta('a', { codigo_barras: cod(1), valor: 102 })], transacoes: [boleto('t1', '102.00', cod(1), '2026-12-12', { juros: '1.50', multa: '0.50' })] });
-  assert.deepEqual([item(juros, 'a').situacao, item(juros, 'a').motivo], ['ambigua', 'juros_ou_multa']);
+  assert.deepEqual([item(juros, 'a').situacao, item(juros, 'a').motivo], ['muito_provavel', 'juros_ou_multa']);
   // valor ainda estimado
   const est = avaliarConciliacao({ contas: [conta('a', { codigo_barras: cod(1), valor_estimado: true })], transacoes: [boleto('t1', '100.00', cod(1))] });
-  assert.equal(item(est, 'a').motivo, 'valor_estimado');
+  assert.deepEqual([item(est, 'a').situacao, item(est, 'a').motivo], ['muito_provavel', 'valor_estimado']);
+});
+
+test('muito provável: só com candidato único e exclusivo; recusa do Thiago não volta; sugestão repetida é idempotente', () => {
+  const mota = { favorecido: 'Mota e Carvalho', favorecido_doc: '12345678000190' };
+  // duas contas que poderiam ser a mesma saída → ambígua, nunca sugestão
+  const duas = avaliarConciliacao({ contas: [conta('a', mota), conta('b', { ...mota, vencimento: '2026-12-12' })], transacoes: [pix('t1', '100.00')] });
+  assert.deepEqual(duas.map(x => x.situacao), ['ambigua', 'ambigua']);
+  // duas saídas possíveis para a conta → ambígua
+  const duasSaidas = avaliarConciliacao({ contas: [conta('a', mota)], transacoes: [pix('t1', '100.00'), pix('t2', '100.00', { endToEndId: e2e(2) }, '2026-12-11')] });
+  assert.deepEqual([item(duasSaidas, 'a').situacao, item(duasSaidas, 'a').motivo], ['ambigua', 'mais_de_um_candidato']);
+  // estorno nunca vira sugestão
+  const est = avaliarConciliacao({ contas: [conta('a', mota)], transacoes: [pix('t1', '100.00', { devolucoes: [{ valorRetornado: '100.00' }] })] });
+  assert.equal(item(est, 'a').situacao, 'ambigua');
+
+  // Thiago recusou t1 para a conta: deixa de ser candidata e a gravação recusa
+  const recusada = conta('a', { ...mota, sugestoes_recusadas: ['t1'] });
+  const r = avaliarConciliacao({ contas: [recusada], transacoes: [pix('t1', '100.00')] });
+  assert.equal(item(r, 'a').situacao, 'sem_correspondencia');
+  assert.deepEqual(planejarBaixa({ conta: recusada, transacaoId: 't1', avaliacao: item(r, 'a') }), { acao: 'recusar', status: 422, situacao: 'ambigua', motivo: 'sugestao_recusada' });
+
+  // já sugerida → não grava de novo; a sugestão aparece no item
+  const sugerida = conta('a', { ...mota, sugestao_conciliacao: { transacao_id: 't1' } });
+  const r2 = avaliarConciliacao({ contas: [sugerida], transacoes: [pix('t1', '100.00')] });
+  assert.deepEqual(item(r2, 'a').sugestao, { transacao_id: 't1' });
+  assert.deepEqual(planejarBaixa({ conta: sugerida, transacaoId: 't1', avaliacao: item(r2, 'a') }), { acao: 'ja_sugerida' });
+  // outra transação que não a sugerida → recusa
+  assert.equal(planejarBaixa({ conta: sugerida, transacaoId: 'tX', avaliacao: item(r2, 'a') }).status, 422);
 });
 
 test('estorno: Pix devolvido e boleto estornado não dão baixa; conciliada estornada pede revisão', () => {
@@ -166,10 +199,11 @@ test('centavos e paginação (o que pede ação vem primeiro)', () => {
   const itens = [
     { situacao: 'ja_conciliada', conta: { vencimento: '2026-12-01' } }, { situacao: 'ambigua', conta: { vencimento: '2026-12-05' } },
     { situacao: 'confirmavel', conta: { vencimento: '2026-12-09' } }, { situacao: 'sem_correspondencia', conta: { vencimento: '2026-12-02' } },
-    { situacao: 'confirmavel', conta: { vencimento: '2026-12-03' } },
+    { situacao: 'confirmavel', conta: { vencimento: '2026-12-03' } }, { situacao: 'muito_provavel', conta: { vencimento: '2026-12-01' } },
   ];
   const p1 = paginar(itens, { pagina: 1, porPagina: 2 });
-  assert.deepEqual([p1.total, p1.total_paginas], [5, 3]);
+  assert.deepEqual([p1.total, p1.total_paginas], [6, 3]);
   assert.deepEqual(p1.itens.map(i => i.conta.vencimento), ['2026-12-03', '2026-12-09']);
-  assert.deepEqual(paginar(itens, { pagina: 3, porPagina: 2 }).itens.map(i => i.situacao), ['ja_conciliada']);
+  assert.deepEqual(paginar(itens, { pagina: 2, porPagina: 2 }).itens.map(i => i.situacao), ['muito_provavel', 'ambigua']);
+  assert.deepEqual(paginar(itens, { pagina: 3, porPagina: 2 }).itens.map(i => i.situacao), ['sem_correspondencia', 'ja_conciliada']);
 });
