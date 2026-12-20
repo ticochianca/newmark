@@ -22,7 +22,9 @@ export default function Login() {
     if (error) {
       setMessage({ type: 'error', text: 'E-mail ou senha incorretos.' });
     } else {
-      router.push('/');
+      // Volta para a autorização do conector MCP, se o login veio de lá (só esse destino é aceito)
+      const next = new URLSearchParams(window.location.search).get('next') || '';
+      router.push(next.startsWith('/oauth/authorize?') ? next : '/');
     }
     setLoading(false);
   };

@@ -104,6 +104,9 @@ export default function Home() {
         setSession(session);
         const { data: profile } = await supabase.from('profiles').select('*').eq('id', session.user.id).single();
         setCurrentProfile(profile);
+        // Link direto para uma tela (ex.: ?aba=contas_pagar, usado pelos links do conector MCP)
+        const aba = new URLSearchParams(window.location.search).get('aba');
+        if (['contas_pagar', 'emissoes', 'reembolsos', 'extrato', 'parcelas', 'contratos', 'clientes'].includes(aba)) setActiveTab(aba);
         setLoading(false);
         fetchReembolsosBadge();
         fetchSiteContatosBadge();
