@@ -73,7 +73,6 @@ export default function ExtratoModule() {
 
   const [plano, setPlano] = useState(null);
   const [rateios, setRateios] = useState(null);
-  const [usos, setUsos] = useState({});
   const [modalPlano, setModalPlano] = useState(false);
   const [modalCat, setModalCat] = useState(null); // conta
   const [tratar, setTratar] = useState(null); // { item, modo: 'vincular'|'criar'|'ignorar', conta_id, favorecido, descricao, categoria_id, dividir, obs }
@@ -125,17 +124,7 @@ export default function ExtratoModule() {
     setConciliando(false);
   };
 
-  const abrirPlano = async () => {
-    // quantos lançamentos usam cada categoria (contas não canceladas + partes de rateio)
-    const [{ data: cs }, { data: rs }] = await Promise.all([
-      supabase.from('contas_pagar').select('categoria_id').neq('status', 'Cancelado').not('categoria_id', 'is', null),
-      rateios ? supabase.from('contas_pagar_rateio').select('categoria_id') : { data: [] },
-    ]);
-    const u = {};
-    [...(cs || []), ...(rs || [])].forEach(x => { u[x.categoria_id] = (u[x.categoria_id] || 0) + 1; });
-    setUsos(u);
-    setModalPlano(true);
-  };
+  const abrirPlano = () => setModalPlano(true);
 
   const abrirTratar = (i) => {
     const t = i.tratamento;
@@ -458,7 +447,7 @@ export default function ExtratoModule() {
           onClose={() => setModalCat(null)} onSaved={() => { setModalCat(null); recarregarTudo(); }} />
       )}
       {modalPlano && plano && (
-        <ModalPlanoContas plano={plano} usos={usos} onClose={() => setModalPlano(false)} onChanged={recarregarTudo} />
+        <ModalPlanoContas plano={plano} onClose={() => setModalPlano(false)} onChanged={recarregarTudo} />
       )}
 
       {tratar && (

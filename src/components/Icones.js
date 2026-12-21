@@ -15,3 +15,6 @@ export const IconeImprimir = (p) => <svg {...base} {...p}><path d="M6 9V3h12v6" 
 export const IconeCalendario = (p) => <svg {...base} {...p}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>;
 export const IconeMensagem = (p) => <svg {...base} {...p}><path d="M4 5h16v11H9l-5 4V5Z" /></svg>;
 export const IconeRecarregar = IconeSincronizar;
+export const IconeSubir = (p) => <svg {...base} {...p}><path d="m6 15 6-6 6 6" /></svg>;
+export const IconeDescer = (p) => <svg {...base} {...p}><path d="m6 9 6 6 6-6" /></svg>;
+export const IconeLixeira = (p) => <svg {...base} {...p}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>;

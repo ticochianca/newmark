@@ -10,7 +10,7 @@ import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiFetch';
 import { IconeMais, IconeLapis, IconeCalendario } from '@/components/Icones';
 import { sugerirCategoria, totalDaConta } from '@/lib/contasPagar.mjs';
-import { SelectCategoria, ModalCategorias, carregarPlanoERateios } from '@/components/PlanoContasUI';
+import { SelectCategoria, ModalCategorias, ModalPlanoContas, carregarPlanoERateios } from '@/components/PlanoContasUI';
 
 const fmt = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtData = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '—');
@@ -71,6 +71,7 @@ export default function ContasPagarModule() {
 
   const [rateios, setRateios] = useState(null); // conta_id → [{categoria_id, valor, descricao}]; null = sem migration
   const [modalCat, setModalCat] = useState(null); // conta cujas categorias estão sendo editadas
+  const [modalPlano, setModalPlano] = useState(false);
   const [decidindo, setDecidindo] = useState(null); // sugestão "Muito provável" em andamento (conta_id)
 
   const carregar = useCallback(async () => {
@@ -284,6 +285,7 @@ export default function ContasPagarModule() {
           </select>
         )}
         <span className="spacer" />
+        {plano && <button type="button" className="btn btn-secondary" onClick={() => setModalPlano(true)}>Plano de contas</button>}
         <button type="button" className="btn btn-secondary" onClick={() => setModalRec(true)}><IconeCalendario /> Recorrentes ({recorrentes.filter(r => r.ativo).length})</button>
         <button type="button" className="btn btn-primary" onClick={abrirNova}><IconeMais /> Nova conta</button>
       </div>
@@ -510,6 +512,9 @@ export default function ContasPagarModule() {
         )}
       </div>
 
+      {modalPlano && plano && (
+        <ModalPlanoContas plano={plano} onClose={() => setModalPlano(false)} onChanged={carregar} />
+      )}
       {modalCat && plano && (
         <ModalCategorias conta={modalCat} rateioAtual={rateios?.[modalCat.id]} plano={plano} podeRatear={!!rateios}
           onClose={() => setModalCat(null)} onSaved={() => { setModalCat(null); carregar(); }} />
