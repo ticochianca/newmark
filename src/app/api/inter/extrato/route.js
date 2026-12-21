@@ -1,4 +1,4 @@
-// GET /api/inter/extrato?de=YYYY-MM-DD&ate=YYYY-MM-DD   (padrão: mês atual; máx. 89 dias — limite do Inter)
+// GET /api/inter/extrato?de=YYYY-MM-DD&ate=YYYY-MM-DD   (padrão: mês atual; máx. 366 dias — o Inter é consultado em janelas de 89)
 // Extrato da conta no Inter (entradas e saídas), do mais novo para o mais antigo. Cada entrada vem com o
 // tratamento dado pela conciliação: parcela (cliente / serviço / NF / competência), pendência, não cliente etc.
 // Cada saída vem com a conta a pagar conciliada e suas categorias (ou rateio), ou "não é conta" / "sem programação".
@@ -32,8 +32,8 @@ export async function GET(request) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate) || de > ate) {
     return Response.json({ error: 'Período inválido.' }, { status: 400 });
   }
-  if ((new Date(ate) - new Date(de)) / 86400000 > 89) {
-    return Response.json({ error: 'O Inter permite consultar no máximo 89 dias por vez.' }, { status: 400 });
+  if ((new Date(ate) - new Date(de)) / 86400000 > 366) {
+    return Response.json({ error: 'Escolha um período de até 12 meses.' }, { status: 400 });
   }
 
   let transacoes;

@@ -95,8 +95,8 @@ async function sincronizar(request) {
     const [emitidas, pagas, extrato] = await Promise.all([
       listarCobrancas({ dataInicial, dataFinal, filtrarDataPor: 'EMISSAO' }),
       listarCobrancas({ dataInicial, dataFinal, filtrarDataPor: 'PAGAMENTO' }),
-      // O extrato do Inter aceita no máximo 89 dias por consulta
-      listarCreditosExtrato({ dataInicio: dias > 89 ? new Date(hoje.getTime() - 89 * 86400000).toISOString().slice(0, 10) : dataInicial, dataFim: dataFinal }),
+      // listarExtrato divide em janelas de 89 dias (limite do Inter por consulta)
+      listarCreditosExtrato({ dataInicio: dataInicial, dataFim: dataFinal }),
     ]);
     const porCodigo = new Map();
     [...emitidas, ...pagas].forEach(x => { if (x?.cobranca?.codigoSolicitacao) porCodigo.set(x.cobranca.codigoSolicitacao, x); });
@@ -236,8 +236,10 @@ async function sincronizar(request) {
       continue;
     }
 
-    // Em aberto no mesmo valor: a mais vencida (vencimento mais antigo)
-    const alvo = doCliente.filter(emAberto).sort((a, b) => a.data_vencimento.localeCompare(b.data_vencimento))[0];
+    // Em aberto no mesmo valor: a mais vencida (vencimento mais antigo). Só parcelas que vencem até 45 dias depois do
+    // Pix — um Pix antigo (carga de histórico) não pode quitar uma parcela de um ano depois.
+    const limite = new Date(Date.parse(data + 'T12:00:00Z') + 45 * 86400000).toISOString().slice(0, 10);
+    const alvo = doCliente.filter(p => emAberto(p) && p.data_vencimento <= limite).sort((a, b) => a.data_vencimento.localeCompare(b.data_vencimento))[0];
     if (alvo) {
       atualizar(alvo, { status: 'Paga', data_pagamento: data, pagamento_registrado_em: agora, forma_pagamento: 'Pix' });
       pixUsados.add(alvo.id);

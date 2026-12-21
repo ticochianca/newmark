@@ -219,6 +219,9 @@ export default function ExtratoModule() {
         <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginLeft: 'auto', flexWrap: 'wrap' }}>
           <button className="btn btn-secondary" style={{ fontSize: '12px', padding: '4px 10px' }} onClick={() => aplicarPeriodo(inicioMes(), hojeISO())}>Este mês</button>
           <button className="btn btn-secondary" style={{ fontSize: '12px', padding: '4px 10px' }} onClick={() => aplicarPeriodo(inicioMes(-1), fimMes(-1))}>Mês passado</button>
+          <button className="btn btn-secondary" style={{ fontSize: '12px', padding: '4px 10px' }} onClick={() => aplicarPeriodo(inicioMes(-2), hojeISO())}>3 meses</button>
+          <button className="btn btn-secondary" style={{ fontSize: '12px', padding: '4px 10px' }} onClick={() => aplicarPeriodo(inicioMes(-5), hojeISO())}>6 meses</button>
+          <button className="btn btn-secondary" style={{ fontSize: '12px', padding: '4px 10px' }} onClick={() => aplicarPeriodo(inicioMes(-11), hojeISO())}>12 meses</button>
           <div style={{ display: 'flex', gap: '4px', alignItems: 'center', backgroundColor: '#f1f5f9', padding: '4px 8px', borderRadius: '6px' }}>
             <span style={{ fontSize: '11px', fontWeight: 600, color: '#64748b' }}>De:</span>
             <input type="date" className="form-control" style={{ width: '130px', padding: '2px 4px', fontSize: '12px' }} value={de} max={ate} onChange={e => e.target.value && setDe(e.target.value)} />

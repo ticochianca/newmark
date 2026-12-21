@@ -93,7 +93,43 @@ export async function listarCobrancas({ dataInicial, dataFinal, filtrarDataPor }
 
 // Transações do extrato no período (máx. 89 dias), com detalhes (pagador do Pix etc.). Requer o escopo extrato.read.
 // tipoOperacao: 'C' (entradas), 'D' (saídas) ou omitido (todas).
+// O Inter aceita no máximo 89 dias por consulta (o histórico em si vai bem mais longe): períodos maiores são
+// divididos em janelas de até 89 dias e juntados, do mais antigo para o mais novo.
+export const JANELA_EXTRATO = 89;
+export function janelasDeDatas(dataInicio, dataFim, dias = JANELA_EXTRATO) {
+  const out = [];
+  let ini = new Date(dataInicio + 'T12:00:00Z');
+  const fim = new Date(dataFim + 'T12:00:00Z');
+  while (ini <= fim) {
+    const ate = new Date(Math.min(ini.getTime() + dias * 86400000, fim.getTime()));
+    out.push([ini.toISOString().slice(0, 10), ate.toISOString().slice(0, 10)]);
+    ini = new Date(ate.getTime() + 86400000);
+  }
+  return out;
+}
+
+// O Inter limita consultas por minuto (429): espera e tenta de novo, até 3 vezes
+const pausa = (ms) => new Promise(r => setTimeout(r, ms));
+async function comEspera(fn) {
+  for (let tentativa = 0; ; tentativa++) {
+    try { return await fn(); } catch (e) {
+      if (tentativa >= 3 || !/→ 429/.test(e.message)) throw e;
+      await pausa([5000, 15000, 30000][tentativa]);
+    }
+  }
+}
+
 export async function listarExtrato({ dataInicio, dataFim, tipoOperacao }) {
+  const janelas = janelasDeDatas(dataInicio, dataFim);
+  if (janelas.length > 1) {
+    const itens = [];
+    for (const [a, b] of janelas) itens.push(...await comEspera(() => listarExtratoJanela({ dataInicio: a, dataFim: b, tipoOperacao })));
+    return itens;
+  }
+  return listarExtratoJanela({ dataInicio, dataFim, tipoOperacao });
+}
+
+async function listarExtratoJanela({ dataInicio, dataFim, tipoOperacao }) {
   const agent = agente();
   const headers = cabecalhos(await obterToken(agent, 'extrato.read'));
   const itens = [];
