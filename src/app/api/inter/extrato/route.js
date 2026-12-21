@@ -3,9 +3,11 @@
 // tratamento dado pela conciliação: parcela (cliente / serviço / NF / competência), pendência, não cliente etc.
 // Cada saída vem com a conta a pagar conciliada e suas categorias (ou rateio), ou "não é conta" / "sem programação".
 // Saídas sem conta trazem as contas a pagar candidatas e a categoria sugerida, para conciliar direto na tela.
+// Saldo: o do fim de cada dia com movimento (saldo.por_dia), o inicial e o final do período e o de agora.
 // Acesso: só Administrador.
 import { createClient } from '@supabase/supabase-js';
-import { listarExtrato } from '@/lib/inter';
+import { listarExtrato, consultarSaldo } from '@/lib/inter';
+import { saldosDiarios, movimentosInvestimento, hojeBrasil } from '@/lib/saldo.mjs';
 import { exigirLogin } from '@/lib/authApi';
 import { normalizarSaida, indicio, sugerirCategoria } from '@/lib/contasPagar.mjs';
 import { historicoCategorias } from '@/lib/contasPagarSync';
@@ -25,10 +27,8 @@ export async function GET(request) {
   if (negado) return negado;
 
   const sp = new URL(request.url).searchParams;
-  const hoje = new Date();
-  const mesAtual = hoje.toISOString().slice(0, 7);
-  const de = sp.get('de') || `${mesAtual}-01`;
-  const ate = sp.get('ate') || hoje.toISOString().slice(0, 10);
+  const de = sp.get('de') || `${hojeBrasil().slice(0, 7)}-01`;
+  const ate = sp.get('ate') || hojeBrasil();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate) || de > ate) {
     return Response.json({ error: 'Período inválido.' }, { status: 400 });
   }
@@ -36,9 +36,17 @@ export async function GET(request) {
     return Response.json({ error: 'Escolha um período de até 12 meses.' }, { status: 400 });
   }
 
-  let transacoes;
+  let transacoes, saldoAgora = null, saldoFim = null;
+  const hoje = hojeBrasil();
+  const ateSaldo = ate > hoje ? hoje : ate;
   try {
     transacoes = await listarExtrato({ dataInicio: de, dataFim: ate });
+    // Saldo é complemento: se o Inter recusar, o extrato sai mesmo assim
+    [saldoAgora, saldoFim] = await Promise.all([
+      consultarSaldo().catch(() => null),
+      ateSaldo === hoje ? null : consultarSaldo(ateSaldo).catch(() => null),
+    ]);
+    if (ateSaldo === hoje) saldoFim = saldoAgora;
   } catch (e) {
     return Response.json({ error: e.message }, { status: 502 });
   }
@@ -169,6 +177,14 @@ export async function GET(request) {
     total_entradas: entradas.reduce((s, i) => s + i.valor, 0),
     total_saidas: saidas.reduce((s, i) => s + i.valor, 0),
     pendentes: entradas.filter(i => ['pendente', 'nao_sincronizado'].includes(i.tratamento?.status)).length,
+    saldo: saldoFim ? (() => {
+      const s = saldosDiarios(itens.filter(i => i.data <= ateSaldo), saldoFim.disponivel);
+      return {
+        atual: saldoAgora && { disponivel: saldoAgora.disponivel, bloqueado: (saldoAgora.bloqueadoCheque || 0) + (saldoAgora.bloqueadoJudicialmente || 0) + (saldoAgora.bloqueadoAdministrativo || 0), limite: saldoAgora.limite || 0 },
+        data_final: ateSaldo, final: s.final, inicial: s.inicial, por_dia: s.porDia,
+      };
+    })() : null,
+    investimentos: movimentosInvestimento(itens),
     itens,
   });
 }

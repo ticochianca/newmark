@@ -69,6 +69,7 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Quando vence X? X pagou? Últimos pagamentos de X? E-mail/telefone de X? | `cliente?q=X` |
 | Quem tem pagamento vencido? | `vencidas` |
 | Quanto recebemos em novembro / no ano / de X? Quanto falta receber? Quanto estava previsto? | `financeiro?mes=` ou `financeiro?de=&ate=` (+ `&q=X`) |
+| Qual o saldo da conta? Quanto tinha no fim de ontem / do dia 15? Quanto aplicamos ou resgatamos? (**só o Thiago**) | `saldo` (+ `?dias=N`) |
 | Quais NFs estão previstas para o próximo mês? | `emissoes-previstas?mes=` |
 | A NF de X saiu? Foi anexada? O boleto foi gerado? O e-mail de cobrança foi enviado? | `documentos?q=X&mes=` ou `documentos?q=X&competencia=` |
 | Quanto a Erika tem alocado em novembro? Quanto cada pessoa tem? | `pessoas?mes=` (+ `&pessoa=`) |
@@ -128,6 +129,19 @@ Sem parâmetros = mês atual.
 - `a_receber.total`: em aberto com vencimento no período; `a_receber.total_vencido` é a parte já vencida.
 - `previsto_total` = recebido + a receber.
 Para "quanto recebemos", dê o total e, se a pessoa pedir detalhes, a lista por cliente e serviço.
+
+### `saldo` (opcional `?dias=N`, 1–90; padrão 7)
+**Só para o Thiago, no privado.** Saldo bancário não se informa a mais ninguém nem em grupo: se outra pessoa
+perguntar, diga que essa informação é só com o Thiago.
+- `saldo_atual.disponivel`: saldo de agora na conta corrente do Inter. Se `bloqueado` > 0, mencione.
+- `saldos_diarios[]`: `{ data, entradas, saidas, saldo }` — `saldo` é o do **fim** do dia; só dias com movimento
+  (num dia sem movimento o saldo é o do último dia anterior da lista). `saldo_inicio_periodo` é o de antes do
+  primeiro dia. Para "quanto tinha no dia 15", use `dias` suficiente para chegar lá.
+- `investimentos`: `aplicado` e `resgatado` no período e `movimentos[]` (`aplicacao`/`resgate`, CDB). **O saldo
+  aplicado não vem da API do Inter** (`posicao_disponivel: false`): nunca invente nem estime; diga que o painel
+  não tem essa informação e que dá para ver no app do Inter.
+Exemplo: "Saldo agora: *R$ 9.993,76*. Fim de ontem: R$ 17.328,01. Nos últimos 7 dias: R$ 18.400 de entradas e
+R$ 26.700 de saídas; nenhuma aplicação ou resgate."
 
 ### `emissoes-previstas?mes=YYYY-MM`
 Sem `mes` = próximo mês. Liste **cada cliente em uma linha com o serviço, o valor e a competência**. Se o

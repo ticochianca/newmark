@@ -144,3 +144,13 @@ async function listarExtratoJanela({ dataInicio, dataFim, tipoOperacao }) {
 }
 
 export const listarCreditosExtrato = ({ dataInicio, dataFim }) => listarExtrato({ dataInicio, dataFim, tipoOperacao: 'C' });
+
+// Saldo da conta corrente. dataSaldo (YYYY-MM-DD) opcional: sem ela, o saldo de agora. Escopo extrato.read.
+// Devolve { disponivel, bloqueadoCheque, bloqueadoJudicialmente, bloqueadoAdministrativo, limite }.
+export async function consultarSaldo(dataSaldo) {
+  const agent = agente();
+  const headers = cabecalhos(await obterToken(agent, 'extrato.read'));
+  const qs = dataSaldo ? `?dataSaldo=${dataSaldo}` : '';
+  return comEspera(() => requisicao(agent, 'GET', `/banking/v2/saldo${qs}`, { headers }));
+}
+

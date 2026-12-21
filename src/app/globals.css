@@ -1067,3 +1067,9 @@ kbd { font: 600 11px var(--font-main); border: 1px solid var(--border-strong); b
 .dre-detalhe tfoot td { font-weight: 700; border-top: 1px solid var(--border-strong); }
 .dre-sub { color: var(--text-muted); font-size: 12px; }
 @media (max-width: 700px) { .dre-acoes { margin-left: 0; } .dre-col-nome { min-width: 160px; max-width: 200px; } }
+
+/* Extrato: cabeçalho de cada dia com o saldo do fim do dia */
+.extrato-dia td { background-color: var(--bg-subtle); font-size: 12px; font-weight: 700; color: var(--text-muted); padding-top: 6px; padding-bottom: 6px; text-transform: capitalize; }
+.extrato-dia td strong { color: var(--secondary); }
+.extrato-dia td strong.negativo { color: var(--danger); }
+tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }

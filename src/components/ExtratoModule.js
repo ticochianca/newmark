@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Fragment } from 'react';
 import { supabase } from '@/lib/supabase';
 import { IconeRecarregar, IconeSincronizar, IconeLapis } from '@/components/Icones';
 import { apiFetch } from '@/lib/apiFetch';
@@ -17,6 +17,7 @@ import { filtrarExtrato, valorNoFiltro, resumoPorCategoria, ATALHOS, SEM_CATEGOR
 
 const fmtValor = (v) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtData = (d) => (d ? new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-BR') : '-');
+const fmtDataLonga = (d) => (d ? new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }) : '-');
 const fmtCompetencia = (ym) => {
   if (!ym) return '';
   const d = new Date(ym + '-01T12:00:00');
@@ -250,6 +251,17 @@ export default function ExtratoModule() {
       {dados && (
         <>
           <div style={{ display: 'flex', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
+            {dados.saldo && (
+              <div className="table-container" style={{ padding: '10px 16px', flex: 1, minWidth: '180px' }}>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>SALDO EM {fmtData(dados.saldo.data_final)}</div>
+                <div style={{ fontSize: '18px', fontWeight: 700, color: dados.saldo.final < 0 ? '#b91c1c' : 'var(--secondary)' }}>R$ {fmtValor(dados.saldo.final)}</div>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  Início do período: R$ {fmtValor(dados.saldo.inicial)}
+                  {dados.saldo.atual && dados.saldo.data_final !== hojeISO() && <> · Agora: R$ {fmtValor(dados.saldo.atual.disponivel)}</>}
+                  {dados.saldo.atual?.bloqueado > 0 && <> · Bloqueado: R$ {fmtValor(dados.saldo.atual.bloqueado)}</>}
+                </div>
+              </div>
+            )}
             <div className="table-container" style={{ padding: '10px 16px', flex: 1, minWidth: '180px' }}>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>ENTRADAS{filtrando || filtro !== 'tudo' ? ' (FILTRO)' : ''}</div>
               <div style={{ fontSize: '18px', fontWeight: 700, color: '#047857' }}>R$ {fmtValor(totEntradas)}</div>
@@ -358,12 +370,22 @@ export default function ExtratoModule() {
               <tr><td colSpan="4" style={{ textAlign: 'center', padding: '40px' }}>Carregando extrato do Inter...</td></tr>
             ) : itens.length === 0 ? (
               <tr><td colSpan="4" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>{filtrando ? 'Nada com esses filtros.' : 'Nenhuma movimentação no período.'}</td></tr>
-            ) : itens.map(i => {
+            ) : itens.map((i, idx) => {
+              // Cabeçalho do dia com o saldo no fim do dia (vem do Inter; vale para a conta toda, não para o filtro)
+              const novoDia = idx === 0 || itens[idx - 1].data !== i.data;
+              const saldoDia = dados?.saldo?.por_dia?.[i.data];
               const st = i.tratamento ? STATUS_VISUAL[i.tratamento.status] : null;
               const parc = i.tratamento?.parcela;
               const pendente = ['pendente', 'nao_sincronizado'].includes(i.tratamento?.status);
               return (
-                <tr key={i.id} style={{ backgroundColor: pendente ? '#fffbeb' : undefined }}>
+                <Fragment key={i.id}>
+                {novoDia && (
+                  <tr className="extrato-dia">
+                    <td colSpan="3">{fmtDataLonga(i.data)}</td>
+                    <td style={{ textAlign: 'right' }}>{saldoDia != null && <>Saldo do dia <strong className={saldoDia < 0 ? 'negativo' : ''}>R$ {fmtValor(saldoDia)}</strong></>}</td>
+                  </tr>
+                )}
+                <tr style={{ backgroundColor: pendente ? '#fffbeb' : undefined }}>
                   <td style={{ fontSize: '12px', whiteSpace: 'nowrap' }}>{fmtData(i.data)}</td>
                   <td>
                     <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--secondary)' }}>{i.contraparte || i.titulo}</div>
@@ -458,6 +480,7 @@ export default function ExtratoModule() {
                     )}
                   </td>
                 </tr>
+                </Fragment>
               );
             })}
           </tbody>
