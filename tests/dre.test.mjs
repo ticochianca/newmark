@@ -1,0 +1,78 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { periodoDe, rotuloPeriodo, listarPeriodos, competenciaParcela, lancamentosDre, montarDre, lancamentosDaCelula, csvDre, GRUPO_SEM_CATEGORIA, GRUPO_NAO_CLASSIFICADAS } from '../src/lib/dre.mjs';
+
+test('períodos', () => {
+  assert.equal(periodoDe('2026-11-30'), '2026-11');
+  assert.equal(periodoDe('2026-11-30', 'trimestre'), '2026-T4');
+  assert.equal(periodoDe('2026-02-01', 'ano'), '2026');
+  assert.deepEqual(listarPeriodos('2025-11', '2026-02'), ['2025-11', '2025-12', '2026-01', '2026-02']);
+  assert.deepEqual(listarPeriodos('2026-01', '2026-12', 'trimestre'), ['2026-T1', '2026-T2', '2026-T3', '2026-T4']);
+  assert.deepEqual([rotuloPeriodo('2026-03'), rotuloPeriodo('2026-T2'), rotuloPeriodo('2026')], ['mar/26', '2º tri/26', '2026']);
+});
+
+test('competência da parcela', () => {
+  assert.equal(competenciaParcela({ data_vencimento: '2026-03-10', contratos: { cobranca_mesmo_mes: false } }), '2026-02-10');
+  assert.equal(competenciaParcela({ data_original: '2026-03-10', data_vencimento: '2026-04-01', contratos: { cobranca_mesmo_mes: true } }), '2026-03-10');
+});
+
+const plano = [
+  { id: 's1', grupo: 'Pessoal', nome: 'Salários', ordem: 100 },
+  { id: 's2', grupo: 'Pessoal', nome: 'Prospecção', ordem: 101 },
+  { id: 's3', grupo: 'Impostos', nome: 'DAS', ordem: 200 },
+];
+const dados = {
+  parcelas: [
+    { id: 'p1', status: 'Paga', valor: 5000, retencao_issqn: 250, data_pagamento: '2026-10-05', data_vencimento: '2026-10-10', numero: 1, contratos: { titulo: 'Consultoria', cobranca_mesmo_mes: false, clientes: { apelido: 'Alfa' } } },
+    { id: 'p2', status: 'Paga', valor: 3000, data_pagamento: '2026-11-03', data_vencimento: '2026-11-10', contratos: { titulo: 'BI', clientes: { apelido: 'Beta' } } },
+    { id: 'p3', status: 'Pendente', valor: 9999, data_vencimento: '2026-11-10', contratos: { clientes: { apelido: 'Beta' } } },
+  ],
+  contas: [
+    { id: 'c1', status: 'Conciliado', valor: 2000, valor_pago: 2000, data_pagamento: '2026-10-30', vencimento: '2026-10-30', categoria_id: 's1', favorecido: 'Renata' },
+    { id: 'c2', status: 'Pago', valor: 3260.5, data_pagamento: '2026-11-05', vencimento: '2026-11-05', categoria_id: null, favorecido: 'Renata' },
+    { id: 'c3', status: 'Programado', valor: 800, vencimento: '2026-11-20', categoria_id: 's3', favorecido: 'Receita' },
+    { id: 'c4', status: 'Cancelado', valor: 50, data_pagamento: '2026-11-01', categoria_id: 's1' },
+    { id: 'c5', status: 'Conciliado', valor: 100, data_pagamento: '2026-11-08', categoria_id: null, favorecido: 'Loja' },
+  ],
+  rateios: [{ conta_id: 'c2', categoria_id: 's2', valor: 2465, descricao: 'Cambridge; Campos' }, { conta_id: 'c2', categoria_id: 's1', valor: 795.5 }],
+  plano,
+  avulsos: [{ data: '2026-11-15', valor: 2685, observacao: 'NPS', pagador: 'Martorelli' }],
+  naoClassificadas: [{ data: '2026-11-20', valor: 400, favorecido: 'Fulano' }],
+};
+
+test('lançamentos no regime de caixa e de competência', () => {
+  const caixa = lancamentosDre(dados);
+  assert.equal(caixa.filter(l => l.secao === 'receita').reduce((t, l) => t + l.valor, 0), 5000 - 250 + 3000 + 2685);
+  assert.ok(!caixa.some(l => l.id === 'c3' || l.id === 'c4' || l.id === 'p3'), 'programada, cancelada e parcela em aberto ficam fora no caixa');
+  assert.deepEqual(caixa.filter(l => l.id === 'c2').map(l => [l.sub, l.valor]), [['Prospecção', 2465], ['Salários', 795.5]], 'rateio entra por parte');
+  assert.deepEqual(caixa.filter(l => l.id === 'c5').map(l => [l.grupo, l.sub]), [[GRUPO_SEM_CATEGORIA, 'Loja']]);
+  const comp = lancamentosDre({ ...dados, regime: 'competencia' });
+  assert.equal(comp.find(l => l.id === 'p1').data, '2026-09-10', 'competência: mês anterior ao vencimento');
+  assert.ok(comp.some(l => l.id === 'c3'), 'competência inclui conta programada');
+});
+
+test('montarDre: seções, grupos na ordem do plano, resultado e margem', () => {
+  const lanc = lancamentosDre(dados);
+  const dre = montarDre(lanc, { periodos: ['2026-10', '2026-11'], ordemGrupos: ['Pessoal', 'Impostos'], ordemSubs: { Pessoal: ['Salários', 'Prospecção'] } });
+  const l = Object.fromEntries(dre.linhas.map(x => [x.id, x]));
+  assert.deepEqual(l.receita.valores, { '2026-10': 4750, '2026-11': 5685 });
+  assert.deepEqual(l.despesa.valores, { '2026-10': 2000, '2026-11': 3760.5 });
+  assert.deepEqual(l.resultado.valores, { '2026-10': 2750, '2026-11': 1924.5 });
+  assert.equal(l.resultado.total, 4674.5);
+  assert.equal(l.margem.valores['2026-10'], 57.9);
+  const desp = dre.linhas.filter(x => x.tipo === 'grupo' && x.secao === 'despesa').map(x => x.nome);
+  assert.deepEqual(desp, ['Pessoal', GRUPO_SEM_CATEGORIA, GRUPO_NAO_CLASSIFICADAS]);
+  assert.deepEqual(dre.linhas.filter(x => x.pai === 'despesa|Pessoal').map(x => x.nome), ['Salários', 'Prospecção']);
+  assert.equal(l['despesa|Pessoal|Salários'].total, 2795.5);
+  const cel = lancamentosDaCelula(lanc, l['despesa|Pessoal|Salários'], '2026-11');
+  assert.deepEqual(cel.map(x => x.valor), [795.5]);
+  const tri = montarDre(lanc, { periodos: ['2026-T4'], agrupar: 'trimestre' });
+  assert.equal(tri.linhas.find(x => x.id === 'resultado').total, 4674.5);
+});
+
+test('csv', () => {
+  const dre = montarDre(lancamentosDre(dados), { periodos: ['2026-10'] });
+  const csv = csvDre(dre);
+  assert.match(csv.split('\n')[0], /^Linha;out\/26;Total$/);
+  assert.match(csv, /\nReceitas;4750;4750\n/);
+});

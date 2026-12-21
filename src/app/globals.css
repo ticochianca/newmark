@@ -1029,3 +1029,41 @@ kbd { font: 600 11px var(--font-main); border: 1px solid var(--border-strong); b
 .regra-previa table { width: 100%; margin-top: 8px; font-size: 13px; }
 .regra-previa th, .regra-previa td { padding: 6px 8px; text-align: left; white-space: nowrap; }
 .regra-previa .form-control { padding: 4px 8px; font-size: 13px; }
+
+/* DRE */
+.dre-controles { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+.dre-segmento { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background-color: var(--bg-panel); }
+.dre-segmento button { border: 0; background: transparent; padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 600; color: var(--text-muted); cursor: pointer; }
+.dre-segmento button + button { border-left: 1px solid var(--border); }
+.dre-segmento button.ativo { background-color: var(--secondary); color: #fff; }
+.dre-mes { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); font-weight: 600; }
+.dre-mes .form-control { padding: 6px 8px; width: auto; }
+.dre-acoes { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.dre-nota { font-size: 12.5px; color: var(--text-muted); margin: 0 0 12px; max-width: 900px; }
+.dre-erro { background-color: var(--danger-bg); color: var(--danger); padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; }
+.dre-vazio { padding: 24px; color: var(--text-muted); }
+.dre-tabela-wrap { overflow-x: auto; }
+.dre-tabela { width: max-content; min-width: 100%; }
+.dre-tabela th, .dre-tabela td { padding: 7px 12px; white-space: nowrap; font-size: 13px; }
+.dre-tabela thead th { position: sticky; top: 0; z-index: 2; }
+.dre-col-nome { position: sticky; left: 0; z-index: 1; background-color: var(--bg-panel); min-width: 240px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; text-align: left; font-weight: 500; color: var(--text-main); border-right: 1px solid var(--border); }
+.dre-tabela thead .dre-col-nome { z-index: 3; }
+.dre-num { text-align: right !important; font-variant-numeric: tabular-nums; }
+.dre-col-total { font-weight: 700; background-color: var(--bg-subtle); }
+.dre-toggle { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.dre-seta { width: 12px; color: var(--text-muted); font-size: 11px; }
+.dre-folha { padding-left: 18px; color: var(--text-main); }
+.dre-secao td, .dre-secao .dre-col-nome { font-weight: 800; color: var(--secondary); background-color: var(--navy-soft); }
+.dre-grupo td, .dre-grupo .dre-col-nome { font-weight: 700; }
+.dre-sub td { color: var(--text-muted); }
+.dre-resultado td, .dre-resultado .dre-col-nome { font-weight: 800; color: var(--secondary); border-top: 2px solid var(--border-strong); background-color: var(--bg-subtle); }
+.dre-margem td, .dre-margem .dre-col-nome { font-size: 12px; color: var(--text-muted); }
+.dre-neg { color: var(--danger) !important; }
+.dre-clicavel { cursor: pointer; }
+.dre-clicavel:hover { background-color: var(--bg-hover) !important; text-decoration: underline; }
+.dre-modal { max-width: 760px; }
+.dre-detalhe { font-size: 13px; }
+.dre-detalhe th, .dre-detalhe td { padding: 6px 8px; }
+.dre-detalhe tfoot td { font-weight: 700; border-top: 1px solid var(--border-strong); }
+.dre-sub { color: var(--text-muted); font-size: 12px; }
+@media (max-width: 700px) { .dre-acoes { margin-left: 0; } .dre-col-nome { min-width: 160px; max-width: 200px; } }
