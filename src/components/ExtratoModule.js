@@ -46,6 +46,7 @@ const STATUS_VISUAL = {
   nao_sincronizado: { label: 'Não conciliado',    bg: 'var(--warning-bg)', color: 'var(--warning)' },
   nao_cliente:      { label: 'Não é cliente',     bg: 'var(--navy-soft)',  color: 'var(--text-muted)' },
   ignorado:         { label: 'Ignorado',          bg: 'var(--navy-soft)',  color: 'var(--text-muted)' },
+  devolucao:        { label: 'Pix devolvido',     bg: 'var(--navy-soft)',  color: 'var(--text-muted)' },
   avulso:           { label: 'Avulso',            bg: 'var(--info-bg)',    color: 'var(--info)' },
   nao_conciliado:   { label: 'Outra entrada',     bg: 'var(--navy-soft)',  color: 'var(--text-muted)' },
   conta:            { label: 'Conta a pagar',     bg: 'var(--success-bg)', color: 'var(--success)' },
@@ -399,6 +400,12 @@ export default function ExtratoModule() {
                         {st && (
                           <span style={{ alignSelf: 'flex-start', fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', backgroundColor: st.bg, color: st.color }}>
                             {st.label}{i.tratamento.metodo === 'automatico' ? ' · automática' : i.tratamento.metodo === 'agente' ? ' · baixa pelo Teco' : ''}
+                          </span>
+                        )}
+                        {i.tratamento?.devolvido > 0 && (
+                          <span style={{ alignSelf: 'flex-start', fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', backgroundColor: 'var(--info-bg)', color: 'var(--info)' }}
+                            title="A devolução anula esta saída na DRE">
+                            {i.tratamento.devolvido >= i.valor ? 'Devolvido' : `Devolvido R$ ${fmtValor(i.tratamento.devolvido)}`}{i.tratamento.devolvido_em ? ` em ${fmtData(i.tratamento.devolvido_em)}` : ''} · fora da DRE
                           </span>
                         )}
                         {i.tratamento?.revisao && (

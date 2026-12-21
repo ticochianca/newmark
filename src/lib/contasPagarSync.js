@@ -143,10 +143,34 @@ export async function salvarRateio(sb, contaId, itens) {
 
 // Pagamentos já conciliados que foram estornados/devolvidos depois: marca a conta para revisão e registra na auditoria.
 // transacoes: extrato cru (D e C). Devolve quantas contas foram sinalizadas agora. Tolera migration ainda não rodada.
+// Grava a devolução nas contas desses Pix (e tira a revisão "estornada: devolucao_pix" que a versão anterior punha).
+// Tolera a coluna ainda não criada (migration_pix_devolvido.sql).
+export async function aplicarDevolucoes(sb, saidas, executadoPor = 'sincronizacao-diaria') {
+  const { data: contas, error } = await sb.from('contas_pagar').select('*').in('extrato_id', saidas.map(s => s.extrato_id));
+  if (error || !contas?.length || !('valor_devolvido' in contas[0])) return 0;
+  let n = 0;
+  for (const c of contas) {
+    const s = saidas.find(x => x.extrato_id === c.extrato_id);
+    if (Number(c.valor_devolvido) === s.devolvido && c.devolucao_id === s.devolucao_id) continue;
+    const campos = { valor_devolvido: s.devolvido, devolvido_em: s.devolvido_em, devolucao_id: s.devolucao_id, updated_at: new Date().toISOString() };
+    if (/^estornada: devolucao_pix/.test(c.revisao_conciliacao || '')) Object.assign(campos, { revisao_conciliacao: null, revisao_conciliacao_em: null });
+    const { error: e } = await sb.from('contas_pagar').update(campos).eq('id', c.id);
+    if (e) continue;
+    n++;
+    await sb.from('contas_pagar_conciliacao_log').insert({
+      conta_id: c.id, extrato_id: c.extrato_id, acao: 'pix_devolvido', motivo: `Pix devolvido: R$ ${s.devolvido.toFixed(2)} em ${s.devolvido_em || '?'}`, executado_por: executadoPor, evidencia: { devolucao_id: s.devolucao_id, valor: s.devolvido }, estado_anterior: c,
+    });
+  }
+  return n;
+}
+
 export async function sinalizarEstornos(sb, transacoes, executadoPor = 'sincronizacao-diaria') {
   const saidas = transacoes.filter(t => t.tipoOperacao !== 'C').map(normalizarSaida).filter(s => s.extrato_id);
   const creditos = transacoes.filter(t => t.tipoOperacao === 'C');
-  const estornos = new Map(saidas.map(s => [s.extrato_id, estornoDa(s, creditos)]).filter(([, e]) => e));
+  // Pix devolvido: o extrato liga a devolução ao Pix de saída — anula a conta (valor_devolvido), sem pedir revisão
+  const devolvidas = saidas.filter(s => s.devolvido > 0);
+  if (devolvidas.length) await aplicarDevolucoes(sb, devolvidas, executadoPor);
+  const estornos = new Map(saidas.filter(s => !(s.devolvido > 0)).map(s => [s.extrato_id, estornoDa(s, creditos)]).filter(([, e]) => e));
   if (!estornos.size) return 0;
   const { data: contas, error } = await sb.from('contas_pagar').select('*')
     .in('extrato_id', [...estornos.keys()]).eq('status', 'Conciliado').is('revisao_conciliacao', null);

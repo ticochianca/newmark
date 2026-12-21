@@ -81,10 +81,15 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
     if (caixa && !['Pago', 'Conciliado'].includes(c.status)) continue;
     const data = caixa ? (c.data_pagamento || c.vencimento) : c.vencimento;
     if (!data) continue;
-    const total = Number(c.valor_pago ?? c.valor) || 0;
+    const pago = Number(c.valor_pago ?? c.valor) || 0;
+    const devolvido = Number(c.valor_devolvido) || 0;      // Pix devolvido anula a saída (no todo ou em parte)
+    const total = arred(pago - devolvido);
+    if (total <= 0) continue;
+    const fator = pago ? total / pago : 1;
+    const detalheDev = devolvido > 0 ? `R$ ${devolvido.toFixed(2).replace('.', ',')} devolvido` : null;
     const itens = partes[c.id]?.length
-      ? partes[c.id].map(r => ({ cat: r.categoria_id, valor: Number(r.valor), detalhe: r.descricao }))
-      : [{ cat: c.categoria_id, valor: total }];
+      ? partes[c.id].map(r => ({ cat: r.categoria_id, valor: Number(r.valor) * fator, detalhe: [r.descricao, detalheDev].filter(Boolean).join(' — ') }))
+      : [{ cat: c.categoria_id, valor: total, detalhe: detalheDev }];
     for (const it of itens) {
       const cat = catPorId[it.cat];
       out.push({

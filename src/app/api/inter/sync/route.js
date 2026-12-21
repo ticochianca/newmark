@@ -26,6 +26,7 @@ const semZerosEsquerda = (s) => (s || '').trim().replace(/^0+/, '');
 const isoDia = (d) => (d ? String(d).slice(0, 10) : null);
 const num = (v) => (v == null || v === '' ? null : Number(v));
 const diasEntre = (a, b) => Math.abs(new Date(a) - new Date(b)) / 86400000;
+const ehDevolucaoRecebida = (t) => /devolvid/i.test(t.titulo || '') || /^D/.test(t.detalhes?.endToEndId || '');
 const emAberto = (p) => p.status !== 'Paga' && p.status !== 'Congelada';
 
 async function autorizado(request) {
@@ -102,7 +103,8 @@ async function sincronizar(request) {
     [...emitidas, ...pagas].forEach(x => { if (x?.cobranca?.codigoSolicitacao) porCodigo.set(x.cobranca.codigoSolicitacao, x); });
     cobrancas = [...porCodigo.values()];
     // Pix pagos pelo QR Code do boleto aparecem no extrato como BOLETO_COBRANCA e já entram pelos boletos
-    creditos = extrato.filter(t => t.tipoTransacao === 'PIX' && !t.detalhes?.codigoSolicitacao);
+    // Devolução de um Pix que a Newmark enviou ("Pix recebido devolvido", E2E começando com D) não é pagamento de cliente
+    creditos = extrato.filter(t => t.tipoTransacao === 'PIX' && !t.detalhes?.codigoSolicitacao && !ehDevolucaoRecebida(t));
   } catch (e) {
     return Response.json({ error: e.message }, { status: 502 });
   }

@@ -14,7 +14,7 @@ async function tudo(consulta) {
 export async function carregarDadosDre(supabase) {
   const [parcelas, contas, rateios, plano, grupos, boletos, pix] = await Promise.all([
     tudo(() => supabase.from('parcelas').select('id, numero, valor, retencao_issqn, status, data_pagamento, data_vencimento, data_original, contratos(titulo, cobranca_mesmo_mes, clientes(nome, apelido))').eq('status', 'Paga').order('id')),
-    tudo(() => supabase.from('contas_pagar').select('id, status, valor, valor_pago, data_pagamento, vencimento, categoria_id, favorecido, descricao').neq('status', 'Cancelado').order('id')),
+    tudo(() => supabase.from('contas_pagar').select('*') /* inclui valor_devolvido quando a coluna existir */.neq('status', 'Cancelado').order('id')),
     tudo(() => supabase.from('contas_pagar_rateio').select('conta_id, categoria_id, valor, descricao').order('conta_id')),
     tudo(() => supabase.from('plano_contas').select('id, grupo, nome, ordem').order('ordem')),
     tudo(() => supabase.from('plano_grupos').select('id, nome, ordem').order('ordem')),

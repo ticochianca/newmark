@@ -89,3 +89,17 @@ test('distribuição de lucros fica abaixo do resultado', () => {
   const sem = montarDre(lancamentosDre(dados), { periodos: ['2026-10'] });
   assert.ok(!sem.linhas.some(x => x.id === 'resultado_final'));
 });
+
+test('Pix devolvido anula a saída na DRE', () => {
+  const contas = [
+    { id: 'x1', status: 'Conciliado', valor: 5285, valor_pago: 5285, valor_devolvido: 5285, data_pagamento: '2026-12-16', categoria_id: 's1', favorecido: 'Rogério' },
+    { id: 'x2', status: 'Conciliado', valor: 1000, valor_pago: 1000, valor_devolvido: 400, data_pagamento: '2026-12-16', categoria_id: 's1', favorecido: 'Parcial' },
+    { id: 'x3', status: 'Conciliado', valor: 1000, valor_pago: 1000, valor_devolvido: 500, data_pagamento: '2026-12-16', categoria_id: null, favorecido: 'Rateada' },
+  ];
+  const rateios = [{ conta_id: 'x3', categoria_id: 's1', valor: 600 }, { conta_id: 'x3', categoria_id: 's3', valor: 400 }];
+  const l = lancamentosDre({ contas, rateios, plano });
+  assert.ok(!l.some(x => x.id === 'x1'), 'devolvido por inteiro não entra');
+  assert.equal(l.find(x => x.id === 'x2').valor, 600);
+  assert.match(l.find(x => x.id === 'x2').descricao, /R\$ 400,00 devolvido/);
+  assert.deepEqual(l.filter(x => x.id === 'x3').map(x => x.valor), [300, 200], 'rateio proporcional ao que ficou');
+});

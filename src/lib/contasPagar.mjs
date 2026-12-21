@@ -36,6 +36,8 @@ export function normalizarSaida(t) {
     e2e: pix ? String(d.endToEndId || '').trim() || null : null,
     txid: pix ? String(d.txId || '').trim() || null : null,
     devolvido: pix && Array.isArray(d.devolucoes) ? Math.round(d.devolucoes.reduce((t, x) => t + (Number(x.valorRetornado) || 0), 0) * 100) / 100 : 0,
+    devolvido_em: pix && Array.isArray(d.devolucoes) && d.devolucoes.length ? isoDia(d.devolucoes[d.devolucoes.length - 1].data) : null,
+    devolucao_id: pix && Array.isArray(d.devolucoes) && d.devolucoes.length ? d.devolucoes.map(x => x.rtrId || x.id).filter(Boolean).join(',') || null : null,
     // Boleto: juros e multa pagos junto
     juros: Math.round(((Number(d.juros) || 0) + (Number(d.multa) || 0)) * 100) / 100,
   };
@@ -215,27 +217,23 @@ export function sugerirCategoria(historico, { favorecido, favorecido_doc }) {
 export const totalDaConta = (c) => Number(['Pago', 'Conciliado'].includes(c.status) && c.valor_pago ? c.valor_pago : c.valor);
 
 // itens: [{ categoria (nome ou id) | categoria_id, valor ("1.234,56" ou número), descricao? }]
-// Junta itens da mesma categoria. Devolve { itens: [{categoria_id, valor, descricao}], erros }
+// Cada linha fica separada, mesmo com a categoria repetida (ex.: duas despesas na mesma categoria com observações
+// diferentes). Devolve { itens: [{categoria_id, valor, descricao}], erros }
 export function validarRateio(itens, total, plano, lerValor = Number) {
   const erros = [];
-  if (!Array.isArray(itens) || itens.length < 2) return { itens: [], erros: ['rateio precisa de pelo menos 2 categorias'] };
-  const porCat = new Map();
+  if (!Array.isArray(itens) || itens.length < 2) return { itens: [], erros: ['rateio precisa de pelo menos 2 linhas'] };
+  const out = [];
   itens.forEach((it, i) => {
     const cat = resolverCategoria(plano, it.categoria_id || it.categoria);
     const valor = Math.round(lerValor(it.valor) * 100) / 100;
     if (!cat) erros.push(`item ${i + 1}: categoria "${it.categoria ?? it.categoria_id ?? ''}" não existe no plano de contas`);
     if (!(valor > 0)) erros.push(`item ${i + 1}: valor inválido`);
     if (!cat || !(valor > 0)) return;
-    const atual = porCat.get(cat.id);
-    const desc = String(it.descricao || '').trim();
-    if (atual) { atual.valor = Math.round((atual.valor + valor) * 100) / 100; if (desc) atual.descricao = [atual.descricao, desc].filter(Boolean).join('; '); }
-    else porCat.set(cat.id, { categoria_id: cat.id, valor, descricao: desc || null });
+    out.push({ categoria_id: cat.id, valor, descricao: String(it.descricao || '').trim() || null });
   });
-  const out = [...porCat.values()];
   if (!erros.length) {
     const soma = Math.round(out.reduce((s, x) => s + x.valor, 0) * 100) / 100;
     if (Math.abs(soma - Number(total)) >= 0.01) erros.push(`a soma do rateio (${soma.toFixed(2)}) precisa fechar o total da conta (${Number(total).toFixed(2)})`);
-    if (out.length < 2) erros.push('rateio com uma categoria só: use "categoria" em vez de rateio');
   }
   return { itens: erros.length ? [] : out, erros };
 }

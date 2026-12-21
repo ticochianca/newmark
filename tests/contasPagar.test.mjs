@@ -180,20 +180,22 @@ test('gerarOcorrencias herda a categoria da recorrente (só se a coluna existir)
 
 import { validarRateio, totalDaConta } from '../src/lib/contasPagar.mjs';
 
-test('validarRateio: fecha o total, junta categorias repetidas e aceita nome ou id', () => {
+test('validarRateio: fecha o total, mantém categorias repetidas separadas e aceita nome ou id', () => {
   const r = validarRateio([
     { categoria: 'Contabilidade', valor: 100 }, { categoria: 'c3', valor: 50.5, descricao: 'consulta' },
     { categoria: 'contabilidade', valor: 20, descricao: 'taxa' },
   ], 170.5, PLANO);
   assert.deepEqual(r.erros, []);
-  assert.deepEqual(r.itens, [{ categoria_id: 'c1', valor: 120, descricao: 'taxa' }, { categoria_id: 'c3', valor: 50.5, descricao: 'consulta' }]);
+  assert.deepEqual(r.itens, [{ categoria_id: 'c1', valor: 100, descricao: null }, { categoria_id: 'c3', valor: 50.5, descricao: 'consulta' }, { categoria_id: 'c1', valor: 20, descricao: 'taxa' }]);
 });
 
 test('validarRateio: erros de soma, categoria inexistente e item único', () => {
   assert.match(validarRateio([{ categoria: 'c1', valor: 10 }, { categoria: 'c3', valor: 10 }], 25, PLANO).erros[0], /soma do rateio/);
   assert.match(validarRateio([{ categoria: 'aluguel', valor: 10 }, { categoria: 'c3', valor: 10 }], 20, PLANO).erros[0], /não existe/);
   assert.match(validarRateio([{ categoria: 'c1', valor: 10 }], 10, PLANO).erros[0], /pelo menos 2/);
-  assert.match(validarRateio([{ categoria: 'c1', valor: 10 }, { categoria: 'c1', valor: 10 }], 20, PLANO).erros[0], /uma categoria só/);
+  // mesma categoria em duas linhas (observações diferentes) é permitido e não junta
+  const r = validarRateio([{ categoria: 'c1', valor: 10, descricao: 'A' }, { categoria: 'c1', valor: 10, descricao: 'B' }], 20, PLANO);
+  assert.deepEqual([r.erros, r.itens.map(x => x.descricao)], [[], ['A', 'B']]);
 });
 
 test('totalDaConta: valor pago quando paga, senão o valor', () => {

@@ -64,7 +64,7 @@ export async function GET(request) {
   // Saídas: conta a pagar conciliada (+ categoria/rateio) ou marcada como "não é conta". Tolera tabelas ainda não criadas.
   const idsSaida = transacoes.filter(t => t.tipoOperacao !== 'C').map(t => t.idTransacao);
   const [{ data: contas }, { data: ignoradas }, { data: plano }, { data: abertas }, historico] = await Promise.all([
-    idsSaida.length ? supabaseAdmin.from('contas_pagar').select('id, extrato_id, favorecido, descricao, observacao, categoria_id, metodo_conciliacao, status, valor, valor_pago').in('extrato_id', idsSaida) : { data: [] },
+    idsSaida.length ? supabaseAdmin.from('contas_pagar').select('*').in('extrato_id', idsSaida) : { data: [] },
     idsSaida.length ? supabaseAdmin.from('extrato_saidas_ignoradas').select('extrato_id, motivo').in('extrato_id', idsSaida) : { data: [] },
     supabaseAdmin.from('plano_contas').select('id, grupo, nome, ativo'),
     supabaseAdmin.from('contas_pagar').select('*').in('status', ['Programado', 'Pago']).is('extrato_id', null),
@@ -134,6 +134,7 @@ export async function GET(request) {
           status: 'conta', texto: [conta.favorecido, conta.descricao].filter(Boolean).join(' · '), metodo: conta.metodo_conciliacao,
           conta: { id: conta.id, favorecido: conta.favorecido, descricao: conta.descricao, status: conta.status, valor: Number(conta.valor), valor_pago: conta.valor_pago != null ? Number(conta.valor_pago) : null, categoria_id: conta.categoria_id, observacao: conta.observacao || '' },
           revisao: revisaoPorConta[conta.id] || null,
+          devolvido: Number(conta.valor_devolvido) || 0, devolvido_em: conta.devolvido_em || null,
         };
       } else if (ign) item.tratamento = { status: 'nao_e_conta', texto: 'Não é conta a pagar', observacao: ign.motivo || '' };
       else {
@@ -149,7 +150,9 @@ export async function GET(request) {
       return item;
     }
 
-    if (t.tipoTransacao === 'PIX') {
+    if (t.tipoTransacao === 'PIX' && (/devolvid/i.test(t.titulo || '') || /^D/.test(d.endToEndId || ''))) {
+      item.tratamento = { status: 'devolucao', texto: 'Devolução de um Pix enviado pela Newmark — anula a saída correspondente na DRE' };
+    } else if (t.tipoTransacao === 'PIX') {
       const reg = pixPorId[d.endToEndId || t.idTransacao];
       if (!reg) item.tratamento = { status: 'nao_sincronizado', texto: 'Ainda não conciliado — rode a sincronização com o Inter' };
       else if (reg.status === 'vinculado') item.tratamento = { status: 'vinculado', texto: 'Pix conciliado', parcela: descParcela(reg.parcelas) };
