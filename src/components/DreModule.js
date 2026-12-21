@@ -125,7 +125,7 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
         {regime === 'caixa'
           ? 'Regime de caixa: receitas pela data de pagamento das parcelas (e recebimentos avulsos); despesas pelas contas pagas/conciliadas, na data do pagamento.'
           : 'Competência: receitas no mês de referência do serviço; despesas pelo vencimento (inclui contas ainda programadas).'}
-        {' '}As despesas só estão completas a partir de set/2026 (antes disso há poucas contas lançadas).
+        {' '}As despesas estão lançadas a partir de dez/2025 (antes disso o extrato não foi classificado).
       </p>
 
       {erro && <div className="dre-erro">Não foi possível carregar: {erro}</div>}

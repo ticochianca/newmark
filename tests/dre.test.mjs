@@ -76,3 +76,16 @@ test('csv', () => {
   assert.match(csv.split('\n')[0], /^Linha;out\/26;Total$/);
   assert.match(csv, /\nReceitas;4750;4750\n/);
 });
+
+test('distribuição de lucros fica abaixo do resultado', () => {
+  const plano2 = [...plano, { id: 'd1', grupo: 'Distribuição de lucros', nome: 'Distribuição de lucros' }];
+  const contas = [...dados.contas, { id: 'c9', status: 'Conciliado', valor: 1000, data_pagamento: '2026-11-10', categoria_id: 'd1', favorecido: 'Sócio' }];
+  const dre = montarDre(lancamentosDre({ ...dados, contas, plano: plano2 }), { periodos: ['2026-10', '2026-11'] });
+  const l = Object.fromEntries(dre.linhas.map(x => [x.id, x]));
+  assert.equal(l.resultado.total, 4674.5, 'distribuição não entra nas despesas');
+  assert.equal(l.distribuicao.total, 1000);
+  assert.deepEqual(l.resultado_final.valores, { '2026-10': 2750, '2026-11': 924.5 });
+  assert.deepEqual(dre.linhas.slice(-4).map(x => x.id), ['distribuicao', 'distribuicao|Distribuição de lucros', 'distribuicao|Distribuição de lucros|Distribuição de lucros', 'resultado_final']);
+  const sem = montarDre(lancamentosDre(dados), { periodos: ['2026-10'] });
+  assert.ok(!sem.linhas.some(x => x.id === 'resultado_final'));
+});

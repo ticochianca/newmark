@@ -11,6 +11,8 @@ export const GRUPO_AVULSOS = 'Serviços avulsos';
 export const GRUPO_RETENCOES = 'Retenções na fonte (ISS)';
 export const GRUPO_SEM_CATEGORIA = 'Sem categoria';
 export const GRUPO_NAO_CLASSIFICADAS = 'Saídas não classificadas (extrato)';
+// Categoria do plano que não é despesa: aparece abaixo do resultado ("Resultado após distribuição")
+export const GRUPO_DISTRIBUICAO = 'Distribuição de lucros';
 
 // ── Períodos ───────────────────────────────────────────────────────────────
 export function periodoDe(data, agrupar = 'mes') {
@@ -86,7 +88,7 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
     for (const it of itens) {
       const cat = catPorId[it.cat];
       out.push({
-        secao: 'despesa', grupo: cat ? cat.grupo : GRUPO_SEM_CATEGORIA, sub: cat ? cat.nome : (c.favorecido || 'Sem favorecido'), data, valor: it.valor,
+        secao: cat?.grupo === GRUPO_DISTRIBUICAO ? 'distribuicao' : 'despesa', grupo: cat ? cat.grupo : GRUPO_SEM_CATEGORIA, sub: cat ? cat.nome : (c.favorecido || 'Sem favorecido'), data, valor: it.valor,
         descricao: [c.favorecido, c.descricao, it.detalhe].filter(Boolean).join(' — '), origem: 'conta', id: c.id,
       });
     }
@@ -145,6 +147,12 @@ export function montarDre(lancamentos, { periodos, agrupar = 'mes', ordemGrupos 
   linhas.push({ id: 'resultado', tipo: 'resultado', nome: 'Resultado', nivel: 0, pai: null, ...res });
   const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
   linhas.push({ id: 'margem', tipo: 'margem', nome: 'Margem', nivel: 0, pai: null, valores: Object.fromEntries(periodos.map(p => [p, pct(res.valores[p], rec.valores[p])])), total: pct(res.total, rec.total) });
+  // Distribuição de lucros: só aparece se houver no período
+  if (doPeriodo.some(l => l.secao === 'distribuicao')) {
+    const dist = secao('distribuicao', 'Distribuição de lucros', []);
+    linhas.push({ id: 'resultado_final', tipo: 'resultado', nome: 'Resultado após distribuição', nivel: 0, pai: null,
+      valores: Object.fromEntries(periodos.map(p => [p, arred(res.valores[p] - dist.valores[p])])), total: arred(res.total - dist.total) });
+  }
   return { periodos, linhas, receitaTotal: rec.total };
 }
 
