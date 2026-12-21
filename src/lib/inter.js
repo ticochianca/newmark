@@ -154,3 +154,18 @@ export async function consultarSaldo(dataSaldo) {
   return comEspera(() => requisicao(agent, 'GET', `/banking/v2/saldo${qs}`, { headers }));
 }
 
+
+// ── Webhooks ────────────────────────────────────────────────────────────────
+// Cobrança (boleto/bolePix pago, cancelado, expirado…): PUT/GET /cobranca/v3/cobrancas/webhook (boleto-cobranca.write/read)
+// Pix recebido numa chave (pelo padrão do Bacen, só Pix com txid): PUT/GET /pix/v2/webhook/{chave} (webhook.write/read)
+async function chamarWebhook(method, path, scope, corpo) {
+  const agent = agente();
+  const headers = cabecalhos(await obterToken(agent, scope));
+  const body = corpo ? JSON.stringify(corpo) : undefined;
+  if (body) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) });
+  return comEspera(() => requisicao(agent, method, path, { headers, body }));
+}
+export const configurarWebhookCobranca = (webhookUrl) => chamarWebhook('PUT', '/cobranca/v3/cobrancas/webhook', 'boleto-cobranca.write', { webhookUrl });
+export const consultarWebhookCobranca = () => chamarWebhook('GET', '/cobranca/v3/cobrancas/webhook', 'boleto-cobranca.read');
+export const configurarWebhookPix = (chave, webhookUrl) => chamarWebhook('PUT', `/pix/v2/webhook/${encodeURIComponent(chave)}`, 'webhook.write', { webhookUrl });
+export const consultarWebhookPix = (chave) => chamarWebhook('GET', `/pix/v2/webhook/${encodeURIComponent(chave)}`, 'webhook.read');
