@@ -3,13 +3,15 @@
 import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import { carregarDadosDre } from '@/lib/dreDados';
-import { IconeRecarregar } from '@/components/Icones';
+import { IconeRecarregar, IconeLapis } from '@/components/Icones';
+import { ModalCategorias } from '@/components/PlanoContasUI';
 import { lancamentosDre, montarDre, listarPeriodos, rotuloPeriodo, lancamentosDaCelula, csvDre } from '@/lib/dre.mjs';
 
 // DRE: linhas = receitas (contratos por cliente, avulsos, ISS retido) e despesas (categoria > subcategoria do plano
 // de contas, com rateio); colunas = meses, trimestres ou anos. Só Administrador.
 // Regime de caixa (padrão): pelo dia em que o dinheiro entrou/saiu. Competência: mês de referência da parcela e
-// vencimento da conta (inclui contas programadas). Clique numa célula para ver os lançamentos.
+// vencimento da conta (inclui contas programadas). Clique numa célula para ver os lançamentos; clique num lançamento
+// de conta a pagar para editar categoria (ou rateio), descrição e observação.
 
 const fmt = (v) => (v == null ? '' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const fmtCel = (v) => (!v ? '–' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 }));
@@ -34,7 +36,8 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
   const [de, setDe] = useState(PRESETS['12m'].de());
   const [ate, setAte] = useState(PRESETS['12m'].ate());
   const [abertos, setAbertos] = useState(() => new Set(['receita', 'despesa']));
-  const [celula, setCelula] = useState(null);
+  const [celula, setCelula] = useState(null);   // { linha, periodo } — os lançamentos são recalculados a cada carga
+  const [editando, setEditando] = useState(null); // conta a pagar aberta para edição
 
   const recarregar = () => {
     setCarregando(true);
@@ -88,9 +91,14 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
   const abrirCelula = (l, periodo) => {
     if (l.tipo === 'resultado' || l.tipo === 'margem') return;
     const itens = lancamentosDaCelula(lancamentos, l, periodo, agrupar);
-    if (itens.length) setCelula({ linha: l, periodo, itens });
+    if (itens.length) setCelula({ linha: l, periodo });
   };
 
+  const itensCelula = celula ? lancamentosDaCelula(lancamentos, celula.linha, celula.periodo, agrupar) : [];
+  const abrirConta = (id) => {
+    const conta = dados?.contas.find(c => c.id === id);
+    if (conta) setEditando(conta);
+  };
   const semCategoria = dre?.linhas.find(l => l.id === 'despesa|Sem categoria');
 
   return (
@@ -186,19 +194,35 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
               <table className="dre-detalhe">
                 <thead><tr><th>Data</th><th>Lançamento</th><th className="dre-num">Valor</th></tr></thead>
                 <tbody>
-                  {celula.itens.map((it, i) => (
-                    <tr key={i}>
-                      <td>{fmtData(it.data)}</td>
-                      <td>{it.descricao || it.sub}{celula.linha.tipo !== 'sub' && <span className="dre-sub"> · {it.sub}</span>}</td>
-                      <td className="dre-num">{fmt(it.valor)}</td>
-                    </tr>
-                  ))}
+                  {itensCelula.length === 0 && <tr><td colSpan={3} className="dre-vazio">Nenhum lançamento aqui agora (a conta pode ter mudado de categoria).</td></tr>}
+                  {itensCelula.map((it, i) => {
+                    const texto = <>{it.descricao || it.sub}{celula.linha.tipo !== 'sub' && <span className="dre-sub"> · {it.sub}</span>}</>;
+                    const editavel = it.origem === 'conta';
+                    return (
+                      <tr key={i} className={editavel ? 'dre-lanc-editavel' : ''} onClick={editavel ? () => abrirConta(it.id) : undefined}>
+                        <td>{fmtData(it.data)}</td>
+                        <td>
+                          {editavel ? (
+                            <button type="button" className="dre-lanc-btn" onClick={e => { e.stopPropagation(); abrirConta(it.id); }} title="Editar categoria, descrição e observação">
+                              <span>{texto}</span><span className="dre-lanc-lapis" aria-hidden="true"><IconeLapis /></span>
+                            </button>
+                          ) : texto}
+                        </td>
+                        <td className="dre-num">{fmt(it.valor)}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
-                <tfoot><tr><td colSpan={2}>{celula.itens.length} lançamento(s)</td><td className="dre-num">{fmt(celula.itens.reduce((t, x) => t + x.valor, 0))}</td></tr></tfoot>
+                <tfoot><tr><td colSpan={2}>{itensCelula.length} lançamento(s)</td><td className="dre-num">{fmt(itensCelula.reduce((t, x) => t + x.valor, 0))}</td></tr></tfoot>
               </table>
             </div>
           </div>
         </div>
+      )}
+
+      {editando && (
+        <ModalCategorias conta={editando} rateioAtual={dados.rateios.filter(r => r.conta_id === editando.id).map(r => ({ ...r, valor: Number(r.valor) }))}
+          plano={dados.plano} onClose={() => setEditando(null)} onSaved={() => { setEditando(null); recarregar(); }} />
       )}
     </div>
   );

@@ -1073,3 +1073,9 @@ kbd { font: 600 11px var(--font-main); border: 1px solid var(--border-strong); b
 .extrato-dia td strong { color: var(--secondary); }
 .extrato-dia td strong.negativo { color: var(--danger); }
 tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
+.dre-lanc-editavel { cursor: pointer; }
+.dre-lanc-editavel:hover td { background-color: var(--bg-hover); }
+.dre-lanc-btn { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; display: inline-flex; gap: 8px; align-items: flex-start; }
+.dre-lanc-lapis { color: var(--text-muted); opacity: 0; transition: opacity .15s; flex: none; }
+.dre-lanc-editavel:hover .dre-lanc-lapis, .dre-lanc-btn:focus-visible .dre-lanc-lapis { opacity: 1; }
+@media (hover: none) { .dre-lanc-lapis { opacity: 1; } }

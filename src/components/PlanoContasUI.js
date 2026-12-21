@@ -88,6 +88,7 @@ export function ModalCategorias({ conta, rateioAtual, plano, podeRatear = true, 
     ? rateioAtual.map(x => ({ categoria_id: x.categoria_id, valor: virgula(x.valor), descricao: x.descricao || '' }))
     : [{ categoria_id: conta.categoria_id || '', valor: virgula(total), descricao: '' }]));
   const [obs, setObs] = useState(conta.observacao || '');
+  const [desc, setDesc] = useState(conta.descricao || '');
   const [salvando, setSalvando] = useState(false);
   const falta = faltaNoRateio(linhas, total);
   const dividida = linhas.length > 1;
@@ -97,7 +98,10 @@ export function ModalCategorias({ conta, rateioAtual, plano, podeRatear = true, 
     setSalvando(true);
     let erro;
     // só mexe na observação se ela veio com a conta (não apaga a que já existe por engano)
-    const observacao = 'observacao' in conta ? { observacao: obs.trim() || null } : {};
+    const observacao = {
+      ...('observacao' in conta ? { observacao: obs.trim() || null } : {}),
+      ...('descricao' in conta ? { descricao: desc.trim() || null } : {}),
+    };
     if (preenchidas.length <= 1) {
       erro = (await supabase.from('contas_pagar').update({ categoria_id: preenchidas[0]?.categoria_id || null, ...observacao, updated_at: new Date().toISOString() }).eq('id', conta.id)).error?.message;
       if (!erro && podeRatear) erro = (await supabase.from('contas_pagar_rateio').delete().eq('conta_id', conta.id)).error?.message;
@@ -126,6 +130,12 @@ export function ModalCategorias({ conta, rateioAtual, plano, podeRatear = true, 
           </p>
           {podeRatear ? <EditorRateio plano={plano} total={total} linhas={linhas} setLinhas={setLinhas} /> : (
             <div className="form-group"><label>Categoria</label><SelectCategoria plano={plano} value={linhas[0].categoria_id} vazio="Escolha…" onChange={v => setLinhas([{ ...linhas[0], categoria_id: v }])} ariaLabel="Categoria" /></div>
+          )}
+          {'descricao' in conta && (
+            <div className="form-group" style={{ marginTop: '14px' }}>
+              <label>Descrição</label>
+              <input className="form-control" value={desc} onChange={e => setDesc(e.target.value)} placeholder="Ex.: Reembolso cartão — 2 meses de Amália" />
+            </div>
           )}
           {'observacao' in conta && (
             <div className="form-group" style={{ marginTop: '14px' }}>
