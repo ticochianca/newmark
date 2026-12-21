@@ -44,6 +44,42 @@ export function SelectCategoria({ plano, value, onChange, vazio = 'Sem categoria
   );
 }
 
+// Linhas de rateio (categoria, valor, detalhe) com "Faltam/Passou" — usado aqui e no "Tratar saída" do Extrato.
+// linhas: [{ categoria_id, valor (texto), descricao }]
+export const linhaRateioVazia = (valor = '') => ({ categoria_id: '', valor, descricao: '' });
+export const faltaNoRateio = (linhas, total) => Math.round((total - linhas.reduce((t, l) => t + (lerValor(l.valor) || 0), 0)) * 100) / 100;
+export function EditorRateio({ plano, total, linhas, setLinhas }) {
+  const linha = (i, campos) => setLinhas(ls => ls.map((l, j) => (j === i ? { ...l, ...campos } : l)));
+  const falta = faltaNoRateio(linhas, total);
+  const dividida = linhas.length > 1;
+  return (
+    <>
+      {linhas.map((l, i) => (
+        <div className="form-row" key={i} style={{ alignItems: 'flex-end' }}>
+          <div className="form-group" style={{ flex: 2 }}>{i === 0 && <label>Categoria</label>}<SelectCategoria plano={plano} value={l.categoria_id} vazio="Escolha…" onChange={v => linha(i, { categoria_id: v })} ariaLabel={`Categoria ${i + 1}`} /></div>
+          {dividida && <div className="form-group" style={{ flex: 1 }}>{i === 0 && <label>Valor (R$)</label>}<input className="form-control" inputMode="decimal" value={l.valor} placeholder="0,00" onChange={e => linha(i, { valor: e.target.value })}
+            onFocus={() => { const resto = faltaNoRateio(linhas, total); if (!l.valor.trim() && resto > 0) linha(i, { valor: virgula(resto) }); }} aria-label={`Valor ${i + 1}`} /></div>}
+          {dividida && <div className="form-group" style={{ flex: 2 }}>{i === 0 && <label>Detalhe (opcional)</label>}<input className="form-control" value={l.descricao} placeholder="Ex.: Uber, almoço cliente" onChange={e => linha(i, { descricao: e.target.value })} aria-label={`Detalhe ${i + 1}`} /></div>}
+          {dividida && (
+            <div className="form-group" style={{ flex: '0 0 auto' }}><button type="button" className="icon-btn danger" aria-label={`Remover linha ${i + 1}`} onClick={() => setLinhas(ls => ls.filter((_, j) => j !== i))}>×</button></div>
+          )}
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+        <button type="button" className="btn btn-secondary" onClick={() => setLinhas(ls => {
+          const resto = faltaNoRateio(ls, total);
+          return [...ls, linhaRateioVazia(resto > 0 ? virgula(resto) : '')];
+        })}><IconeMais /> Dividir em mais uma categoria</button>
+        {dividida && (
+          <span className="sub-text" style={{ color: Math.abs(falta) >= 0.01 ? 'var(--danger)' : undefined }}>
+            {Math.abs(falta) < 0.01 ? `Soma fecha com o total de ${fmt(total)} ✓` : falta > 0 ? `Faltam ${fmt(falta)} de ${fmt(total)}` : `Passou ${fmt(-falta)} do total de ${fmt(total)}`}
+          </span>
+        )}
+      </div>
+    </>
+  );
+}
+
 // conta: { id, favorecido, status, valor, valor_pago, categoria_id, observacao? }; rateioAtual: [{categoria_id, valor, descricao}]
 // podeRatear: false quando migration_rateio_contas.sql ainda não rodou (só categoria única)
 export function ModalCategorias({ conta, rateioAtual, plano, podeRatear = true, onClose, onSaved }) {
@@ -53,9 +89,7 @@ export function ModalCategorias({ conta, rateioAtual, plano, podeRatear = true, 
     : [{ categoria_id: conta.categoria_id || '', valor: virgula(total), descricao: '' }]));
   const [obs, setObs] = useState(conta.observacao || '');
   const [salvando, setSalvando] = useState(false);
-  const linha = (i, campos) => setLinhas(ls => ls.map((l, j) => (j === i ? { ...l, ...campos } : l)));
-  const soma = linhas.reduce((t, l) => t + (lerValor(l.valor) || 0), 0);
-  const falta = Math.round((total - soma) * 100) / 100;
+  const falta = faltaNoRateio(linhas, total);
   const dividida = linhas.length > 1;
 
   const salvar = async () => {
@@ -90,28 +124,8 @@ export function ModalCategorias({ conta, rateioAtual, plano, podeRatear = true, 
               ? 'A conta continua sendo um lançamento só (é o que bate com o extrato). Para fatura de cartão ou reembolso, divida o total em categorias.'
               : 'Para dividir em várias categorias, rode migration_rateio_contas.sql no Supabase.'}
           </p>
-          {linhas.map((l, i) => (
-            <div className="form-row" key={i} style={{ alignItems: 'flex-end' }}>
-              <div className="form-group" style={{ flex: 2 }}>{i === 0 && <label>Categoria</label>}<SelectCategoria plano={plano} value={l.categoria_id} vazio="Escolha…" onChange={v => linha(i, { categoria_id: v })} ariaLabel={`Categoria ${i + 1}`} /></div>
-              {dividida && <div className="form-group" style={{ flex: 1 }}>{i === 0 && <label>Valor (R$)</label>}<input className="form-control" inputMode="decimal" value={l.valor} onChange={e => linha(i, { valor: e.target.value })} aria-label={`Valor ${i + 1}`} /></div>}
-              {dividida && <div className="form-group" style={{ flex: 2 }}>{i === 0 && <label>Detalhe (opcional)</label>}<input className="form-control" value={l.descricao} placeholder="Ex.: Uber, almoço cliente" onChange={e => linha(i, { descricao: e.target.value })} aria-label={`Detalhe ${i + 1}`} /></div>}
-              {dividida && (
-                <div className="form-group" style={{ flex: '0 0 auto' }}><button type="button" className="icon-btn danger" aria-label="Remover linha" onClick={() => setLinhas(ls => ls.filter((_, j) => j !== i))}>×</button></div>
-              )}
-            </div>
-          ))}
-          {podeRatear && (
-            <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-secondary" onClick={() => setLinhas(ls => {
-                const resto = Math.round((total - ls.reduce((t, l) => t + (lerValor(l.valor) || 0), 0)) * 100) / 100;
-                return [...ls, { categoria_id: '', valor: resto > 0 ? virgula(resto) : '', descricao: '' }];
-              })}><IconeMais /> Dividir em mais uma categoria</button>
-              {dividida && (
-                <span className="sub-text" style={{ color: Math.abs(falta) >= 0.01 ? 'var(--danger)' : undefined }}>
-                  {Math.abs(falta) < 0.01 ? 'Soma fecha com o total ✓' : falta > 0 ? `Faltam ${fmt(falta)}` : `Passou ${fmt(-falta)} do total`}
-                </span>
-              )}
-            </div>
+          {podeRatear ? <EditorRateio plano={plano} total={total} linhas={linhas} setLinhas={setLinhas} /> : (
+            <div className="form-group"><label>Categoria</label><SelectCategoria plano={plano} value={linhas[0].categoria_id} vazio="Escolha…" onChange={v => setLinhas([{ ...linhas[0], categoria_id: v }])} ariaLabel="Categoria" /></div>
           )}
           {'observacao' in conta && (
             <div className="form-group" style={{ marginTop: '14px' }}>

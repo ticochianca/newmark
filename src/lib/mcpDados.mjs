@@ -115,9 +115,9 @@ export function itemNF(p, { hoje, base }) {
 
 // ---- 4.3 reembolsos_pendentes ----
 // Mesmas fontes da tela Reembolsos: reembolsos de despesas e comissões de prospecção. O site não tem etapa de
-// aprovação: "Pendente" = ainda não pago → status "pendente".
+// aprovação: "Pendente" = ainda não pago → status "pendente". "comissoes" no formato de comissoesUnificadas (prospeccao.mjs).
 const normalizar = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-export function itensReembolso({ reembolsos = [], comissoes = [], nomePorId = {}, solicitante, base }) {
+export function itensReembolso({ reembolsos = [], comissoes = [], solicitante, base }) {
   const link = base ? `${base}/?aba=reembolsos` : null;
   const itens = [
     ...reembolsos.filter(r => r.status === 'Pendente').map(r => limpo({
@@ -131,16 +131,16 @@ export function itensReembolso({ reembolsos = [], comissoes = [], nomePorId = {}
       link,
       atualizado_em: isoRecife(r.updated_at || r.created_at),
     })),
-    ...comissoes.filter(c => (c.prospeccao_status || 'Pendente') === 'Pendente').map(c => limpo({
+    ...comissoes.filter(c => (c.status || 'Pendente') === 'Pendente').map(c => limpo({
       id: `rb-pc-${c.id}`,
-      descricao: `Comissão de prospecção — ${c.clientes?.apelido || c.clientes?.nome || 'cliente'} (${texto(c.titulo) || 'contrato'})`,
-      solicitante: nomePorId[c.prospeccao_usuario_id] || 'Desconhecido',
-      valor: num(c.prospeccao_valor),
-      data_solicitacao: dataRecife(c.prospeccao_data || c.created_at),
+      descricao: `Comissão de prospecção — ${c.cliente || 'cliente'} (${texto(c.titulo) || 'contrato'})${c.detalhe ? ` — ${c.detalhe}` : ''}`,
+      solicitante: c.pessoa || 'Desconhecido',
+      valor: num(c.valor),
+      data_solicitacao: dataRecife(c.data || c.atualizado_em),
       status: 'pendente',
-      obs: texto(c.prospeccao_obs),
+      obs: texto(c.observacao),
       link,
-      atualizado_em: isoRecife(c.created_at),
+      atualizado_em: isoRecife(c.atualizado_em),
     })),
   ];
   const filtro = normalizar(solicitante);

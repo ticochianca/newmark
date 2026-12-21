@@ -34,11 +34,12 @@ export default function Home() {
   const [reembolsosBadge, setReembolsosBadge] = useState(0);
 
   const fetchReembolsosBadge = async () => {
-    const [{ count: c1 }, { count: c2 }] = await Promise.all([
+    const [{ count: c1 }, { count: c2 }, { count: c3 }] = await Promise.all([
       supabase.from('reembolsos').select('*', { count: 'exact', head: true }).eq('status', 'Pendente'),
       supabase.from('contratos').select('*', { count: 'exact', head: true }).eq('tem_prospeccao', true).eq('prospeccao_status', 'Pendente'),
+      supabase.from('prospeccao_comissoes').select('*', { count: 'exact', head: true }).eq('status', 'Pendente'),
     ]);
-    setReembolsosBadge((c1 || 0) + (c2 || 0));
+    setReembolsosBadge((c1 || 0) + (c2 || 0) + (c3 || 0));
   };
 
   const [siteContatosBadge, setSiteContatosBadge] = useState(0);

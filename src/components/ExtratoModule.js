@@ -4,7 +4,8 @@ import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { IconeRecarregar, IconeSincronizar, IconeLapis } from '@/components/Icones';
 import { apiFetch } from '@/lib/apiFetch';
-import { SelectCategoria, ModalCategorias, ModalPlanoContas, carregarPlanoERateios } from '@/components/PlanoContasUI';
+import { SelectCategoria, ModalCategorias, ModalPlanoContas, carregarPlanoERateios, EditorRateio, linhaRateioVazia, faltaNoRateio, lerValor } from '@/components/PlanoContasUI';
+import { validarRateio } from '@/lib/contasPagar.mjs';
 import { filtrarExtrato, valorNoFiltro, resumoPorCategoria, ATALHOS, SEM_CATEGORIA } from '@/lib/extratoFiltros.mjs';
 
 // Extrato da conta no Banco Inter (entradas e saídas), do mais novo para o mais antigo.
@@ -131,29 +132,46 @@ export default function ExtratoModule() {
     const unica = t.candidatas?.length === 1 ? t.candidatas[0] : null;
     setTratar({
       item: i, modo: t.candidatas?.length ? 'vincular' : 'criar', conta_id: unica?.id || '',
-      favorecido: t.favorecido_sugerido || i.contraparte || '', descricao: '', categoria_id: t.categoria_sugerida || '', dividir: false, obs: unica?.observacao || '',
+      favorecido: t.favorecido_sugerido || i.contraparte || '', descricao: '', categoria_id: t.categoria_sugerida || '', dividir: false, linhas: [], obs: unica?.observacao || '',
     });
   };
   const confirmarTratar = async () => {
     const { item, modo } = tratar;
     const base = { extrato_id: item.id, data: item.data };
-    let corpo;
+    let corpo, rateio = null;
     if (modo === 'vincular') {
       if (!tratar.conta_id) return alert('Escolha a conta a pagar.');
       corpo = { ...base, acao: 'vincular', conta_id: tratar.conta_id, observacao: tratar.obs };
     } else if (modo === 'criar') {
       if (!tratar.favorecido.trim()) return alert('Informe o favorecido.');
-      corpo = { ...base, acao: 'criar', favorecido: tratar.favorecido, descricao: tratar.descricao, categoria_id: tratar.dividir ? undefined : (tratar.categoria_id || undefined), observacao: tratar.obs };
+      // Dividida: confere o rateio antes de cadastrar; uma linha só preenchida vira categoria única
+      let categoria = tratar.categoria_id || undefined;
+      if (tratar.dividir) {
+        const preenchidas = tratar.linhas.filter(l => l.categoria_id || lerValor(l.valor) > 0);
+        if (preenchidas.length <= 1) categoria = preenchidas[0]?.categoria_id || undefined;
+        else {
+          const r = validarRateio(preenchidas, item.valor, plano, lerValor);
+          if (r.erros.length) return alert(r.erros.join('\n'));
+          rateio = r.itens;
+          categoria = undefined;
+        }
+      }
+      corpo = { ...base, acao: 'criar', favorecido: tratar.favorecido, descricao: tratar.descricao, categoria_id: categoria, observacao: tratar.obs };
     } else corpo = { ...base, acao: 'ignorar', motivo: tratar.obs };
     setSalvando(true);
     const res = await apiFetch('/api/contas-pagar/conciliacao', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
     const json = await res.json().catch(() => ({}));
+    if (!res.ok) { setSalvando(false); return alert(json.error || 'Erro'); }
+    let falhou = null;
+    if (rateio && json.conta) falhou = (await supabase.from('contas_pagar_rateio').insert(rateio.map(x => ({ ...x, conta_id: json.conta.id })))).error?.message;
     setSalvando(false);
-    if (!res.ok) return alert(json.error || 'Erro');
-    const dividir = modo === 'criar' && tratar.dividir && json.conta;
     setTratar(null);
     recarregarTudo();
-    if (dividir) setModalCat({ ...json.conta, valor: Number(json.conta.valor), valor_pago: json.conta.valor_pago != null ? Number(json.conta.valor_pago) : null });
+    // se a divisão não gravou, a conta já existe: abre a tela de categorias para tentar de novo
+    if (falhou) {
+      alert('A conta foi cadastrada, mas a divisão não salvou: ' + falhou);
+      setModalCat({ ...json.conta, valor: Number(json.conta.valor), valor_pago: json.conta.valor_pago != null ? Number(json.conta.valor_pago) : null });
+    }
   };
 
   const salvarObsIgnorada = async () => {
@@ -452,7 +470,7 @@ export default function ExtratoModule() {
 
       {tratar && (
         <div className="modal-overlay active">
-          <div className="modal" style={{ width: '620px' }}>
+          <div className="modal" style={{ width: tratar.dividir && tratar.modo === 'criar' ? '760px' : '620px' }}>
             <div className="modal-header"><h2>Tratar saída</h2><button type="button" className="close-modal" onClick={() => setTratar(null)}>&times;</button></div>
             <div className="modal-body">
               <p className="sub-text" style={{ marginBottom: '12px' }}>
@@ -491,7 +509,13 @@ export default function ExtratoModule() {
                     </div>
                   )}
                   {plano && rateios && (
-                    <label className="check-label"><input type="checkbox" checked={tratar.dividir} onChange={e => setTratar({ ...tratar, dividir: e.target.checked })} /> Dividir em várias categorias (fatura de cartão, reembolso…)</label>
+                    <label className="check-label"><input type="checkbox" checked={tratar.dividir} onChange={e => setTratar({ ...tratar, dividir: e.target.checked,
+                      linhas: tratar.linhas.length ? tratar.linhas : [{ ...linhaRateioVazia(), categoria_id: tratar.categoria_id || '' }, linhaRateioVazia()] })} /> Dividir em várias categorias (fatura de cartão, reembolso…)</label>
+                  )}
+                  {plano && rateios && tratar.dividir && (
+                    <div className="rateio-inline">
+                      <EditorRateio plano={plano} total={Number(tratar.item.valor)} linhas={tratar.linhas} setLinhas={fn => setTratar(tr => ({ ...tr, linhas: typeof fn === 'function' ? fn(tr.linhas) : fn }))} />
+                    </div>
                   )}
                 </>
               )}
@@ -505,8 +529,9 @@ export default function ExtratoModule() {
             </div>
             <div className="modal-footer">
               <button type="button" className="btn btn-secondary" onClick={() => setTratar(null)}>Cancelar</button>
-              <button type="button" className="btn btn-primary" disabled={salvando} onClick={confirmarTratar}>
-                {salvando ? 'Salvando…' : tratar.modo === 'vincular' ? 'Conciliar' : tratar.modo === 'criar' ? (tratar.dividir ? 'Cadastrar e dividir' : 'Cadastrar como paga') : 'Marcar como não é conta'}
+              <button type="button" className="btn btn-primary" onClick={confirmarTratar}
+                disabled={salvando || (tratar.modo === 'criar' && tratar.dividir && tratar.linhas.filter(l => l.categoria_id || lerValor(l.valor) > 0).length > 1 && Math.abs(faltaNoRateio(tratar.linhas, Number(tratar.item.valor))) >= 0.01)}>
+                {salvando ? 'Salvando…' : tratar.modo === 'vincular' ? 'Conciliar' : tratar.modo === 'criar' ? 'Cadastrar como paga' : 'Marcar como não é conta'}
               </button>
             </div>
           </div>

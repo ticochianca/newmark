@@ -153,16 +153,17 @@ Cada ferramenta devolve o mesmo JSON em `structuredContent` e num único bloco d
 - **Fontes:** as mesmas da tela **Reembolsos**.
   - Tabela `reembolsos` com `status = 'Pendente'`. O id é `rb-<uuid>`.
   - Comissões de prospecção: `contratos` com `prospeccao_usuario_id` preenchido e `prospeccao_status` `Pendente`
-    ou vazio. O id é `rb-pc-<uuid do contrato>`.
+    ou vazio (id `rb-pc-<uuid do contrato>`), e as lançadas por regra a cada parcela paga, tabela
+    `prospeccao_comissoes` com `status = 'Pendente'` (id `rb-pc-<uuid da comissão>`).
 - **Saem da lista:** `Pago`, `Devolvido` e `Cancelado` somem na próxima chamada.
 - **`status`:** sempre `pendente`, porque o site não tem etapa de aprovação. "Pendente" significa ainda não pago.
 - **`solicitante`:** `usuario_nome`, ou o nome do perfil da comissão. O filtro não diferencia maiúsculas nem acentos
   e aceita parte do nome.
-- **`data_solicitacao`:** data de `created_at` em Recife, ou `prospeccao_data` nas comissões.
+- **`data_solicitacao`:** data de `created_at` em Recife, ou `prospeccao_data` nas comissões (`data` nas lançadas por regra).
 - **`previsao_pagamento`:** omitida, porque o site não registra previsão.
 - **`link`:** `https://…/?aba=reembolsos`.
 - **`atualizado_em`:** `reembolsos.updated_at`, uma coluna nova com trigger. Nas comissões é o `created_at` do
-  contrato.
+  contrato, ou o `updated_at` da comissão lançada por regra.
 
 ## Diferenças em relação à especificação
 

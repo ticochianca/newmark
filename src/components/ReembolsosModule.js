@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiFetch';
+import ModalRegrasProspeccao from '@/components/ProspeccaoRegras';
+import { IconeLapis } from '@/components/Icones';
 
 const STATUS_COLORS = {
   Pendente:  { bg: 'rgba(245,158,11,0.12)',  color: '#d97706' },
@@ -57,6 +59,11 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
   const [avaliarSaving, setAvaliarSaving] = useState(false);
   const [avaliarModo, setAvaliarModo] = useState('pagar'); // 'pagar' | 'devolver'
 
+  const [pessoas, setPessoas] = useState([]);
+  const [editar, setEditar] = useState(null);      // { item, usuario_id, descricao, valor, status, data_pagamento, observacao }
+  const [editarSalvando, setEditarSalvando] = useState(false);
+  const [regrasAbertas, setRegrasAbertas] = useState(false);
+
   useEffect(() => {
     if (userId) {
       supabase.from('profiles').select('id, nome').eq('id', userId).single()
@@ -80,7 +87,13 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
     const { data: pros, error: prosErr } = await pq;
     if (prosErr) console.error('Erro ao buscar prospecções:', prosErr.message);
 
-    const { data: profs } = await supabase.from('profiles').select('id, nome');
+    // Comissões lançadas por regra a cada parcela paga (tabela some até rodar migration_prospeccao_regras.sql)
+    let gq = supabase.from('prospeccao_comissoes').select('*, contratos(titulo, clientes(apelido, nome))');
+    if (verProprio && userId) gq = gq.eq('usuario_id', userId);
+    const { data: geradas } = await gq;
+
+    const { data: profs } = await supabase.from('profiles').select('id, nome, ativo').order('nome');
+    setPessoas((profs || []).filter(p => p.ativo !== false));
     const nomeMap = Object.fromEntries((profs || []).map(p => [p.id, p.nome]));
 
     const prosMapped = (pros || []).map(c => ({
@@ -98,9 +111,25 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
       observacao: c.prospeccao_obs,
     }));
 
+    const geradasMapped = (geradas || []).map(c => ({
+      _tipo: 'comissao',
+      id: `com_${c.id}`,
+      _comissaoId: c.id,
+      created_at: c.data,
+      usuario_id: c.usuario_id,
+      usuario_nome: nomeMap[c.usuario_id] || 'Desconhecido',
+      descricao: `${c.contratos?.clientes?.apelido || c.contratos?.clientes?.nome || 'Contrato'}${c.descricao ? ` — ${c.descricao}` : ''}`,
+      _detalhe: c.descricao || '',
+      valor: c.valor,
+      status: c.status,
+      data_pagamento: c.data_pagamento,
+      documento_url: null,
+      observacao: c.observacao,
+    }));
+
     const remMapped = (rem || []).map(r => ({ ...r, _tipo: 'reembolso' }));
 
-    const combined = [...prosMapped, ...remMapped].sort((a, b) => {
+    const combined = [...prosMapped, ...geradasMapped, ...remMapped].sort((a, b) => {
       const da = a.created_at ? new Date(a.created_at) : new Date(0);
       const db = b.created_at ? new Date(b.created_at) : new Date(0);
       return db - da;
@@ -220,7 +249,13 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
     setAvaliarSaving(true);
 
     const obs = pagarObs.trim() || null;
-    if (avaliarModal._tipo === 'prospeccao') {
+    if (avaliarModal._tipo === 'comissao') {
+      const { error } = await supabase
+        .from('prospeccao_comissoes')
+        .update({ status: 'Pago', data_pagamento: pagarData, observacao: obs })
+        .eq('id', avaliarModal._comissaoId);
+      if (error) { alert('Erro: ' + error.message); setAvaliarSaving(false); return; }
+    } else if (avaliarModal._tipo === 'prospeccao') {
       const { error } = await supabase
         .from('contratos')
         .update({ prospeccao_status: 'Pago', ...(obs ? { prospeccao_obs: obs } : {}) })
@@ -240,6 +275,49 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
     ));
     setAvaliarModal(null);
     setAvaliarSaving(false);
+  };
+
+  // Editar (quem pode alterar): pessoa, descrição, valor, status, data de pagamento e observação. Excluir fica dentro.
+  const abrirEditar = (r) => setEditar({
+    item: r, usuario_id: r.usuario_id || '', descricao: r._tipo === 'comissao' ? r._detalhe : (r.descricao || ''),
+    valor: r.valor != null ? String(r.valor).replace('.', ',') : '', status: r.status || 'Pendente',
+    data_pagamento: r.data_pagamento || '', observacao: r.observacao || '',
+  });
+  const salvarEditar = async () => {
+    const { item } = editar;
+    const valor = parseFloat(String(editar.valor).replace(/\./g, (m, i, s) => (s.includes(',') ? '' : m)).replace(',', '.'));
+    if (!valor || valor <= 0) return alert('Informe um valor válido.');
+    if (!editar.usuario_id) return alert('Escolha a pessoa.');
+    if (item._tipo === 'reembolso' && !editar.descricao.trim()) return alert('Preencha a descrição.');
+    if (editar.status === 'Pago' && item._tipo !== 'prospeccao' && !editar.data_pagamento) return alert('Informe a data de pagamento.');
+    const obs = editar.observacao.trim() || null;
+    const pago = editar.status === 'Pago' ? editar.data_pagamento || null : null;
+    const nome = pessoas.find(p => p.id === editar.usuario_id)?.nome || item.usuario_nome;
+    let q;
+    if (item._tipo === 'reembolso') q = supabase.from('reembolsos').update({ usuario_id: editar.usuario_id, usuario_nome: nome, descricao: editar.descricao.trim(), valor, status: editar.status, data_pagamento: pago, observacao: obs }).eq('id', item.id);
+    else if (item._tipo === 'comissao') q = supabase.from('prospeccao_comissoes').update({ usuario_id: editar.usuario_id, descricao: editar.descricao.trim() || null, valor, status: editar.status, data_pagamento: pago, observacao: obs }).eq('id', item._comissaoId);
+    else q = supabase.from('contratos').update({ prospeccao_usuario_id: editar.usuario_id, prospeccao_valor: valor, prospeccao_status: editar.status, prospeccao_obs: obs }).eq('id', item._contratoId);
+    setEditarSalvando(true);
+    const { error } = await q;
+    setEditarSalvando(false);
+    if (error) return alert('Erro: ' + error.message);
+    setEditar(null);
+    fetchAll();
+  };
+  const excluirEditar = async () => {
+    const { item } = editar;
+    const oque = item._tipo === 'reembolso' ? 'este reembolso' : 'esta comissão de prospecção';
+    if (!confirm(`Excluir ${oque} de ${item.usuario_nome} (${fmt(item.valor)})? Não dá para desfazer.`)) return;
+    let q;
+    if (item._tipo === 'reembolso') q = supabase.from('reembolsos').delete().eq('id', item.id);
+    else if (item._tipo === 'comissao') q = supabase.from('prospeccao_comissoes').delete().eq('id', item._comissaoId);
+    else q = supabase.from('contratos').update({ tem_prospeccao: false, prospeccao_usuario_id: null, prospeccao_valor: null, prospeccao_data: null, prospeccao_status: null, prospeccao_obs: null }).eq('id', item._contratoId);
+    setEditarSalvando(true);
+    const { error } = await q;
+    setEditarSalvando(false);
+    if (error) return alert('Erro: ' + error.message);
+    setEditar(null);
+    fetchAll();
   };
 
   const lista = filtroStatus === 'Todos'
@@ -281,6 +359,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
                 <option key={s}>{s}</option>
               ))}
             </select>
+            {podeAlterar && <button className="btn btn-secondary" onClick={() => setRegrasAbertas(true)}>Regras de prospecção</button>}
             <button className="btn btn-primary" onClick={openModal}>+ Meu Reembolso</button>
           </div>
         </div>
@@ -310,7 +389,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
                 const sc = STATUS_COLORS[r.status] || STATUS_COLORS.Pendente;
                 const du = r.status === 'Pago' ? diasUteisDesde(r.data_pagamento) : null;
                 const ehDono = r.usuario_id === userId;
-                const isProsp = r._tipo === 'prospeccao';
+                const isProsp = r._tipo === 'prospeccao' || r._tipo === 'comissao';
                 return (
                   <tr key={r.id} style={isProsp ? { background: 'rgba(59,130,246,0.03)' } : {}}>
                     <td>
@@ -368,6 +447,9 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
                               </button>
                             )}
                           </>
+                        )}
+                        {podeAlterar && (
+                          <button className="icon-btn" title="Editar ou excluir" aria-label={`Editar ${r.descricao}`} onClick={() => abrirEditar(r)}><IconeLapis /></button>
                         )}
                         {r.status === 'Devolvido' && !isProsp && ehDono && (
                           <>
@@ -459,6 +541,68 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
             <div className="modal-footer">
               <button className="btn btn-secondary" onClick={() => setEditModal(null)}>Cancelar</button>
               <button className="btn btn-primary" onClick={handleReenviar} disabled={editSaving}>{editSaving ? 'Enviando...' : 'Reenviar solicitação'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {regrasAbertas && <ModalRegrasProspeccao onClose={() => setRegrasAbertas(false)} onChanged={fetchAll} />}
+
+      {/* Modal — Editar (quem pode alterar) */}
+      {editar && (
+        <div className="modal-overlay active" onClick={() => setEditar(null)}>
+          <div className="modal" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>{editar.item._tipo === 'reembolso' ? 'Editar reembolso' : 'Editar comissão de prospecção'}</h2>
+              <button className="close-modal" aria-label="Fechar" onClick={() => setEditar(null)}>×</button>
+            </div>
+            <div className="modal-body">
+              {editar.item._tipo !== 'reembolso' && <p className="sub-text" style={{ marginBottom: 12 }}>{editar.item._tipo === 'comissao' ? 'Lançada pela regra do contrato' : 'Comissão única do contrato'}: <strong>{editar.item.descricao}</strong></p>}
+              <div className="form-row">
+                <div className="form-group">
+                  <label>{editar.item._tipo === 'reembolso' ? 'Colaborador *' : 'Quem recebe *'}</label>
+                  <select className="form-control" value={editar.usuario_id} onChange={e => setEditar({ ...editar, usuario_id: e.target.value })}>
+                    <option value="">Escolha…</option>
+                    {pessoas.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
+                    {editar.usuario_id && !pessoas.some(p => p.id === editar.usuario_id) && <option value={editar.usuario_id}>{editar.item.usuario_nome}</option>}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Valor (R$) *</label>
+                  <input className="form-control" inputMode="decimal" value={editar.valor} onChange={e => setEditar({ ...editar, valor: e.target.value.replace(/[^\d,.]/g, '') })} />
+                </div>
+              </div>
+              {editar.item._tipo !== 'prospeccao' && (
+                <div className="form-group">
+                  <label>{editar.item._tipo === 'reembolso' ? 'Descrição *' : 'Detalhe'}</label>
+                  <input className="form-control" value={editar.descricao} onChange={e => setEditar({ ...editar, descricao: e.target.value })} />
+                </div>
+              )}
+              <div className="form-row">
+                <div className="form-group">
+                  <label>Status</label>
+                  <select className="form-control" value={editar.status} onChange={e => setEditar({ ...editar, status: e.target.value })}>
+                    {(editar.item._tipo === 'reembolso' ? ['Pendente', 'Devolvido', 'Pago', 'Cancelado'] : editar.item._tipo === 'comissao' ? ['Pendente', 'Pago', 'Cancelado'] : ['Pendente', 'Pago']).map(s => <option key={s}>{s}</option>)}
+                  </select>
+                </div>
+                {editar.status === 'Pago' && editar.item._tipo !== 'prospeccao' && (
+                  <div className="form-group">
+                    <label>Data de pagamento *</label>
+                    <input type="date" className="form-control" value={editar.data_pagamento} onChange={e => setEditar({ ...editar, data_pagamento: e.target.value })} />
+                  </div>
+                )}
+              </div>
+              <div className="form-group">
+                <label>Observação</label>
+                <textarea className="form-control" rows={2} value={editar.observacao} onChange={e => setEditar({ ...editar, observacao: e.target.value })} />
+              </div>
+            </div>
+            <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
+              <button className="btn btn-secondary pcx-perigo" onClick={excluirEditar} disabled={editarSalvando}>Excluir</button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn btn-secondary" onClick={() => setEditar(null)}>Cancelar</button>
+                <button className="btn btn-primary" onClick={salvarEditar} disabled={editarSalvando}>{editarSalvando ? 'Salvando…' : 'Salvar'}</button>
+              </div>
             </div>
           </div>
         </div>

@@ -179,8 +179,9 @@ no Pix?" ou similar, use esse campo. Pagamentos de boleto e Pix são conciliados
 Inter uma vez por dia.
 
 ### `reembolsos` (opcional `?pessoa=`, `?status=Pendente|Pago|Devolvido|Cancelado|todos`; padrão Pendente)
-Reembolsos de despesas (`tipo: reembolso`, com `id`) e comissões de prospecção (`tipo: comissao_prospeccao`, com
-`contrato_id`), com `total_por_pessoa`. Para lançar ou marcar como pago, veja **Reembolsos**.
+Reembolsos de despesas (`tipo: reembolso`, com `id`) e comissões de prospecção (`tipo: comissao_prospeccao`). A
+comissão lançada por regra a cada parcela paga (ex.: Cambridge, 42,5% de cada parcela para a Renata) vem com
+`comissao_id`; a comissão única do contrato vem só com `contrato_id`. Tudo com `total_por_pessoa`. Para lançar ou marcar como pago, veja **Reembolsos**.
 
 ## Proposta fechada → cadastro para aprovação
 
@@ -354,7 +355,7 @@ curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" \
      `dados incompletos` → pergunte o que falta (`erros`).
 - **Consultar:** a pessoa pergunta pelos dela → `GET reembolsos?pessoa=<nome>&status=todos`.
 - **Marcar como pago** (só o Thiago; nunca porque outra pessoa disse que recebeu):
-  1. Descubra o item em `GET reembolsos` (`id` do reembolso ou `contrato_id` da comissão) e pergunte a data se ele
+  1. Descubra o item em `GET reembolsos` (`id` do reembolso, `comissao_id` ou `contrato_id` da comissão) e pergunte a data se ele
      não disse: "Marcar como pago o reembolso da Erika de R$ 412,30 (Despesas de novembro), pago em 08/12/2026? Ok?"
   2. Depois do "ok":
 ```bash
@@ -362,10 +363,10 @@ curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: a
   "https://newmark-app.vercel.app/api/agente/reembolsos" \
   -d '{"id":"<id>","data_pagamento":"2026-12-08","confirmado_por":"Thiago"}'
 ```
-     Para comissão de prospecção, use `"contrato_id":"<id>"` no lugar de `"id"`.
+     Para comissão de prospecção, use `"comissao_id":"<id>"` quando o item tiver `comissao_id`; senão `"contrato_id":"<id>"`.
   3. `pago: true` → "Marcado como pago ✅" e avise a pessoa **no privado**: "Seu reembolso de R$ 412,30 (Despesas de
      novembro) foi pago em 08/12/2026." `ja_pago: true` → já estava pago.
-- Devolver para correção ou cancelar é feito no painel (tela Reembolsos).
+- Devolver para correção, cancelar, editar, excluir e criar regras de prospecção é feito no painel (tela Reembolsos).
 
 ## Encerrar contrato (cliente encerrou — só com o "ok" do Thiago)
 

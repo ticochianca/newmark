@@ -3,6 +3,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { supabaseAdmin } from '@/lib/agenteApi';
+import { carregarComissoes } from '@/lib/prospeccaoDados';
 import {
   MAX_ITENS, hojeRecife, janela, resposta, filtrarContas, itemConta, filtrarParcelasSemNF, itemNF, itensReembolso,
 } from '@/lib/mcpDados.mjs';
@@ -81,13 +82,10 @@ export function criarServidor({ base }) {
     inputSchema: { solicitante: z.string().max(100).optional().describe('Filtra pelo nome de quem pediu o reembolso.') },
     annotations: LEITURA,
   }, async ({ solicitante }) => {
-    const [reembolsos, comissoes, perfis] = await Promise.all([
-      consultar(supabaseAdmin.from('reembolsos').select('*').eq('status', 'Pendente')),
-      consultar(supabaseAdmin.from('contratos').select('id, titulo, created_at, prospeccao_usuario_id, prospeccao_valor, prospeccao_data, prospeccao_status, prospeccao_obs, clientes(apelido, nome)').not('prospeccao_usuario_id', 'is', null)),
-      consultar(supabaseAdmin.from('profiles').select('id, nome')),
-    ]);
-    const nomePorId = Object.fromEntries(perfis.map(p => [p.id, p.nome]));
-    return saida(resposta(itensReembolso({ reembolsos, comissoes, nomePorId, solicitante, base }), null));
+    const reembolsos = await consultar(supabaseAdmin.from('reembolsos').select('*').eq('status', 'Pendente'));
+    const comissoes = await carregarComissoes(supabaseAdmin, { somentePendentes: true })
+      .catch(() => falha('Banco de dados indisponível no momento. Tente de novo em instantes.'));
+    return saida(resposta(itensReembolso({ reembolsos, comissoes, solicitante, base }), null));
   });
 
   return server;

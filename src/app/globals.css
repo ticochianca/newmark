@@ -1012,3 +1012,20 @@ kbd { font: 600 11px var(--font-main); border: 1px solid var(--border-strong); b
   .pcx-titulo-input.grande { font-size: 20px; }
 }
 .icon-btn:disabled { opacity: 0.35; cursor: default; background: none; }
+
+/* Rateio dentro do "Tratar saída" do Extrato */
+.rateio-inline { margin-top: 10px; padding: 12px 12px 4px; border: 1px solid var(--border); border-radius: 8px; background-color: var(--bg-subtle); display: flex; flex-direction: column; gap: 4px; }
+.rateio-inline > div:last-child { padding-bottom: 8px; }
+
+/* Regras de prospecção (Reembolsos) */
+.regras-lista { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
+.regra-item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.regra-item.inativa { opacity: 0.6; }
+.regra-txt { flex: 1; min-width: 220px; font-size: 14px; line-height: 1.5; }
+.regra-acoes { display: flex; gap: 6px; }
+.regra-acoes .btn { padding: 5px 11px; font-size: 13px; }
+.regra-titulo { font-size: 14px; font-weight: 800; color: var(--secondary); margin: 4px 0 10px; }
+.regra-previa { margin-top: 6px; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background-color: var(--bg-subtle); overflow-x: auto; }
+.regra-previa table { width: 100%; margin-top: 8px; font-size: 13px; }
+.regra-previa th, .regra-previa td { padding: 6px 8px; text-align: left; white-space: nowrap; }
+.regra-previa .form-control { padding: 4px 8px; font-size: 13px; }

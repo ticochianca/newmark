@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { comissoesUnificadas } from '../src/lib/prospeccao.mjs';
 import {
   isoRecife, dataRecife, hojeRecife, janela, resposta, filtrarContas, itemConta, filtrarParcelasSemNF, itemNF, itensReembolso, MAX_ITENS,
 } from '../src/lib/mcpDados.mjs';
@@ -76,14 +77,24 @@ test('reembolsos_pendentes: só pendentes, comissões de prospecção, filtro po
       { id: 56, descricao: 'Pago', usuario_nome: 'Erika', valor: 10, status: 'Pago', created_at: '2026-12-01T15:00:00Z' },
       { id: 57, descricao: null, usuario_nome: 'Renata', valor: 20, status: 'Pendente', created_at: '2026-12-02T15:00:00Z' },
     ],
-    comissoes: [
-      { id: 'k1', titulo: 'Consultoria', prospeccao_usuario_id: 'u1', prospeccao_valor: 500, prospeccao_data: '2026-12-05', prospeccao_status: null, clientes: { apelido: 'Alfa' }, created_at: '2026-12-05T12:00:00Z' },
-      { id: 'k2', titulo: 'X', prospeccao_usuario_id: 'u1', prospeccao_valor: 500, prospeccao_status: 'Pago' },
-    ],
-    nomePorId: { u1: 'Erika Macedo' }, base: BASE,
+    comissoes: comissoesUnificadas({
+      contratos: [
+        { id: 'k1', titulo: 'Consultoria', prospeccao_usuario_id: 'u1', prospeccao_valor: 500, prospeccao_data: '2026-12-05', prospeccao_status: null, clientes: { apelido: 'Alfa' }, created_at: '2026-12-05T12:00:00Z' },
+        { id: 'k2', titulo: 'X', prospeccao_usuario_id: 'u1', prospeccao_valor: 500, prospeccao_status: 'Pago' },
+      ],
+      geradas: [
+        { id: 'g1', contrato_id: 'k3', usuario_id: 'u1', valor: '1062.50', status: 'Pendente', data: '2026-12-03', descricao: 'Parcela 3 — 42,5%', created_at: '2026-12-03T12:00:00Z', contratos: { titulo: 'Governança', clientes: { apelido: 'Cambrige' } } },
+        { id: 'g2', contrato_id: 'k3', usuario_id: 'u1', valor: 10, status: 'Pago', data: '2026-11-03', contratos: { titulo: 'Governança' } },
+      ],
+      nomePorId: { u1: 'Erika Macedo' },
+    }),
+    base: BASE,
   });
-  assert.deepEqual(r.map(i => i.id), ['rb-57', 'rb-pc-k1', 'rb-55']);
-  assert.deepEqual(r[2], { id: 'rb-55', descricao: 'Uber reunião cliente Z', solicitante: 'Érika Souza', valor: 87.4, data_solicitacao: '2026-12-12', status: 'pendente', link: `${BASE}/?aba=reembolsos`, atualizado_em: '2026-12-12T12:00:00-03:00' });
+  assert.deepEqual(r.map(i => i.id), ['rb-57', 'rb-pc-g1', 'rb-pc-k1', 'rb-55']);
+  assert.equal(r[1].descricao, 'Comissão de prospecção — Cambrige (Governança) — Parcela 3 — 42,5%');
+  assert.deepEqual([r[1].solicitante, r[1].valor, r[1].data_solicitacao], ['Erika Macedo', 1062.5, '2026-12-03']);
+  assert.equal(r[2].descricao, 'Comissão de prospecção — Alfa (Consultoria)');
+  assert.deepEqual(r[3], { id: 'rb-55', descricao: 'Uber reunião cliente Z', solicitante: 'Érika Souza', valor: 87.4, data_solicitacao: '2026-12-12', status: 'pendente', link: `${BASE}/?aba=reembolsos`, atualizado_em: '2026-12-12T12:00:00-03:00' });
   assert.equal(r[0].descricao, 'Reembolso de despesas');
   assert.deepEqual(itensReembolso({ reembolsos: [], comissoes: [] }), []);
   const soErika = itensReembolso({ reembolsos: [{ id: 55, usuario_nome: 'Érika Souza', valor: 1, status: 'Pendente', created_at: '2026-12-12T15:00:00Z' }, { id: 57, usuario_nome: 'Renata', valor: 1, status: 'Pendente', created_at: '2026-12-12T15:00:00Z' }], solicitante: 'erika' });

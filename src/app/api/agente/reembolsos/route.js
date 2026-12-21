@@ -8,9 +8,11 @@
 //         ou multipart/form-data com os mesmos campos e o arquivo em "comprovante".
 //
 //   PATCH /api/agente/reembolsos  — marca como pago (só com confirmação do Thiago)
-//         { id | contrato_id (comissão de prospecção), data_pagamento: "YYYY-MM-DD", confirmado_por, observacao? }
+//         { id (reembolso) | comissao_id (comissão de prospecção por parcela) | contrato_id (comissão única do contrato),
+//           data_pagamento: "YYYY-MM-DD", confirmado_por, observacao? }
 import { supabaseAdmin, verificarChave, nomeCliente, normalizar, resolverPessoa, lerValor } from '@/lib/agenteApi';
 import { lerPedido, validarArquivo, salvarArquivo } from '@/lib/pedidoArquivo';
+import { carregarComissoes } from '@/lib/prospeccaoDados';
 
 const dataValida = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !Number.isNaN(Date.parse(s));
 const br = (iso) => iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : null;
@@ -23,15 +25,10 @@ export async function GET(request) {
   const pessoa = normalizar(sp.get('pessoa'));
   const status = sp.get('status') || 'Pendente';
 
-  const [rem, pros, profs] = await Promise.all([
-    supabaseAdmin.from('reembolsos').select('id, descricao, valor, status, usuario_nome, created_at, data_pagamento, observacao, documento_url'),
-    supabaseAdmin.from('contratos').select('id, titulo, prospeccao_usuario_id, prospeccao_valor, prospeccao_data, prospeccao_status, prospeccao_obs, clientes(apelido, nome)').not('prospeccao_usuario_id', 'is', null),
-    supabaseAdmin.from('profiles').select('id, nome'),
-  ]);
-  const erro = rem.error || pros.error || profs.error;
-  if (erro) return Response.json({ error: erro.message }, { status: 500 });
-
-  const nomePorId = Object.fromEntries((profs.data || []).map(p => [p.id, p.nome]));
+  const rem = await supabaseAdmin.from('reembolsos').select('id, descricao, valor, status, usuario_nome, created_at, data_pagamento, observacao, documento_url');
+  if (rem.error) return Response.json({ error: rem.error.message }, { status: 500 });
+  let comissoes;
+  try { comissoes = await carregarComissoes(supabaseAdmin); } catch (e) { return Response.json({ error: e.message }, { status: 500 }); }
 
   const itens = [
     ...(rem.data || []).map(r => ({
@@ -46,15 +43,17 @@ export async function GET(request) {
       observacao: r.observacao,
       tem_comprovante: !!r.documento_url,
     })),
-    ...(pros.data || []).map(c => ({
+    ...comissoes.map(c => ({
       tipo: 'comissao_prospeccao',
-      contrato_id: c.id,
-      pessoa: nomePorId[c.prospeccao_usuario_id] || 'Desconhecido',
-      descricao: `Prospecção ${nomeCliente(c.clientes)} (${c.titulo})`,
-      valor: Number(c.prospeccao_valor) || 0,
-      status: c.prospeccao_status || 'Pendente',
-      solicitado_em: c.prospeccao_data,
-      observacao: c.prospeccao_obs,
+      ...(c.origem === 'parcela' ? { comissao_id: c.id } : {}),
+      contrato_id: c.contrato_id,
+      pessoa: c.pessoa,
+      descricao: `Prospecção ${c.cliente}${c.titulo ? ` (${c.titulo})` : ''}${c.detalhe ? ` — ${c.detalhe}` : ''}`,
+      valor: c.valor,
+      status: c.status,
+      solicitado_em: c.data,
+      pago_em: c.data_pagamento || undefined,
+      observacao: c.observacao,
     })),
   ]
     .filter(i => !pessoa || normalizar(i.pessoa).includes(pessoa))
@@ -122,12 +121,25 @@ export async function PATCH(request) {
   if (negado) return negado;
   let b;
   try { b = await request.json(); } catch { return Response.json({ error: 'corpo JSON inválido' }, { status: 400 }); }
-  if (!b.id && !b.contrato_id) return Response.json({ error: 'informe id (reembolso) ou contrato_id (comissão de prospecção)' }, { status: 400 });
+  if (!b.id && !b.contrato_id && !b.comissao_id) return Response.json({ error: 'informe id (reembolso), comissao_id ou contrato_id (comissão de prospecção)' }, { status: 400 });
   if (!dataValida(b.data_pagamento)) return Response.json({ error: 'data_pagamento (YYYY-MM-DD) é obrigatória' }, { status: 400 });
   if (!String(b.confirmado_por || '').trim()) return Response.json({ error: 'confirmado_por é obrigatório (só o Thiago confirma pagamentos)' }, { status: 400 });
 
   const registro = `pago em ${br(b.data_pagamento)} (registrado pelo Teco, confirmado por ${b.confirmado_por.trim()})`;
   const obs = [String(b.observacao || '').trim(), registro].filter(Boolean).join(' — ');
+
+  if (b.comissao_id) {
+    const { data: c } = await supabaseAdmin.from('prospeccao_comissoes').select('id, usuario_id, valor, status, descricao, observacao, contratos(titulo, clientes(apelido, nome))').eq('id', b.comissao_id).maybeSingle();
+    if (!c) return Response.json({ error: 'comissão de prospecção não encontrada' }, { status: 404 });
+    if (c.status === 'Pago') return Response.json({ pago: true, ja_pago: true, mensagem: 'Essa comissão já estava marcada como paga.' });
+    if (c.status !== 'Pendente') return Response.json({ error: `a comissão está "${c.status}"; só comissões pendentes podem ser pagas` }, { status: 409 });
+    const { data: up, error } = await supabaseAdmin.from('prospeccao_comissoes')
+      .update({ status: 'Pago', data_pagamento: b.data_pagamento, observacao: [c.observacao, obs].filter(Boolean).join(' — ') })
+      .eq('id', c.id).eq('status', 'Pendente').select('id');
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    const { data: pessoa } = await supabaseAdmin.from('profiles').select('nome').eq('id', c.usuario_id).maybeSingle();
+    return Response.json({ pago: !!up?.length, tipo: 'comissao_prospeccao', pessoa: pessoa?.nome, descricao: `Prospecção ${nomeCliente(c.contratos?.clientes)} (${c.contratos?.titulo})${c.descricao ? ` — ${c.descricao}` : ''}`, valor: Number(c.valor), data_pagamento: b.data_pagamento });
+  }
 
   if (b.contrato_id) {
     const { data: k } = await supabaseAdmin.from('contratos').select('id, titulo, prospeccao_usuario_id, prospeccao_valor, prospeccao_status, prospeccao_obs, clientes(apelido, nome)').eq('id', b.contrato_id).maybeSingle();
