@@ -1,9 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { comissaoDaParcela, fmtPercentual, lerPercentual, comissoesUnificadas, parcelasPagasSemComissao } from '../src/lib/prospeccao.mjs';
+import { comissaoDaParcela, descricaoDaComissao, lerAbatimento, fmtPercentual, lerPercentual, comissoesUnificadas, parcelasPagasSemComissao } from '../src/lib/prospeccao.mjs';
 
 test('comissão da parcela e percentual', () => {
   assert.equal(comissaoDaParcela(2500, 42.5), 1062.5);
+  assert.equal(comissaoDaParcela(5500, 30, 15), 1402.5);
+  assert.equal(comissaoDaParcela(2500, 50, 15), 1062.5);
+  assert.equal(descricaoDaComissao(3, 30, 15), 'Parcela 3 — 30% do líquido (−15% imposto)');
+  assert.equal(descricaoDaComissao(1, 42.5), 'Parcela 1 — 42,5%');
+  assert.deepEqual([lerAbatimento(''), lerAbatimento('15%'), lerAbatimento('100')], [0, 15, null]);
   assert.equal(comissaoDaParcela('1000.01', 33.333), 333.33);
   assert.equal(fmtPercentual(42.5), '42,5%');
   assert.equal(lerPercentual('42,5%'), 42.5);

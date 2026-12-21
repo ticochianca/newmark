@@ -5,7 +5,7 @@
 // parcelas; migration_prospeccao_regras.sql). Ao criar, dá para lançar também as parcelas que já estavam pagas.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { comissaoDaParcela, fmtPercentual, lerPercentual, parcelasPagasSemComissao } from '@/lib/prospeccao.mjs';
+import { comissaoDaParcela, descricaoDaComissao, fmtPercentual, lerPercentual, lerAbatimento, parcelasPagasSemComissao } from '@/lib/prospeccao.mjs';
 
 const fmt = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtData = (d) => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-BR') : '—');
@@ -23,7 +23,7 @@ export default function ModalRegrasProspeccao({ onClose, onChanged }) {
   const [falta, setFalta] = useState(false);
   const [contratos, setContratos] = useState([]);
   const [pessoas, setPessoas] = useState([]);
-  const [form, setForm] = useState({ contrato_id: '', usuario_id: '', percentual: '', observacao: '' });
+  const [form, setForm] = useState({ contrato_id: '', usuario_id: '', percentual: '', abatimento: '15', observacao: '' });
   const [parcelas, setParcelas] = useState([]);
   const [comissoes, setComissoes] = useState([]);
   const [antigas, setAntigas] = useState({});      // parcela_id → 'ignorar' | 'pendente' | 'pago'
@@ -52,24 +52,26 @@ export default function ModalRegrasProspeccao({ onClose, onChanged }) {
 
   const contrato = contratos.find(k => k.id === form.contrato_id);
   const pct = lerPercentual(form.percentual);
+  const abat = lerAbatimento(form.abatimento);
   const pagas = useMemo(() => parcelasPagasSemComissao({ parcelas, comissoes, usuarioId: form.usuario_id || null }), [parcelas, comissoes, form.usuario_id]);
   const unicaPendente = contrato?.tem_prospeccao && contrato.prospeccao_usuario_id && (contrato.prospeccao_status || 'Pendente') === 'Pendente';
 
   const criar = async () => {
     if (!form.contrato_id || !form.usuario_id) return alert('Escolha o contrato e a pessoa.');
-    if (!pct) return alert('Informe um percentual entre 0 e 100 (ex.: 42,5).');
+    if (!pct) return alert('Informe um percentual entre 0 e 100 (ex.: 30).');
+    if (abat === null) return alert('Imposto abatido deve ser de 0 a 99%.');
     if (regras.some(r => r.contrato_id === form.contrato_id && r.usuario_id === form.usuario_id && r.ativo)) return alert('Essa pessoa já tem uma regra ativa nesse contrato.');
     setSalvando(true);
     const { data: regra, error } = await supabase.from('prospeccao_regras')
-      .insert({ contrato_id: form.contrato_id, usuario_id: form.usuario_id, percentual: pct, observacao: form.observacao.trim() || null })
+      .insert({ contrato_id: form.contrato_id, usuario_id: form.usuario_id, percentual: pct, abatimento: abat, observacao: form.observacao.trim() || null })
       .select('id').single();
     let erro = error?.message;
     const lancar = pagas.filter(p => antigas[p.id] && antigas[p.id] !== 'ignorar');
     if (!erro && lancar.length) {
       erro = (await supabase.from('prospeccao_comissoes').insert(lancar.map(p => ({
         contrato_id: form.contrato_id, usuario_id: form.usuario_id, regra_id: regra.id, parcela_id: p.id,
-        valor: comissaoDaParcela(p.valor, pct), data: p.data_pagamento || hoje(),
-        descricao: `Parcela ${p.numero ?? '?'} — ${fmtPercentual(pct)}`,
+        valor: comissaoDaParcela(p.valor, pct, abat), data: p.data_pagamento || hoje(),
+        descricao: descricaoDaComissao(p.numero, pct, abat),
         ...(antigas[p.id] === 'pago' ? { status: 'Pago', data_pagamento: p.data_pagamento || hoje(), observacao: 'já estava paga quando a regra foi criada' } : {}),
       })))).error?.message;
     }
@@ -78,7 +80,7 @@ export default function ModalRegrasProspeccao({ onClose, onChanged }) {
     }
     setSalvando(false);
     if (erro) return alert('Erro: ' + erro);
-    setForm({ contrato_id: '', usuario_id: '', percentual: '', observacao: '' });
+    setForm({ contrato_id: '', usuario_id: '', percentual: '', abatimento: '15', observacao: '' });
     setParcelas([]);
     await carregar();
     onChanged?.();
@@ -107,14 +109,14 @@ export default function ModalRegrasProspeccao({ onClose, onChanged }) {
             <p className="sub-text">Para criar regras, rode <strong>migration_prospeccao_regras.sql</strong> no SQL Editor do Supabase e abra de novo.</p>
           ) : regras === null ? <p className="sub-text">Carregando…</p> : (
             <>
-              <p className="sub-text" style={{ marginBottom: 12 }}>A cada parcela paga do contrato, a comissão entra aqui em Reembolsos como pendente, com o percentual da regra sobre o valor da parcela.</p>
+              <p className="sub-text" style={{ marginBottom: 12 }}>A cada parcela paga do contrato, a comissão entra aqui em Reembolsos como pendente, com o percentual da regra sobre o líquido da parcela (valor da parcela menos o imposto abatido).</p>
               {regras.length > 0 && (
                 <div className="regras-lista">
                   {regras.map(r => (
                     <div key={r.id} className={`regra-item${r.ativo ? '' : ' inativa'}`}>
                       <div className="regra-txt">
                         <strong>{cliente(r.contratos)}</strong> <span className="sub-text">({r.contratos?.titulo})</span><br />
-                        <span>{nomeDe(r.usuario_id)} recebe <strong>{fmtPercentual(r.percentual)}</strong> de cada parcela paga</span>
+                        <span>{nomeDe(r.usuario_id)} recebe <strong>{fmtPercentual(r.percentual)}</strong> de cada parcela paga{Number(r.abatimento) > 0 ? `, sobre o líquido (−${fmtPercentual(r.abatimento)} imposto)` : ''}</span>
                         {r.observacao && <span className="sub-text"> · {r.observacao}</span>}
                       </div>
                       <div className="regra-acoes">
@@ -142,9 +144,13 @@ export default function ModalRegrasProspeccao({ onClose, onChanged }) {
                     {pessoas.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
                   </select>
                 </div>
+                <div className="form-group" style={{ flex: '0 0 130px' }}>
+                  <label>Imposto abatido %</label>
+                  <input className="form-control" inputMode="decimal" placeholder="15" value={form.abatimento} onChange={e => setForm({ ...form, abatimento: e.target.value })} />
+                </div>
                 <div className="form-group" style={{ flex: '0 0 120px' }}>
-                  <label>% da parcela *</label>
-                  <input className="form-control" inputMode="decimal" placeholder="42,5" value={form.percentual} onChange={e => setForm({ ...form, percentual: e.target.value })} />
+                  <label>% do líquido *</label>
+                  <input className="form-control" inputMode="decimal" placeholder="30" value={form.percentual} onChange={e => setForm({ ...form, percentual: e.target.value })} />
                 </div>
               </div>
               <div className="form-group">
@@ -154,7 +160,7 @@ export default function ModalRegrasProspeccao({ onClose, onChanged }) {
 
               {contrato && parcelas.length > 0 && (
                 <div className="regra-previa">
-                  <strong>Prévia{pct ? ` — ${fmtPercentual(pct)}` : ''}</strong>
+                  <strong>Prévia{pct ? ` — ${fmtPercentual(pct)}${abat ? ` de cada parcela menos ${fmtPercentual(abat)}` : ' de cada parcela'}` : ''}</strong>
                   <table>
                     <thead><tr><th>Parcela</th><th>Vencimento</th><th>Valor</th><th>Situação</th><th>Comissão</th><th>Já paga: o que fazer</th></tr></thead>
                     <tbody>
@@ -166,7 +172,7 @@ export default function ModalRegrasProspeccao({ onClose, onChanged }) {
                             <td>{fmtData(p.data_vencimento)}</td>
                             <td>{fmt(p.valor)}</td>
                             <td>{p.status === 'Paga' ? `Paga em ${fmtData(p.data_pagamento)}` : p.status}</td>
-                            <td><strong>{pct ? fmt(comissaoDaParcela(p.valor, pct)) : '—'}</strong></td>
+                            <td><strong>{pct && abat !== null ? fmt(comissaoDaParcela(p.valor, pct, abat)) : '—'}</strong></td>
                             <td>
                               {pendenteDeDecisao ? (
                                 <select className="form-control" value={antigas[p.id] || 'ignorar'} onChange={e => setAntigas({ ...antigas, [p.id]: e.target.value })} aria-label={`Parcela ${p.numero} já paga`}>
@@ -194,7 +200,7 @@ export default function ModalRegrasProspeccao({ onClose, onChanged }) {
         </div>
         <div className="modal-footer">
           <button type="button" className="btn btn-secondary" onClick={onClose}>Fechar</button>
-          {!falta && <button type="button" className="btn btn-primary" disabled={salvando || !form.contrato_id || !form.usuario_id || !pct} onClick={criar}>{salvando ? 'Salvando…' : 'Criar regra'}</button>}
+          {!falta && <button type="button" className="btn btn-primary" disabled={salvando || !form.contrato_id || !form.usuario_id || !pct || abat === null} onClick={criar}>{salvando ? 'Salvando…' : 'Criar regra'}</button>}
         </div>
       </div>
     </div>

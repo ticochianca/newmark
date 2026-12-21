@@ -5,8 +5,19 @@
 const clienteDe = (k) => k?.clientes?.apelido || k?.clientes?.nome || 'cliente';
 const arred = (v) => Math.round(Number(v) * 100) / 100;
 
-// Valor da comissão de uma parcela (mesma conta do trigger no banco)
-export const comissaoDaParcela = (valorParcela, percentual) => arred((Number(valorParcela) || 0) * (Number(percentual) || 0) / 100);
+// Valor da comissão de uma parcela (mesma conta do trigger no banco): parcela × (1 − abatimento%) × percentual%
+export const comissaoDaParcela = (valorParcela, percentual, abatimento = 0) =>
+  arred((Number(valorParcela) || 0) * (1 - (Number(abatimento) || 0) / 100) * (Number(percentual) || 0) / 100);
+// "Parcela 3 — 30% do líquido (−15% imposto)" (mesmo texto do trigger)
+export const descricaoDaComissao = (numero, percentual, abatimento = 0) =>
+  `Parcela ${numero ?? '?'} — ${fmtPercentual(percentual)}${Number(abatimento) > 0 ? ` do líquido (−${fmtPercentual(abatimento)} imposto)` : ''}`;
+// Abatimento digitado (0 a <100) → número, ou null se inválido
+export function lerAbatimento(s) {
+  const t = String(s ?? '').replace('%', '').replace(',', '.').trim();
+  if (t === '') return 0;
+  const n = Number(t);
+  return n >= 0 && n < 100 ? Math.round(n * 100) / 100 : null;
+}
 export const fmtPercentual = (p) => String(Number(p)).replace('.', ',') + '%';
 
 // Percentual digitado ("42,5", "42.5%") → número, ou null se inválido
