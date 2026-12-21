@@ -148,7 +148,7 @@ async function sincronizar(request) {
     const forma = c.origemRecebimento === 'PIX' ? 'Pix' : 'Boleto';
 
     let status = 'nao_aplicavel';
-    if (anterior?.status_confirmacao === 'ignorado') status = 'ignorado';
+    if (['ignorado', 'avulso'].includes(anterior?.status_confirmacao)) status = anterior.status_confirmacao;
     else if (parcela) {
       resumo.boletos_vinculados++;
       if (valido && parcela.inter_codigo_solicitacao !== c.codigoSolicitacao) atualizar(parcela, { inter_codigo_solicitacao: c.codigoSolicitacao });
@@ -212,8 +212,8 @@ async function sincronizar(request) {
       pagador_cpf_cnpj: doc || null, descricao: t.detalhes?.descricaoPix || t.descricao || null, sincronizado_em: agora,
     };
 
-    // Já tratado antes (vinculado, ignorado ou vínculo manual): mantém
-    if (anterior && ['vinculado', 'ignorado'].includes(anterior.status)) continue;
+    // Já tratado antes (vinculado, ignorado, avulso ou vínculo manual): mantém
+    if (anterior && ['vinculado', 'ignorado', 'avulso'].includes(anterior.status)) continue;
 
     const cliente = (clientes || []).find(c => mesmoDocumento(c.cnpj, doc));
     if (!cliente) {

@@ -202,6 +202,18 @@ export default function EmissoesModule() {
     window.dispatchEvent(new CustomEvent('global:novoContratoCliente', { detail: { clienteId } }));
   };
 
+  // Recebimento avulso (não é parcela de contrato, ex.: serviço avulso): sai das pendências com uma observação
+  const avulsoPendenciaInter = async (item) => {
+    const obs = prompt('Recebimento avulso — o que foi? (ex.: serviço avulso de NPS)');
+    if (obs === null) return;
+    if (!obs.trim()) { alert('Escreva uma observação para saber o que foi esse recebimento.'); return; }
+    const { error } = item.tipo === 'boleto'
+      ? await supabase.from('inter_cobrancas').update({ status_confirmacao: 'avulso', observacao: obs.trim() }).eq('id', item.id)
+      : await supabase.from('inter_pix_recebidos').update({ status: 'avulso', observacao: obs.trim() }).eq('id', item.id);
+    if (error) { alert(/observacao/.test(error.message) ? 'Rode migration_recebimento_avulso.sql no Supabase.' : 'Erro: ' + error.message); return; }
+    fetchInterPendentes();
+  };
+
   const ignorarPendenciaInter = async (item) => {
     if (!confirm('Ignorar esta pendência? Ela sai da lista e nenhuma parcela é alterada.')) return;
     const { error } = item.tipo === 'boleto'
@@ -1577,6 +1589,7 @@ export default function EmissoesModule() {
                     <IconeMais />Cadastrar cliente
                   </button>
                 )}
+                <button className="btn btn-secondary" onClick={() => avulsoPendenciaInter(item)} title="Recebimento que não é parcela de contrato (serviço avulso): sai das pendências com uma observação">Avulso</button>
                 <button className="btn btn-secondary" onClick={() => ignorarPendenciaInter(item)}>Ignorar</button>
                 <button className="btn btn-primary" onClick={() => resolverPendenciaInter(item)}>
                   {item.recebido ? 'Vincular e marcar paga' : 'Vincular'}

@@ -48,8 +48,8 @@ export async function GET(request) {
   const nossos = transacoes.filter(t => t.tipoTransacao === 'BOLETO_COBRANCA').map(t => t.detalhes?.nossoNumero).filter(Boolean);
   const selParcela = 'id, valor, status, nf_numero, data_vencimento, data_original, forma_pagamento, contratos(titulo, cobranca_mesmo_mes, clientes(apelido, nome))';
   const [{ data: pix }, { data: bols }] = await Promise.all([
-    pixIds.length ? supabaseAdmin.from('inter_pix_recebidos').select(`identificador, status, metodo_vinculo, parcelas(${selParcela})`).in('identificador', pixIds) : { data: [] },
-    nossos.length ? supabaseAdmin.from('inter_cobrancas').select(`nosso_numero, seu_numero, status_confirmacao, situacao, parcelas(${selParcela})`).in('nosso_numero', nossos) : { data: [] },
+    pixIds.length ? supabaseAdmin.from('inter_pix_recebidos').select(`*, parcelas(${selParcela})`).in('identificador', pixIds) : { data: [] },
+    nossos.length ? supabaseAdmin.from('inter_cobrancas').select(`*, parcelas(${selParcela})`).in('nosso_numero', nossos) : { data: [] },
   ]);
   const pixPorId = Object.fromEntries((pix || []).map(x => [x.identificador, x]));
 
@@ -146,12 +146,14 @@ export async function GET(request) {
       if (!reg) item.tratamento = { status: 'nao_sincronizado', texto: 'Ainda não conciliado — rode a sincronização com o Inter' };
       else if (reg.status === 'vinculado') item.tratamento = { status: 'vinculado', texto: 'Pix conciliado', parcela: descParcela(reg.parcelas) };
       else if (reg.status === 'pendente') item.tratamento = { status: 'pendente', texto: 'Pendente: Pix de cliente sem parcela em aberto nesse valor' };
+      else if (reg.status === 'avulso') item.tratamento = { status: 'avulso', texto: `Recebimento avulso${reg.observacao ? `: ${reg.observacao}` : ''}` };
       else if (reg.status === 'nao_cliente') item.tratamento = { status: 'nao_cliente', texto: 'Não é pagamento de cliente' };
       else item.tratamento = { status: 'ignorado', texto: 'Ignorado na conciliação' };
     } else if (t.tipoTransacao === 'BOLETO_COBRANCA') {
       const reg = bolPorNosso[d.nossoNumero];
       if (!reg) item.tratamento = { status: 'nao_sincronizado', texto: 'Ainda não conciliado — rode a sincronização com o Inter' };
       else if (reg.parcelas) item.tratamento = { status: 'vinculado', texto: `Boleto nº ${reg.seu_numero || '-'}`, parcela: descParcela(reg.parcelas) };
+      else if (reg.status_confirmacao === 'avulso') item.tratamento = { status: 'avulso', texto: `Boleto nº ${reg.seu_numero || '-'} — recebimento avulso${reg.observacao ? `: ${reg.observacao}` : ''}` };
       else if (reg.status_confirmacao === 'ignorado') item.tratamento = { status: 'ignorado', texto: 'Ignorado na conciliação' };
       else item.tratamento = { status: 'pendente', texto: `Pendente: boleto nº ${reg.seu_numero || '-'} sem NF/parcela no painel` };
     } else {
