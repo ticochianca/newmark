@@ -101,7 +101,7 @@ export default function ContasPagarModule() {
   // ── Conta ───────────────────────────────────────────────────────────────
   const abrirNova = () => { setModalConta({ ...CONTA_VAZIA }); setArquivoDoc(null); };
   const abrirEditar = (c) => {
-    setModalConta({ ...CONTA_VAZIA, ...c, valor: String(c.valor).replace('.', ','), favorecido_doc: c.favorecido_doc || '', codigo_barras: c.codigo_barras || '', pix_chave: c.pix_chave || '', descricao: c.descricao || '', observacao: c.observacao || '', categoria_id: c.categoria_id || '' });
+    setModalConta({ ...CONTA_VAZIA, ...c, valor: String(c.valor).replace('.', ','), favorecido_doc: c.favorecido_doc || '', codigo_barras: c.codigo_barras || '', pix_chave: c.pix_chave || '', descricao: c.descricao || '', observacao: c.observacao || '', categoria_id: c.categoria_id || '', estimativa: !!c.valor_estimado });
     setArquivoDoc(null);
   };
 
@@ -121,7 +121,7 @@ export default function ContasPagarModule() {
       updated_at: new Date().toISOString(), ...comCategoria(modalConta.categoria_id),
     };
     const original = contas.find(c => c.id === modalConta.id);
-    if (original?.valor_estimado && Math.abs(valor - Number(original.valor)) >= 0.01) campos.valor_estimado = false; // chegou a guia com o valor real
+    if (original?.valor_estimado) campos.valor_estimado = !!modalConta.estimativa; // desmarcado = valor confirmado, some a tag
     const r = modalConta.id
       ? await supabase.from('contas_pagar').update(campos).eq('id', modalConta.id).select('id').single()
       : await supabase.from('contas_pagar').insert({ ...campos, origem: 'painel' }).select('id').single();
@@ -387,13 +387,16 @@ export default function ContasPagarModule() {
                   : <div className="form-group"><label>Categoria</label><SelectCategoria plano={plano} value={modalConta.categoria_id} onChange={v => setModalConta({ ...modalConta, categoria_id: v })} /></div>)}
                 <div className="form-group"><label>Descrição</label><input className="form-control" value={modalConta.descricao} onChange={e => setModalConta({ ...modalConta, descricao: e.target.value })} placeholder="Ex.: Honorários contábeis de dezembro" /></div>
                 <div className="form-row">
-                  <div className="form-group"><label>Valor (R$) *</label><input className="form-control" inputMode="decimal" value={modalConta.valor} onChange={e => setModalConta({ ...modalConta, valor: e.target.value })} required /></div>
+                  <div className="form-group"><label>Valor (R$) *</label><input className="form-control" inputMode="decimal" value={modalConta.valor} onChange={e => setModalConta({ ...modalConta, valor: e.target.value, estimativa: false })} required /></div>
                   <div className="form-group"><label>Vencimento *</label><input type="date" className="form-control" value={modalConta.vencimento} onChange={e => setModalConta({ ...modalConta, vencimento: e.target.value })} required /></div>
                   <div className="form-group"><label>Forma</label>
                     <select className="form-control" value={modalConta.forma} onChange={e => setModalConta({ ...modalConta, forma: e.target.value })}>
                       {Object.entries(FORMAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                     </select>
                   </div>
+                {contas.find(c => c.id === modalConta.id)?.valor_estimado && (
+                  <label className="check-label" style={{ marginBottom: '12px' }}><input type="checkbox" checked={!!modalConta.estimativa} onChange={e => setModalConta({ ...modalConta, estimativa: e.target.checked })} /> Valor ainda é estimativa (desmarque quando for o valor certo — some a tag)</label>
+                )}
                 </div>
                 {modalConta.forma === 'boleto' && (
                   <div className="form-group"><label>Linha digitável / código de barras</label><input className="form-control" value={modalConta.codigo_barras} onChange={e => setModalConta({ ...modalConta, codigo_barras: e.target.value })} placeholder="Com ele a conciliação é exata" /></div>
