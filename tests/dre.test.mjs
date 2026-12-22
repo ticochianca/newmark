@@ -48,7 +48,7 @@ test('lançamentos no regime de caixa e de competência', () => {
   assert.deepEqual(caixa.filter(l => l.id === 'c5').map(l => [l.grupo, l.sub]), [[GRUPO_SEM_CATEGORIA, 'Loja']]);
   const comp = lancamentosDre({ ...dados, regime: 'competencia' });
   assert.equal(comp.find(l => l.id === 'p1').data, '2026-09-10', 'competência: mês anterior ao vencimento');
-  assert.ok(comp.some(l => l.id === 'c3'), 'competência inclui conta programada');
+  assert.ok(!comp.some(l => l.id === 'c3'), 'sem projeção, programada fica fora também na competência');
 });
 
 test('montarDre: seções, grupos na ordem do plano, resultado e margem', () => {
@@ -111,4 +111,48 @@ test('crédito (devolução) reduz a despesa da categoria', () => {
   assert.equal(x['despesa|Impostos|DAS'].total, -300);
   assert.equal(x.despesa.total, 3760.5 - 300);
   assert.match(lancamentosDaCelula(l, x['despesa|Impostos|DAS'], '2026-11')[0].descricao, /Crédito — Restituição/);
+});
+
+test('projeção: parcelas a receber, contas programadas e recorrentes sem conta, com e sem atrasados', async () => {
+  const { saldosPorPeriodo, fimPeriodo } = await import('../src/lib/dre.mjs');
+  const hoje = '2026-12-22';
+  const base = {
+    plano,
+    parcelas: [
+      { id: 'pa', status: 'Pendente', valor: 1000, data_vencimento: '2026-12-10', contratos: { cobranca_mesmo_mes: true, clientes: { apelido: 'Alfa' } } }, // atrasada
+      { id: 'pf', status: 'NF Emitida', valor: 2000, data_vencimento: '2027-01-10', contratos: { cobranca_mesmo_mes: true, clientes: { apelido: 'Beta' } } },
+      { id: 'pc', status: 'Congelada', valor: 9000, data_vencimento: '2027-01-10', contratos: { clientes: { apelido: 'Gama' } } },
+    ],
+    contas: [
+      { id: 'cv', status: 'Programado', valor: 300, vencimento: '2026-12-15', categoria_id: 's1', favorecido: 'Vencida' },
+      { id: 'cf', status: 'Programado', valor: 500, vencimento: '2027-01-20', categoria_id: 's3', favorecido: 'DAS', valor_estimado: true },
+    ],
+    recorrentes: [{ id: 'r', ativo: true, favorecido: 'Contador', valor: 100, dia_vencimento: 15, inicio: '2026-01-01', categoria_id: 's1' }],
+    recorrenciasExistentes: [{ recorrencia_id: 'r', vencimento: '2026-12-15' }, { recorrencia_id: 'r', vencimento: '2027-01-15' }],
+  };
+  const sem = lancamentosDre(base);
+  assert.equal(sem.length, 0, 'sem projeção só entra o realizado');
+
+  const fut = lancamentosDre({ ...base, projecao: { hoje, ate: '2027-02', receitas: 'futuras', despesas: 'futuras', recorrentes: true } });
+  assert.deepEqual(fut.map(l => [l.id, l.data]).sort(), [['cf', '2027-01-20'], ['pf', '2027-01-10'], [null, '2027-02-15']].sort());
+  assert.ok(fut.every(l => l.previsto));
+  assert.equal(fut.find(l => l.origem === 'recorrente').sub, 'Salários');
+
+  const tudo = lancamentosDre({ ...base, projecao: { hoje, ate: '2027-01', receitas: 'com_atrasadas', despesas: 'com_vencidas', recorrentes: false } });
+  assert.equal(tudo.find(l => l.id === 'pa').data, hoje, 'atrasada entra hoje no caixa');
+  assert.equal(tudo.find(l => l.id === 'cv').data, hoje);
+  const comp = lancamentosDre({ ...base, regime: 'competencia', projecao: { hoje, ate: '2027-01', receitas: 'com_atrasadas', despesas: 'com_vencidas' } });
+  assert.equal(comp.find(l => l.id === 'pa').data, '2026-12-10', 'na competência fica no mês de referência');
+
+  const dre = montarDre(tudo, { periodos: ['2026-12', '2027-01'] });
+  const res = dre.linhas.find(l => l.id === 'resultado');
+  assert.deepEqual(res.valores, { '2026-12': 700, '2027-01': 1500 });
+  assert.deepEqual(res.previstos, { '2026-12': 700, '2027-01': 1500 });
+
+  assert.equal(fimPeriodo('2027-02'), '2027-02-28');
+  assert.equal(fimPeriodo('2026-T4'), '2026-12-31');
+  const s = saldosPorPeriodo({ periodos: ['2026-11', '2026-12', '2027-01'], hoje, saldoHoje: 10000, saldosReais: { '2026-11-30': 8000 }, previstosCaixa: tudo });
+  assert.deepEqual(s, { '2026-11': { valor: 8000, tipo: 'real' }, '2026-12': { valor: 10700, tipo: 'projetado' }, '2027-01': { valor: 12200, tipo: 'projetado' } });
+  const s2 = saldosPorPeriodo({ periodos: ['2026-12', '2027-01'], hoje, saldoHoje: 10000 });
+  assert.deepEqual(s2, { '2026-12': { valor: 10000, tipo: 'hoje' }, '2027-01': null });
 });

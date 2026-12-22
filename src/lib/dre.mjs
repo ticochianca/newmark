@@ -3,7 +3,11 @@
 //
 // Regime de caixa: data em que o dinheiro entrou/saiu (parcela paga, conta paga, saída do extrato).
 // Regime de competência: mês de referência da parcela (vencimento original, ajustado por "cobrança no mesmo mês") e
-// vencimento da conta a pagar (inclui contas ainda programadas).
+// vencimento da conta a pagar.
+//
+// Projeção (opcional): soma o que ainda vai acontecer, marcado como previsto — parcelas a receber, contas programadas
+// e meses de recorrentes que ainda não têm conta gerada. No caixa, o que já venceu e não foi pago/recebido (se
+// incluído) entra hoje; o resto, no vencimento. Na competência, no mês de referência.
 
 const arred = (v) => Math.round(v * 100) / 100;
 export const GRUPO_CONTRATOS = 'Contratos';
@@ -13,6 +17,8 @@ export const GRUPO_SEM_CATEGORIA = 'Sem categoria';
 export const GRUPO_NAO_CLASSIFICADAS = 'Saídas não classificadas (extrato)';
 // Categoria do plano que não é despesa: aparece abaixo do resultado ("Resultado após distribuição")
 export const GRUPO_DISTRIBUICAO = 'Distribuição de lucros';
+// Parcelas que ainda vão entrar (Congelada = contrato pausado, fica fora)
+export const PARCELAS_A_RECEBER = ['Pendente', 'NF Emitida'];
 
 // ── Períodos ───────────────────────────────────────────────────────────────
 export function periodoDe(data, agrupar = 'mes') {
@@ -55,19 +61,37 @@ export function competenciaParcela(p) {
 // Cada lançamento: { secao: 'receita'|'despesa', grupo, sub, data, valor (positivo; retenção entra negativa), descricao, origem }
 // creditos: entradas que devolvem uma despesa ({ data, valor, categoria_id, pagador, observacao }) — entram negativas
 // na categoria creditada (ex.: restituição de imposto em Impostos, devolução de curso em Treinamento).
-export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano = [], avulsos = [], creditos = [], naoClassificadas = [], regime = 'caixa' }) {
+// projecao: null (só o realizado) ou { hoje, ate (YYYY-MM, último mês mostrado),
+//   receitas: 'nenhuma' | 'futuras' | 'com_atrasadas', despesas: 'nenhuma' | 'futuras' | 'com_vencidas', recorrentes: bool }
+// recorrentes + recorrenciasExistentes ({ recorrencia_id, vencimento } de todas as contas, inclusive canceladas):
+// para projetar os meses de recorrente que ainda não têm conta.
+export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano = [], avulsos = [], creditos = [], naoClassificadas = [], regime = 'caixa',
+  projecao = null, recorrentes = [], recorrenciasExistentes = [] }) {
   const out = [];
   const caixa = regime === 'caixa';
+  const hoje = projecao?.hoje;
   const cliente = (p) => p.contratos?.clientes?.apelido || p.contratos?.clientes?.nome || 'Sem cliente';
+  // data de um item previsto; null = fica fora (atrasado sem querer os atrasados)
+  const dataPrevista = (venc, comp, incluirAtrasados) => {
+    if (!venc) return null;
+    if (venc < hoje) return incluirAtrasados ? (caixa ? hoje : comp) : null;
+    return caixa ? venc : comp;
+  };
 
   for (const p of parcelas) {
-    if (p.status !== 'Paga') continue;
-    const data = caixa ? p.data_pagamento : competenciaParcela(p);
+    let data, previsto = false;
+    if (p.status === 'Paga') data = caixa ? p.data_pagamento : competenciaParcela(p);
+    else if (projecao && projecao.receitas !== 'nenhuma' && PARCELAS_A_RECEBER.includes(p.status)) {
+      data = dataPrevista(p.data_vencimento, competenciaParcela(p), projecao.receitas === 'com_atrasadas');
+      previsto = true;
+    }
     if (!data) continue;
-    const desc = `${cliente(p)} — ${p.contratos?.titulo || 'contrato'}${p.numero ? ` #${p.numero}` : ''}`;
-    out.push({ secao: 'receita', grupo: GRUPO_CONTRATOS, sub: cliente(p), data, valor: Number(p.valor) || 0, descricao: desc, origem: 'parcela', id: p.id });
+    const atrasada = previsto && p.data_vencimento < hoje;
+    const desc = `${cliente(p)} — ${p.contratos?.titulo || 'contrato'}${p.numero ? ` #${p.numero}` : ''}${atrasada ? ` (atrasada, venceu ${p.data_vencimento.split('-').reverse().join('/')})` : ''}`;
+    const extra = previsto ? { previsto: true } : {};
+    out.push({ secao: 'receita', grupo: GRUPO_CONTRATOS, sub: cliente(p), data, valor: Number(p.valor) || 0, descricao: desc, origem: 'parcela', id: p.id, ...extra });
     const ret = Number(p.retencao_issqn) || 0;
-    if (ret > 0) out.push({ secao: 'receita', grupo: GRUPO_RETENCOES, sub: cliente(p), data, valor: -ret, descricao: `ISS retido — ${desc}`, origem: 'parcela', id: p.id });
+    if (ret > 0) out.push({ secao: 'receita', grupo: GRUPO_RETENCOES, sub: cliente(p), data, valor: -ret, descricao: `ISS retido — ${desc}`, origem: 'parcela', id: p.id, ...extra });
   }
 
   for (const a of avulsos) {
@@ -78,15 +102,11 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
   const catPorId = Object.fromEntries(plano.map(c => [c.id, c]));
   const partes = {};
   rateios.forEach(r => (partes[r.conta_id] ||= []).push(r));
-  for (const c of contas) {
-    if (c.status === 'Cancelado') continue;
-    if (caixa && !['Pago', 'Conciliado'].includes(c.status)) continue;
-    const data = caixa ? (c.data_pagamento || c.vencimento) : c.vencimento;
-    if (!data) continue;
+  const lancarConta = (c, data, extra = {}) => {
     const pago = Number(c.valor_pago ?? c.valor) || 0;
     const devolvido = Number(c.valor_devolvido) || 0;      // Pix devolvido anula a saída (no todo ou em parte)
     const total = arred(pago - devolvido);
-    if (total <= 0) continue;
+    if (total <= 0) return;
     const fator = pago ? total / pago : 1;
     const detalheDev = devolvido > 0 ? `R$ ${devolvido.toFixed(2).replace('.', ',')} devolvido` : null;
     const itens = partes[c.id]?.length
@@ -96,8 +116,32 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
       const cat = catPorId[it.cat];
       out.push({
         secao: cat?.grupo === GRUPO_DISTRIBUICAO ? 'distribuicao' : 'despesa', grupo: cat ? cat.grupo : GRUPO_SEM_CATEGORIA, sub: cat ? cat.nome : (c.favorecido || 'Sem favorecido'), data, valor: it.valor,
-        descricao: [c.favorecido, c.descricao, it.detalhe].filter(Boolean).join(' — '), origem: 'conta', id: c.id,
+        descricao: [c.favorecido, c.descricao, it.detalhe, extra.nota].filter(Boolean).join(' — '), origem: extra.origem || 'conta', id: c.id, ...(extra.previsto ? { previsto: true } : {}),
       });
+    }
+  };
+  for (const c of contas) {
+    if (c.status === 'Cancelado') continue;
+    if (['Pago', 'Conciliado'].includes(c.status)) {
+      const data = caixa ? (c.data_pagamento || c.vencimento) : c.vencimento;
+      if (data) lancarConta(c, data);
+    } else if (projecao && projecao.despesas !== 'nenhuma' && c.status === 'Programado') {
+      const data = dataPrevista(c.vencimento, c.vencimento, projecao.despesas === 'com_vencidas');
+      if (data) lancarConta(c, data, { previsto: true, nota: c.vencimento < hoje ? `vencida em ${c.vencimento.split('-').reverse().join('/')}` : (c.valor_estimado ? 'estimativa' : null) });
+    }
+  }
+  // Recorrentes: meses à frente que ainda não têm conta (a sincronização só cria 3 meses)
+  if (projecao?.recorrentes && projecao.despesas !== 'nenhuma' && projecao.ate) {
+    const tem = new Set(recorrenciasExistentes.map(e => `${e.recorrencia_id}|${String(e.vencimento).slice(0, 7)}`));
+    for (const r of recorrentes) {
+      if (!r.ativo) continue;
+      for (let mes = hoje.slice(0, 7); mes <= projecao.ate; mes = proximoMes(mes)) {
+        if (mes < String(r.inicio).slice(0, 7) || (r.fim && mes > String(r.fim).slice(0, 7)) || tem.has(`${r.id}|${mes}`)) continue;
+        const venc = vencimentoNoMes(r.dia_vencimento, mes);
+        if (venc < hoje) continue;
+        lancarConta({ id: null, favorecido: r.favorecido, descricao: r.descricao, valor: r.valor, categoria_id: r.categoria_id }, venc,
+          { previsto: true, origem: 'recorrente', nota: 'recorrente, conta ainda não gerada' });
+      }
     }
   }
 
@@ -116,17 +160,61 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
   return out.map(l => ({ ...l, valor: arred(l.valor) }));
 }
 
+function proximoMes(mes) {
+  const [a, m] = mes.split('-').map(Number);
+  return m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`;
+}
+function vencimentoNoMes(dia, mes) {
+  const [a, m] = mes.split('-').map(Number);
+  const ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  return `${mes}-${String(Math.min(Number(dia) || 10, ultimo)).padStart(2, '0')}`;
+}
+
+// Último dia de um período (mês, trimestre ou ano)
+export function fimPeriodo(p) {
+  let ano, mes;
+  if (/^\d{4}$/.test(p)) { ano = Number(p); mes = 12; } else if (/T/.test(p)) { ano = Number(p.slice(0, 4)); mes = Number(p.slice(6)) * 3; } else { ano = Number(p.slice(0, 4)); mes = Number(p.slice(5, 7)); }
+  return vencimentoNoMes(31, `${ano}-${String(mes).padStart(2, '0')}`);
+}
+
+// Saldo bancário no fim de cada período. Período já fechado: saldo real do banco (saldosReais[data]). Período que
+// termina hoje ou depois: saldo de hoje + o que está previsto (receitas − despesas − distribuição, pela data de caixa)
+// até o fim dele. Sem projeção, só o período atual mostra o saldo (de hoje).
+// → { periodo: { valor, tipo: 'real' | 'hoje' | 'projetado' } | null }
+export function saldosPorPeriodo({ periodos, hoje, saldoHoje, saldosReais = {}, previstosCaixa = null }) {
+  const out = {};
+  for (const p of periodos) {
+    const fim = fimPeriodo(p);
+    if (fim < hoje) { out[p] = saldosReais[fim] == null ? null : { valor: saldosReais[fim], tipo: 'real' }; continue; }
+    if (saldoHoje == null) { out[p] = null; continue; }
+    const comeco = p.length === 4 ? `${p}-01-01` : /T/.test(p) ? `${p.slice(0, 4)}-${String(Number(p.slice(6)) * 3 - 2).padStart(2, '0')}-01` : `${p}-01`;
+    if (!previstosCaixa) { out[p] = comeco <= hoje ? { valor: saldoHoje, tipo: 'hoje' } : null; continue; }
+    const fluxo = previstosCaixa.filter(l => l.previsto && l.data <= fim)
+      .reduce((t, l) => t + (l.secao === 'receita' ? l.valor : -l.valor), 0);
+    out[p] = { valor: arred(saldoHoje + fluxo), tipo: 'projetado' };
+  }
+  return out;
+}
+
 // ── Tabela ─────────────────────────────────────────────────────────────────
 // ordemGrupos/ordemSubs: ordem do plano de contas (despesas). Receitas: Contratos, Avulsos, Retenções; subs por total.
 // Linhas: { id, tipo: 'secao'|'grupo'|'sub'|'resultado'|'margem', secao, nome, nivel, pai, valores: {periodo: n}, total }
 export function montarDre(lancamentos, { periodos, agrupar = 'mes', ordemGrupos = [], ordemSubs = {} }) {
   const dentro = new Set(periodos);
+  // previstos: parte de cada célula que é projeção (para destacar na tela)
   const soma = (lista) => {
     const valores = Object.fromEntries(periodos.map(p => [p, 0]));
-    let total = 0;
-    for (const l of lista) { const p = periodoDe(l.data, agrupar); if (dentro.has(p)) { valores[p] += l.valor; total += l.valor; } }
+    const previstos = {};
+    let total = 0, totalPrevisto = 0;
+    for (const l of lista) {
+      const p = periodoDe(l.data, agrupar);
+      if (!dentro.has(p)) continue;
+      valores[p] += l.valor; total += l.valor;
+      if (l.previsto) { previstos[p] = (previstos[p] || 0) + l.valor; totalPrevisto += l.valor; }
+    }
     for (const p of periodos) valores[p] = arred(valores[p]);
-    return { valores, total: arred(total) };
+    for (const p of Object.keys(previstos)) previstos[p] = arred(previstos[p]);
+    return { valores, total: arred(total), previstos, totalPrevisto: arred(totalPrevisto) };
   };
   const doPeriodo = lancamentos.filter(l => dentro.has(periodoDe(l.data, agrupar)));
   const linhas = [];
@@ -159,7 +247,12 @@ export function montarDre(lancamentos, { periodos, agrupar = 'mes', ordemGrupos 
   };
   const rec = secao('receita', 'Receitas', [GRUPO_CONTRATOS, GRUPO_AVULSOS, GRUPO_RETENCOES]);
   const desp = secao('despesa', 'Despesas', [...ordemGrupos, GRUPO_SEM_CATEGORIA, GRUPO_NAO_CLASSIFICADAS]);
-  const res = { valores: Object.fromEntries(periodos.map(p => [p, arred(rec.valores[p] - desp.valores[p])])), total: arred(rec.total - desp.total) };
+  const temPrev = (p, ...ss) => ss.some(x => x.previstos[p]);
+  const res = {
+    valores: Object.fromEntries(periodos.map(p => [p, arred(rec.valores[p] - desp.valores[p])])), total: arred(rec.total - desp.total),
+    previstos: Object.fromEntries(periodos.filter(p => temPrev(p, rec, desp)).map(p => [p, arred((rec.previstos[p] || 0) - (desp.previstos[p] || 0))])),
+    totalPrevisto: arred(rec.totalPrevisto - desp.totalPrevisto),
+  };
   linhas.push({ id: 'resultado', tipo: 'resultado', nome: 'Resultado', nivel: 0, pai: null, ...res });
   const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
   linhas.push({ id: 'margem', tipo: 'margem', nome: 'Margem', nivel: 0, pai: null, valores: Object.fromEntries(periodos.map(p => [p, pct(res.valores[p], rec.valores[p])])), total: pct(res.total, rec.total) });
@@ -167,7 +260,9 @@ export function montarDre(lancamentos, { periodos, agrupar = 'mes', ordemGrupos 
   if (doPeriodo.some(l => l.secao === 'distribuicao')) {
     const dist = secao('distribuicao', 'Distribuição de lucros', []);
     linhas.push({ id: 'resultado_final', tipo: 'resultado', nome: 'Resultado após distribuição', nivel: 0, pai: null,
-      valores: Object.fromEntries(periodos.map(p => [p, arred(res.valores[p] - dist.valores[p])])), total: arred(res.total - dist.total) });
+      valores: Object.fromEntries(periodos.map(p => [p, arred(res.valores[p] - dist.valores[p])])), total: arred(res.total - dist.total),
+      previstos: Object.fromEntries(periodos.filter(p => temPrev(p, rec, desp, dist)).map(p => [p, arred((res.previstos[p] || 0) - (dist.previstos[p] || 0))])),
+      totalPrevisto: arred(res.totalPrevisto - dist.totalPrevisto) });
   }
   return { periodos, linhas, receitaTotal: rec.total };
 }

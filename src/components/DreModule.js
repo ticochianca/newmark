@@ -5,13 +5,17 @@ import { supabase } from '@/lib/supabase';
 import { carregarDadosDre } from '@/lib/dreDados';
 import { IconeRecarregar, IconeLapis } from '@/components/Icones';
 import { ModalCategorias } from '@/components/PlanoContasUI';
-import { lancamentosDre, montarDre, listarPeriodos, rotuloPeriodo, lancamentosDaCelula, csvDre } from '@/lib/dre.mjs';
+import { lancamentosDre, montarDre, listarPeriodos, rotuloPeriodo, lancamentosDaCelula, csvDre, fimPeriodo, saldosPorPeriodo } from '@/lib/dre.mjs';
+import { apiFetch } from '@/lib/apiFetch';
+import { hojeBrasil } from '@/lib/saldo.mjs';
 
 // DRE: linhas = receitas (contratos por cliente, avulsos, ISS retido) e despesas (categoria > subcategoria do plano
 // de contas, com rateio); colunas = meses, trimestres ou anos. Só Administrador.
 // Regime de caixa (padrão): pelo dia em que o dinheiro entrou/saiu. Competência: mês de referência da parcela e
 // vencimento da conta (inclui contas programadas). Clique numa célula para ver os lançamentos; clique num lançamento
 // de conta a pagar para editar categoria (ou rateio), descrição e observação.
+// Projeção (opcional): soma o que ainda vai entrar e sair (parcelas a receber, contas programadas, recorrentes ainda
+// sem conta), destacado como previsto. Linha de saldo bancário: real nos períodos fechados, projetado nos demais.
 
 const fmt = (v) => (v == null ? '' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const fmtCel = (v) => (!v ? '–' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 }));
@@ -23,6 +27,7 @@ const PRESETS = {
   '12m': { label: 'Últimos 12 meses', de: () => mesAtual(-11), ate: () => mesAtual(0) },
   ano: { label: String(anoAtual), de: () => `${anoAtual}-01`, ate: () => `${anoAtual}-12` },
   anoAnt: { label: String(anoAtual - 1), de: () => `${anoAtual - 1}-01`, ate: () => `${anoAtual - 1}-12` },
+  frente: { label: 'Próximos 12 meses', de: () => mesAtual(0), ate: () => mesAtual(11), projetar: true },
 };
 
 // carregar: só para prévia/testes; por padrão lê do Supabase com a sessão do usuário (RLS de admin)
@@ -38,6 +43,13 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
   const [abertos, setAbertos] = useState(() => new Set(['receita', 'despesa']));
   const [celula, setCelula] = useState(null);   // { linha, periodo } — os lançamentos são recalculados a cada carga
   const [editando, setEditando] = useState(null); // conta a pagar aberta para edição
+  const [projetar, setProjetar] = useState(false);
+  const [projReceitas, setProjReceitas] = useState('futuras');   // nenhuma | futuras | com_atrasadas
+  const [projDespesas, setProjDespesas] = useState('futuras');   // nenhuma | futuras | com_vencidas
+  const [projRecorrentes, setProjRecorrentes] = useState(true);
+  const [saldo, setSaldo] = useState(null);     // { saldo_hoje, saldos: { data: valor } }
+  const [erroSaldo, setErroSaldo] = useState('');
+  const hoje = hojeBrasil();
 
   const recarregar = () => {
     setCarregando(true);
@@ -58,11 +70,32 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
 
   const escolherPreset = (p) => {
     setPreset(p);
-    if (PRESETS[p]) { setDe(PRESETS[p].de()); setAte(PRESETS[p].ate()); }
+    if (PRESETS[p]) { setDe(PRESETS[p].de()); setAte(PRESETS[p].ate()); if (PRESETS[p].projetar) setProjetar(true); }
   };
 
-  const lancamentos = useMemo(() => (dados ? lancamentosDre({ ...dados, regime }) : []), [dados, regime]);
+  const projecao = useMemo(
+    () => (projetar ? { hoje, ate, receitas: projReceitas, despesas: projDespesas, recorrentes: projRecorrentes } : null),
+    [projetar, hoje, ate, projReceitas, projDespesas, projRecorrentes],
+  );
+  const lancamentos = useMemo(() => (dados ? lancamentosDre({ ...dados, regime, projecao }) : []), [dados, regime, projecao]);
   const periodos = useMemo(() => (de && ate && de <= ate ? listarPeriodos(de, ate, agrupar) : []), [de, ate, agrupar]);
+
+  // Saldo do banco no fim de cada período já fechado (+ o de hoje)
+  const datasSaldo = useMemo(() => periodos.map(fimPeriodo).filter(d => d < hoje).join(','), [periodos, hoje]);
+  useEffect(() => {
+    let vivo = true;
+    apiFetch(`/api/inter/saldos?datas=${datasSaldo}`)
+      .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j; })
+      .then(j => { if (vivo) { setSaldo(j); setErroSaldo(''); } })
+      .catch(e => { if (vivo) setErroSaldo(e.message || String(e)); });
+    return () => { vivo = false; };
+  }, [datasSaldo]);
+  const saldos = useMemo(() => {
+    if (!saldo || !dados) return null;
+    // a projeção do saldo é sempre pela data de caixa, qualquer que seja o regime da tabela
+    const previstosCaixa = projecao ? (regime === 'caixa' ? lancamentos : lancamentosDre({ ...dados, regime: 'caixa', projecao })) : null;
+    return saldosPorPeriodo({ periodos, hoje, saldoHoje: saldo.saldo_hoje, saldosReais: saldo.saldos, previstosCaixa });
+  }, [saldo, dados, projecao, regime, lancamentos, periodos, hoje]);
   const dre = useMemo(
     () => (dados && periodos.length ? montarDre(lancamentos, { periodos, agrupar, ordemGrupos: dados.ordemGrupos, ordemSubs: dados.ordemSubs }) : null),
     [dados, lancamentos, periodos, agrupar],
@@ -80,10 +113,11 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
   const recolherTudo = () => setAbertos(new Set());
 
   const exportar = () => {
-    const blob = new Blob(['﻿' + csvDre(dre)], { type: 'text/csv;charset=utf-8' });
+    const linhaSaldo = saldos && { nivel: 0, tipo: 'saldo', nome: 'Saldo bancário (fim do período)', valores: Object.fromEntries(dre.periodos.map(p => [p, saldos[p]?.valor ?? null])), total: null };
+    const blob = new Blob(['﻿' + csvDre({ ...dre, linhas: linhaSaldo ? [...dre.linhas, linhaSaldo] : dre.linhas })], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `DRE_${regime}_${de}_a_${ate}.csv`;
+    a.download = `DRE_${regime}${projetar ? '_projetada' : ''}_${de}_a_${ate}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -119,6 +153,11 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
             <button key={k} type="button" className={preset === k ? 'ativo' : ''} aria-pressed={preset === k} onClick={() => escolherPreset(k)}>{p.label}</button>
           ))}
         </div>
+        <div className="dre-segmento" role="group" aria-label="Projeção">
+          {[[false, 'Realizado'], [true, 'Com projeção']].map(([v, r]) => (
+            <button key={r} type="button" className={projetar === v ? 'ativo' : ''} aria-pressed={projetar === v} onClick={() => setProjetar(v)}>{r}</button>
+          ))}
+        </div>
         <label className="dre-mes">De <input type="month" className="form-control" value={de} onChange={e => { setDe(e.target.value); setPreset(''); }} /></label>
         <label className="dre-mes">Até <input type="month" className="form-control" value={ate} onChange={e => { setAte(e.target.value); setPreset(''); }} /></label>
         <div className="dre-acoes">
@@ -129,10 +168,35 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
         </div>
       </div>
 
+      {projetar && (
+        <div className="dre-proj-criterios">
+          <span className="dre-proj-tag">Projeção</span>
+          <label className="dre-mes">Receitas
+            <select className="form-control" value={projReceitas} onChange={e => setProjReceitas(e.target.value)}>
+              <option value="futuras">Parcelas a vencer</option>
+              <option value="com_atrasadas">A vencer + atrasadas</option>
+              <option value="nenhuma">Nenhuma</option>
+            </select>
+          </label>
+          <label className="dre-mes">Despesas
+            <select className="form-control" value={projDespesas} onChange={e => setProjDespesas(e.target.value)}>
+              <option value="futuras">Contas a vencer</option>
+              <option value="com_vencidas">A vencer + vencidas</option>
+              <option value="nenhuma">Nenhuma</option>
+            </select>
+          </label>
+          <label className="check-label"><input type="checkbox" checked={projRecorrentes} disabled={projDespesas === 'nenhuma'} onChange={e => setProjRecorrentes(e.target.checked)} /> Recorrentes ainda sem conta gerada</label>
+          <span className="dre-proj-leg"><span className="dre-proj-amostra">1.234</span> = inclui valor previsto</span>
+        </div>
+      )}
+
       <p className="dre-nota">
         {regime === 'caixa'
           ? 'Regime de caixa: receitas pela data de pagamento das parcelas (e recebimentos avulsos); despesas pelas contas pagas/conciliadas, na data do pagamento.'
-          : 'Competência: receitas no mês de referência do serviço; despesas pelo vencimento (inclui contas ainda programadas).'}
+          : 'Competência: receitas no mês de referência do serviço; despesas pelo vencimento.'}
+        {projetar && (regime === 'caixa'
+          ? ' Projeção: o que vence daqui em diante entra no vencimento; atrasados (se incluídos) entram hoje.'
+          : ' Projeção: o que ainda não foi pago/recebido entra no mês de referência.')}
         {' '}As despesas estão lançadas a partir de dez/2025 (antes disso o extrato não foi classificado).
       </p>
 
@@ -146,7 +210,7 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
             <thead>
               <tr>
                 <th className="dre-col-nome">Linha</th>
-                {dre.periodos.map(p => <th key={p} className="dre-num">{rotuloPeriodo(p)}</th>)}
+                {dre.periodos.map(p => <th key={p} className="dre-num">{rotuloPeriodo(p)}{projetar && fimPeriodo(p) >= hoje && <span className="dre-th-prev">{p.length === 7 && p === hoje.slice(0, 7) ? 'atual + prev.' : 'previsão'}</span>}</th>)}
                 <th className="dre-num dre-col-total">Total</th>
               </tr>
             </thead>
@@ -165,22 +229,38 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
                     </th>
                     {dre.periodos.map(p => {
                       const v = l.valores[p];
+                      const prev = !margem && l.previstos?.[p];
                       return (
-                        <td key={p} className={`dre-num ${negativo(v) ? 'dre-neg' : ''} ${!margem && l.tipo !== 'resultado' && v ? 'dre-clicavel' : ''}`} onClick={() => abrirCelula(l, p)}>
+                        <td key={p} className={`dre-num ${negativo(v) ? 'dre-neg' : ''} ${!margem && l.tipo !== 'resultado' && v ? 'dre-clicavel' : ''} ${prev ? 'dre-proj-cel' : ''}`}
+                          title={prev ? `Inclui ${fmt(prev)} previsto` : undefined} onClick={() => abrirCelula(l, p)}>
                           {margem ? (v == null ? '–' : `${String(v).replace('.', ',')}%`) : fmtCel(v)}
                         </td>
                       );
                     })}
-                    <td className={`dre-num dre-col-total ${negativo(l.total) ? 'dre-neg' : ''} ${!margem && l.tipo !== 'resultado' && l.total ? 'dre-clicavel' : ''}`} onClick={() => abrirCelula(l, null)}>
+                    <td className={`dre-num dre-col-total ${negativo(l.total) ? 'dre-neg' : ''} ${!margem && l.tipo !== 'resultado' && l.total ? 'dre-clicavel' : ''} ${!margem && l.totalPrevisto ? 'dre-proj-cel' : ''}`}
+                      title={!margem && l.totalPrevisto ? `Inclui ${fmt(l.totalPrevisto)} previsto` : undefined} onClick={() => abrirCelula(l, null)}>
                       {margem ? (l.total == null ? '–' : `${String(l.total).replace('.', ',')}%`) : fmtCel(l.total)}
                     </td>
                   </tr>
                 );
               })}
+              <tr className="dre-saldo">
+                <th scope="row" className="dre-col-nome" title="Saldo disponível na conta do Inter no último dia do período">Saldo bancário (fim do período)</th>
+                {dre.periodos.map(p => {
+                  const s = saldos?.[p];
+                  const titulo = !s ? (erroSaldo ? `Saldo indisponível: ${erroSaldo}` : 'Sem saldo para este período')
+                    : s.tipo === 'real' ? `Saldo do Inter em ${fmtData(fimPeriodo(p))}`
+                      : s.tipo === 'hoje' ? `Saldo de hoje (${fmtData(hoje)}) — ligue a projeção para estimar o fim do período`
+                        : `Projetado: saldo de hoje (${fmtData(hoje)}) + previsto até ${fmtData(fimPeriodo(p))}`;
+                  return <td key={p} className={`dre-num ${s && s.valor < 0 ? 'dre-neg' : ''} ${s?.tipo === 'projetado' ? 'dre-proj-cel' : ''}`} title={titulo}>{s ? fmtCel(s.valor) : (saldo || erroSaldo ? '–' : '…')}</td>;
+                })}
+                <td className="dre-num dre-col-total">–</td>
+              </tr>
             </tbody>
           </table>
         </div>
       )}
+      {erroSaldo && <p className="dre-nota">Saldo bancário indisponível agora ({erroSaldo}).</p>}
       {semCategoria && <p className="dre-nota">Há {fmt(semCategoria.total)} em contas sem categoria no período — classifique-as em Contas a pagar ou no Extrato.</p>}
 
       {celula && (
@@ -196,8 +276,8 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
                 <tbody>
                   {itensCelula.length === 0 && <tr><td colSpan={3} className="dre-vazio">Nenhum lançamento aqui agora (a conta pode ter mudado de categoria).</td></tr>}
                   {itensCelula.map((it, i) => {
-                    const texto = <>{it.descricao || it.sub}{celula.linha.tipo !== 'sub' && <span className="dre-sub"> · {it.sub}</span>}</>;
-                    const editavel = it.origem === 'conta';
+                    const texto = <>{it.previsto && <span className="tag tag-warn dre-tag-prev">previsto</span>}{it.descricao || it.sub}{celula.linha.tipo !== 'sub' && <span className="dre-sub"> · {it.sub}</span>}</>;
+                    const editavel = it.origem === 'conta' && it.id;
                     return (
                       <tr key={i} className={editavel ? 'dre-lanc-editavel' : ''} onClick={editavel ? () => abrirConta(it.id) : undefined}>
                         <td>{fmtData(it.data)}</td>
