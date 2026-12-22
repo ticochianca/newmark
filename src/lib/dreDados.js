@@ -18,15 +18,18 @@ export async function carregarDadosDre(supabase) {
     tudo(() => supabase.from('contas_pagar_rateio').select('conta_id, categoria_id, valor, descricao').order('conta_id')),
     tudo(() => supabase.from('plano_contas').select('*').order('ordem')),
     tudo(() => supabase.from('plano_grupos').select('id, nome, ordem').order('ordem')),
-    tudo(() => supabase.from('inter_cobrancas').select('id, data_situacao, valor_recebido, valor_nominal, pagador_nome, observacao').eq('status_confirmacao', 'avulso').order('id')),
-    tudo(() => supabase.from('inter_pix_recebidos').select('id, data_transacao, valor, pagador_nome, observacao').eq('status', 'avulso').order('id')),
+    // avulso = receita fora de contrato; credito = devolução que reduz uma despesa (categoria_id). Só o que foi recebido.
+    tudo(() => supabase.from('inter_cobrancas').select('*').in('status_confirmacao', ['avulso', 'credito']).in('situacao', ['RECEBIDO', 'MARCADO_RECEBIDO']).order('id')),
+    tudo(() => supabase.from('inter_pix_recebidos').select('*').in('status', ['avulso', 'credito']).order('id')),
   ]);
-  const avulsos = [
-    ...boletos.map(b => ({ data: b.data_situacao?.slice(0, 10), valor: b.valor_recebido ?? b.valor_nominal, pagador: b.pagador_nome, observacao: b.observacao })),
-    ...pix.map(p => ({ data: p.data_transacao?.slice(0, 10), valor: p.valor, pagador: p.pagador_nome, observacao: p.observacao })),
+  const entradas = [
+    ...boletos.map(b => ({ tipo: b.status_confirmacao, data: b.data_situacao?.slice(0, 10), valor: b.valor_recebido ?? b.valor_nominal, pagador: b.pagador_nome, observacao: b.observacao, categoria_id: b.categoria_id || null })),
+    ...pix.map(p => ({ tipo: p.status, data: p.data_transacao?.slice(0, 10), valor: p.valor, pagador: p.pagador_nome, observacao: p.observacao, categoria_id: p.categoria_id || null })),
   ];
+  const avulsos = entradas.filter(e => e.tipo === 'avulso');
+  const creditos = entradas.filter(e => e.tipo === 'credito');
   const ordemGrupos = grupos.map(g => g.nome);
   const ordemSubs = {};
   plano.forEach(c => (ordemSubs[c.grupo] ||= []).push(c.nome));
-  return { parcelas, contas, rateios, plano, avulsos, ordemGrupos, ordemSubs };
+  return { parcelas, contas, rateios, plano, avulsos, creditos, ordemGrupos, ordemSubs };
 }

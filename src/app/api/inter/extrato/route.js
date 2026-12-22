@@ -96,6 +96,11 @@ export async function GET(request) {
     .sort((a, b) => b.forca - a.forca || Math.abs(Date.parse(a.c.vencimento) - Date.parse(saida.data)) - Math.abs(Date.parse(b.c.vencimento) - Date.parse(saida.data)))
     .slice(0, 5)
     .map(({ c }) => ({ id: c.id, favorecido: c.favorecido, descricao: c.descricao, valor: Number(c.valor), vencimento: c.vencimento, status: c.status, observacao: c.observacao || '' }));
+  // Crédito: devolução que reduz uma despesa (categoria do plano)
+  const textoCredito = (reg) => {
+    const c = catPorId[reg.categoria_id];
+    return `Crédito em ${c ? `${c.grupo} > ${c.nome}` : 'despesa'} (reduz a despesa na DRE)${reg.observacao ? `: ${reg.observacao}` : ''}`;
+  };
   const bolPorNosso = Object.fromEntries((bols || []).map(x => [x.nosso_numero, x]));
 
   const descParcela = (p) => p && ({
@@ -158,12 +163,16 @@ export async function GET(request) {
       else if (reg.status === 'vinculado') item.tratamento = { status: 'vinculado', texto: 'Pix conciliado', parcela: descParcela(reg.parcelas) };
       else if (reg.status === 'pendente') item.tratamento = { status: 'pendente', texto: 'Pendente: Pix de cliente sem parcela em aberto nesse valor' };
       else if (reg.status === 'avulso') item.tratamento = { status: 'avulso', texto: `Recebimento avulso${reg.observacao ? `: ${reg.observacao}` : ''}` };
+      else if (reg.status === 'credito') item.tratamento = { status: 'credito', texto: textoCredito(reg) };
+      else if (reg.status === 'pago_em_dobro') item.tratamento = { status: 'pago_em_dobro', texto: `Pago em dobro${reg.observacao ? `: ${reg.observacao}` : ''}` };
       else if (reg.status === 'nao_cliente') item.tratamento = { status: 'nao_cliente', texto: 'Não é pagamento de cliente' };
       else item.tratamento = { status: 'ignorado', texto: 'Ignorado na conciliação' };
     } else if (t.tipoTransacao === 'BOLETO_COBRANCA') {
       const reg = bolPorNosso[d.nossoNumero];
       if (!reg) item.tratamento = { status: 'nao_sincronizado', texto: 'Ainda não conciliado — rode a sincronização com o Inter' };
       else if (reg.parcelas) item.tratamento = { status: 'vinculado', texto: `Boleto nº ${reg.seu_numero || '-'}`, parcela: descParcela(reg.parcelas) };
+      else if (reg.status_confirmacao === 'credito') item.tratamento = { status: 'credito', texto: `Boleto nº ${reg.seu_numero || '-'} — ${textoCredito(reg)}` };
+      else if (reg.status_confirmacao === 'pago_em_dobro') item.tratamento = { status: 'pago_em_dobro', texto: `Boleto nº ${reg.seu_numero || '-'} — pago em dobro${reg.observacao ? `: ${reg.observacao}` : ''}` };
       else if (reg.status_confirmacao === 'avulso') item.tratamento = { status: 'avulso', texto: `Boleto nº ${reg.seu_numero || '-'} — recebimento avulso${reg.observacao ? `: ${reg.observacao}` : ''}` };
       else if (reg.status_confirmacao === 'ignorado') item.tratamento = { status: 'ignorado', texto: 'Ignorado na conciliação' };
       else item.tratamento = { status: 'pendente', texto: `Pendente: boleto nº ${reg.seu_numero || '-'} sem NF/parcela no painel` };

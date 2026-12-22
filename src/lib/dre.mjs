@@ -53,7 +53,9 @@ export function competenciaParcela(p) {
 
 // ── Lançamentos ────────────────────────────────────────────────────────────
 // Cada lançamento: { secao: 'receita'|'despesa', grupo, sub, data, valor (positivo; retenção entra negativa), descricao, origem }
-export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano = [], avulsos = [], naoClassificadas = [], regime = 'caixa' }) {
+// creditos: entradas que devolvem uma despesa ({ data, valor, categoria_id, pagador, observacao }) — entram negativas
+// na categoria creditada (ex.: restituição de imposto em Impostos, devolução de curso em Treinamento).
+export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano = [], avulsos = [], creditos = [], naoClassificadas = [], regime = 'caixa' }) {
   const out = [];
   const caixa = regime === 'caixa';
   const cliente = (p) => p.contratos?.clientes?.apelido || p.contratos?.clientes?.nome || 'Sem cliente';
@@ -97,6 +99,15 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
         descricao: [c.favorecido, c.descricao, it.detalhe].filter(Boolean).join(' — '), origem: 'conta', id: c.id,
       });
     }
+  }
+
+  for (const cr of creditos) {
+    if (!cr.data) continue;
+    const cat = catPorId[cr.categoria_id];
+    out.push({
+      secao: cat?.grupo === GRUPO_DISTRIBUICAO ? 'distribuicao' : 'despesa', grupo: cat ? cat.grupo : GRUPO_SEM_CATEGORIA, sub: cat ? cat.nome : (cr.pagador || 'Crédito'),
+      data: cr.data, valor: -(Number(cr.valor) || 0), descricao: ['Crédito', cr.pagador, cr.observacao].filter(Boolean).join(' — '), origem: 'credito',
+    });
   }
 
   for (const s of naoClassificadas) {

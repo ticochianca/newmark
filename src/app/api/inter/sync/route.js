@@ -104,7 +104,9 @@ async function sincronizar(request) {
     cobrancas = [...porCodigo.values()];
     // Pix pagos pelo QR Code do boleto aparecem no extrato como BOLETO_COBRANCA e já entram pelos boletos
     // Devolução de um Pix que a Newmark enviou ("Pix recebido devolvido", E2E começando com D) não é pagamento de cliente
-    creditos = extrato.filter(t => t.tipoTransacao === 'PIX' && !t.detalhes?.codigoSolicitacao && !ehDevolucaoRecebida(t));
+    // Logo depois do pagamento (sincronização disparada pelo webhook) o extrato pode vir sem os detalhes do Pix
+    // (sem E2E e sem pagador): fica para a próxima sincronização, senão viraria um registro "não é cliente" duplicado
+    creditos = extrato.filter(t => t.tipoTransacao === 'PIX' && !t.detalhes?.codigoSolicitacao && !ehDevolucaoRecebida(t) && t.detalhes?.endToEndId);
   } catch (e) {
     return Response.json({ error: e.message }, { status: 502 });
   }
@@ -150,7 +152,7 @@ async function sincronizar(request) {
     const forma = c.origemRecebimento === 'PIX' ? 'Pix' : 'Boleto';
 
     let status = 'nao_aplicavel';
-    if (['ignorado', 'avulso'].includes(anterior?.status_confirmacao)) status = anterior.status_confirmacao;
+    if (['ignorado', 'avulso', 'credito', 'pago_em_dobro'].includes(anterior?.status_confirmacao)) status = anterior.status_confirmacao;
     else if (parcela) {
       resumo.boletos_vinculados++;
       if (valido && parcela.inter_codigo_solicitacao !== c.codigoSolicitacao) atualizar(parcela, { inter_codigo_solicitacao: c.codigoSolicitacao });
@@ -214,8 +216,8 @@ async function sincronizar(request) {
       pagador_cpf_cnpj: doc || null, descricao: t.detalhes?.descricaoPix || t.descricao || null, sincronizado_em: agora,
     };
 
-    // Já tratado antes (vinculado, ignorado, avulso ou vínculo manual): mantém
-    if (anterior && ['vinculado', 'ignorado', 'avulso'].includes(anterior.status)) continue;
+    // Já tratado antes (vinculado, ignorado, avulso, crédito, pago em dobro ou vínculo manual): mantém
+    if (anterior && ['vinculado', 'ignorado', 'avulso', 'credito', 'pago_em_dobro'].includes(anterior.status)) continue;
 
     const cliente = (clientes || []).find(c => mesmoDocumento(c.cnpj, doc));
     if (!cliente) {

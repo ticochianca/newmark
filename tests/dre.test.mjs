@@ -103,3 +103,12 @@ test('Pix devolvido anula a saída na DRE', () => {
   assert.match(l.find(x => x.id === 'x2').descricao, /R\$ 400,00 devolvido/);
   assert.deepEqual(l.filter(x => x.id === 'x3').map(x => x.valor), [300, 200], 'rateio proporcional ao que ficou');
 });
+
+test('crédito (devolução) reduz a despesa da categoria', () => {
+  const l = lancamentosDre({ ...dados, creditos: [{ data: '2026-11-25', valor: 300, categoria_id: 's3', observacao: 'Restituição' }] });
+  const dre = montarDre(l, { periodos: ['2026-11'], ordemGrupos: ['Pessoal', 'Impostos'] });
+  const x = Object.fromEntries(dre.linhas.map(y => [y.id, y]));
+  assert.equal(x['despesa|Impostos|DAS'].total, -300);
+  assert.equal(x.despesa.total, 3760.5 - 300);
+  assert.match(lancamentosDaCelula(l, x['despesa|Impostos|DAS'], '2026-11')[0].descricao, /Crédito — Restituição/);
+});

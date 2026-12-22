@@ -47,6 +47,8 @@ const STATUS_VISUAL = {
   nao_cliente:      { label: 'Não é cliente',     bg: 'var(--navy-soft)',  color: 'var(--text-muted)' },
   ignorado:         { label: 'Ignorado',          bg: 'var(--navy-soft)',  color: 'var(--text-muted)' },
   devolucao:        { label: 'Pix devolvido',     bg: 'var(--navy-soft)',  color: 'var(--text-muted)' },
+  credito:          { label: 'Crédito',           bg: 'var(--info-bg)',    color: 'var(--info)' },
+  pago_em_dobro:    { label: 'Pago em dobro',     bg: 'var(--navy-soft)',  color: 'var(--text-muted)' },
   avulso:           { label: 'Avulso',            bg: 'var(--info-bg)',    color: 'var(--info)' },
   nao_conciliado:   { label: 'Outra entrada',     bg: 'var(--navy-soft)',  color: 'var(--text-muted)' },
   conta:            { label: 'Conta a pagar',     bg: 'var(--success-bg)', color: 'var(--success)' },
