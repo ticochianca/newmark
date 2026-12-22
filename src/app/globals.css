@@ -1115,3 +1115,12 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .rmap-pausadas summary { cursor: pointer; font-weight: 600; color: var(--text-muted); }
 .rmap-pausadas ul { list-style: none; padding: 6px 0 0; margin: 0; }
 .rmap-pausadas li { display: flex; align-items: center; gap: 8px; padding: 2px 0; color: var(--text-muted); }
+.rmap-clicavel { cursor: pointer; }
+.rmap-clicavel:hover, .rmap-clicavel:focus-visible { outline: 2px solid var(--secondary); outline-offset: -2px; }
+.rmap-dispensada { color: var(--text-muted); background-color: var(--bg-subtle); }
+.rmap-dispensada .rmap-v { font-weight: 500; font-style: italic; }
+.rmap-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; font-weight: 600; }
+.rmap-acao { border: 1px solid var(--border-strong); background-color: var(--bg-panel); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; font-size: 13px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.06); }
+.rmap-acao p { margin: 0; }
+.rmap-acao-tit { font-weight: 600; color: var(--secondary); }
+.rmap-acao-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }

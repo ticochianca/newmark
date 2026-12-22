@@ -487,6 +487,7 @@ export default function ContasPagarModule() {
                     rateios={rateios}
                     plano={plano}
                     hoje={hoje()}
+                    onMudou={carregar}
                     onEditar={r => setRecForm({ ...REC_VAZIA, ...r, valor: String(r.valor).replace('.', ','), favorecido_doc: r.favorecido_doc || '', descricao: r.descricao || '', pix_chave: r.pix_chave || '', fim: r.fim || '', categoria_id: r.categoria_id || '' })}
                   />
                 </div>
