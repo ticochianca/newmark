@@ -211,7 +211,7 @@ export default function Home() {
           </button>
           <h1 id="header-title">{TITULOS_ABA[activeTab] || activeTab}</h1>
           <div className="header-actions">
-            <button 
+            {['dashboard', 'clientes', 'contratos'].includes(activeTab) && <button 
               className="btn btn-primary" 
               style={{ padding: '6px 12px', fontSize: '13px' }}
               onClick={() => {
@@ -220,8 +220,8 @@ export default function Home() {
               }}
             >
               + <span className="lbl-longo">Novo </span>Contrato
-            </button>
-            <button 
+            </button>}
+            {['dashboard', 'parcelas', 'emissoes'].includes(activeTab) && <button 
               className="btn btn-primary" 
               style={{ padding: '6px 12px', fontSize: '13px' }}
               onClick={() => {
@@ -230,7 +230,7 @@ export default function Home() {
               }}
             >
               + Emitir<span className="lbl-longo"> Nota/Boleto</span>
-            </button>
+            </button>}
           </div>
         </header>
 

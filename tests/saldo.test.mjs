@@ -29,3 +29,13 @@ test('hoje no fuso de Brasília', () => {
   assert.equal(hojeBrasil(new Date('2026-12-22T02:00:00Z')), '2026-12-21');
   assert.equal(hojeBrasil(new Date('2026-12-22T04:00:00Z')), '2026-12-22');
 });
+
+test('saldo nas datas: volta do saldo de hoje pelos movimentos', async () => {
+  const { saldoNasDatas } = await import('../src/lib/saldo.mjs');
+  const itens = [
+    { data: '2026-11-30', tipo: 'entrada', valor: 500 }, // não conta para 30/11 (é do próprio dia)
+    { data: '2026-12-05', tipo: 'saida', valor: 300 },
+    { data: '2026-12-20', tipo: 'entrada', valor: 1000 },
+  ];
+  assert.deepEqual(saldoNasDatas(itens, 10000, ['2026-11-30', '2026-12-10']), { '2026-11-30': 9300, '2026-12-10': 9000 });
+});

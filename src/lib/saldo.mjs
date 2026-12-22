@@ -36,3 +36,10 @@ export function movimentosInvestimento(itens) {
     movimentos: inv.map(i => ({ data: i.data, tipo: i.tipo === 'saida' ? 'aplicacao' : 'resgate', valor: Number(i.valor), produto: i.descricao || i.titulo })),
   };
 }
+
+// Saldo no fim de cada data, voltando a partir do saldo de hoje: saldo(d) = saldoHoje − movimentos depois de d.
+// itens precisam cobrir do dia seguinte à data mais antiga até hoje.
+export function saldoNasDatas(itens, saldoHoje, datas) {
+  const assinado = itens.map(i => ({ data: i.data, v: (i.tipo === 'entrada' ? 1 : -1) * (Number(i.valor) || 0) }));
+  return Object.fromEntries(datas.map(d => [d, arred(Number(saldoHoje) - assinado.filter(i => i.data > d).reduce((t, i) => t + i.v, 0))]));
+}

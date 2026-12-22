@@ -84,9 +84,16 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
   const datasSaldo = useMemo(() => periodos.map(fimPeriodo).filter(d => d < hoje).join(','), [periodos, hoje]);
   useEffect(() => {
     let vivo = true;
-    apiFetch(`/api/inter/saldos?datas=${datasSaldo}`)
-      .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j; })
-      .then(j => { if (vivo) { setSaldo(j); setErroSaldo(''); } })
+    // o Inter limita a emissão de token: se a primeira tentativa falhar, tenta de novo uma vez
+    const buscar = () => apiFetch(`/api/inter/saldos?datas=${datasSaldo}`)
+      .then(async r => {
+        const j = await r.json().catch(() => ({ error: r.status === 504 ? 'o banco demorou a responder' : `erro ${r.status}` }));
+        if (!r.ok) throw new Error(j.error || r.statusText);
+        return j;
+      });
+    buscar()
+      .catch(() => new Promise(ok => setTimeout(ok, 8000)).then(() => (vivo ? buscar() : null)))
+      .then(j => { if (vivo && j) { setSaldo(j); setErroSaldo(''); } })
       .catch(e => { if (vivo) setErroSaldo(e.message || String(e)); });
     return () => { vivo = false; };
   }, [datasSaldo]);
@@ -137,34 +144,53 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
 
   return (
     <div className="dre">
-      <div className="dre-controles">
-        <div className="dre-segmento" role="group" aria-label="Regime">
-          {[['caixa', 'Caixa'], ['competencia', 'Competência']].map(([v, r]) => (
-            <button key={v} type="button" className={regime === v ? 'ativo' : ''} aria-pressed={regime === v} onClick={() => setRegime(v)}>{r}</button>
-          ))}
+      <div className="dre-barra">
+        <div className="dre-linha">
+          <div className="dre-campo">
+            <span className="dre-rot">Regime</span>
+            <div className="dre-segmento" role="group" aria-label="Regime">
+              {[['caixa', 'Caixa'], ['competencia', 'Competência']].map(([v, r]) => (
+                <button key={v} type="button" className={regime === v ? 'ativo' : ''} aria-pressed={regime === v} onClick={() => setRegime(v)}>{r}</button>
+              ))}
+            </div>
+          </div>
+          <div className="dre-campo">
+            <span className="dre-rot">Colunas</span>
+            <div className="dre-segmento" role="group" aria-label="Agrupar por">
+              {[['mes', 'Mês'], ['trimestre', 'Trimestre'], ['ano', 'Ano']].map(([v, r]) => (
+                <button key={v} type="button" className={agrupar === v ? 'ativo' : ''} aria-pressed={agrupar === v} onClick={() => setAgrupar(v)}>{r}</button>
+              ))}
+            </div>
+          </div>
+          <div className="dre-campo">
+            <span className="dre-rot">Mostrar</span>
+            <div className="dre-segmento" role="group" aria-label="Projeção">
+              {[[false, 'Realizado'], [true, 'Com projeção']].map(([v, r]) => (
+                <button key={r} type="button" className={projetar === v ? 'ativo' : ''} aria-pressed={projetar === v} onClick={() => setProjetar(v)}>{r}</button>
+              ))}
+            </div>
+          </div>
+          <div className="dre-acoes">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={expandirTudo} disabled={!dre}>Expandir</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={recolherTudo} disabled={!dre}>Recolher</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={exportar} disabled={!dre}>CSV</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={recarregar} disabled={carregando} aria-label="Recarregar" title="Recarregar"><IconeRecarregar /></button>
+          </div>
         </div>
-        <div className="dre-segmento" role="group" aria-label="Agrupar por">
-          {[['mes', 'Mês'], ['trimestre', 'Trimestre'], ['ano', 'Ano']].map(([v, r]) => (
-            <button key={v} type="button" className={agrupar === v ? 'ativo' : ''} aria-pressed={agrupar === v} onClick={() => setAgrupar(v)}>{r}</button>
-          ))}
-        </div>
-        <div className="dre-segmento" role="group" aria-label="Período">
-          {Object.entries(PRESETS).map(([k, p]) => (
-            <button key={k} type="button" className={preset === k ? 'ativo' : ''} aria-pressed={preset === k} onClick={() => escolherPreset(k)}>{p.label}</button>
-          ))}
-        </div>
-        <div className="dre-segmento" role="group" aria-label="Projeção">
-          {[[false, 'Realizado'], [true, 'Com projeção']].map(([v, r]) => (
-            <button key={r} type="button" className={projetar === v ? 'ativo' : ''} aria-pressed={projetar === v} onClick={() => setProjetar(v)}>{r}</button>
-          ))}
-        </div>
-        <label className="dre-mes">De <input type="month" className="form-control" value={de} onChange={e => { setDe(e.target.value); setPreset(''); }} /></label>
-        <label className="dre-mes">Até <input type="month" className="form-control" value={ate} onChange={e => { setAte(e.target.value); setPreset(''); }} /></label>
-        <div className="dre-acoes">
-          <button type="button" className="btn btn-secondary" onClick={expandirTudo} disabled={!dre}>Expandir</button>
-          <button type="button" className="btn btn-secondary" onClick={recolherTudo} disabled={!dre}>Recolher</button>
-          <button type="button" className="btn btn-secondary" onClick={exportar} disabled={!dre}>Exportar CSV</button>
-          <button type="button" className="btn btn-secondary" onClick={recarregar} disabled={carregando} aria-label="Recarregar" title="Recarregar"><IconeRecarregar /></button>
+        <div className="dre-linha">
+          <div className="dre-campo">
+            <span className="dre-rot">Período</span>
+            <div className="dre-segmento" role="group" aria-label="Período">
+              {Object.entries(PRESETS).map(([k, p]) => (
+                <button key={k} type="button" className={preset === k ? 'ativo' : ''} aria-pressed={preset === k} onClick={() => escolherPreset(k)}>{p.label}</button>
+              ))}
+            </div>
+          </div>
+          <div className="dre-campo dre-datas">
+            <label className="dre-mes"><span className="sr-only">De</span><input type="month" className="form-control" aria-label="De" value={de} onChange={e => { setDe(e.target.value); setPreset(''); }} /></label>
+            <span className="dre-ate">até</span>
+            <label className="dre-mes"><span className="sr-only">Até</span><input type="month" className="form-control" aria-label="Até" value={ate} onChange={e => { setAte(e.target.value); setPreset(''); }} /></label>
+          </div>
         </div>
       </div>
 
