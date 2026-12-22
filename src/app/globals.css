@@ -1079,3 +1079,39 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .dre-lanc-lapis { color: var(--text-muted); opacity: 0; transition: opacity .15s; flex: none; }
 .dre-lanc-editavel:hover .dre-lanc-lapis, .dre-lanc-btn:focus-visible .dre-lanc-lapis { opacity: 1; }
 @media (hover: none) { .dre-lanc-lapis { opacity: 1; } }
+
+/* Contas recorrentes em mapa (como a DRE) */
+.modal.rmap-modal { width: 1240px; max-width: 96vw; }
+.rmap-modal .modal-body { max-height: calc(100vh - 190px); overflow-y: auto; }
+.rmap-topo { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.rmap-legenda { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.rmap-legenda span { padding: 3px 8px; border-radius: 6px; font-weight: 600; }
+.rmap-aviso { border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; font-size: 13px; }
+.rmap-aviso ul { margin: 6px 0 0; padding-left: 18px; }
+.rmap-aviso li + li { margin-top: 2px; }
+.rmap-aviso-ruim { background-color: var(--danger-bg); color: var(--danger); }
+.rmap-aviso-ok { background-color: var(--success-bg); color: var(--success); font-weight: 600; }
+.rmap-wrap { border: 1px solid var(--border); border-radius: 8px; }
+.rmap-tabela .rmap-hoje { box-shadow: inset 2px 0 0 var(--secondary), inset -2px 0 0 var(--secondary); }
+.rmap-tabela thead .rmap-hoje { color: var(--secondary); }
+.rmap-nome { padding-top: 5px !important; padding-bottom: 5px !important; }
+.rmap-nome-in { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 14px; }
+.rmap-nome-in > div { min-width: 0; }
+.rmap-fav { font-weight: 600; color: var(--text-main); overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+.rmap-meta { font-size: 11.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+.rmap-cel { text-align: right; min-width: 112px; vertical-align: middle; }
+.rmap-v { display: block; font-variant-numeric: tabular-nums; font-weight: 600; }
+.rmap-s { display: block; font-size: 11px; opacity: .8; }
+.rmap-pago { color: var(--success); }
+.rmap-legenda .rmap-pago { background-color: var(--success-bg); }
+.rmap-avencer { color: var(--text-main); }
+.rmap-legenda .rmap-avencer { background-color: var(--bg-subtle); }
+.rmap-previsto { color: var(--text-muted); }
+.rmap-legenda .rmap-previsto { background-color: var(--bg-subtle); font-weight: 500; }
+.rmap-alerta { color: var(--danger); background-color: var(--danger-bg); }
+.rmap-fora { color: var(--text-muted); opacity: .5; text-align: center; }
+.rmap-riscado { text-decoration: line-through; }
+.rmap-pausadas { margin-top: 12px; font-size: 13px; }
+.rmap-pausadas summary { cursor: pointer; font-weight: 600; color: var(--text-muted); }
+.rmap-pausadas ul { list-style: none; padding: 6px 0 0; margin: 0; }
+.rmap-pausadas li { display: flex; align-items: center; gap: 8px; padding: 2px 0; color: var(--text-muted); }

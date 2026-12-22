@@ -11,6 +11,7 @@ import { apiFetch } from '@/lib/apiFetch';
 import { IconeMais, IconeLapis, IconeCalendario } from '@/components/Icones';
 import { sugerirCategoria, totalDaConta } from '@/lib/contasPagar.mjs';
 import { SelectCategoria, ModalCategorias, ModalPlanoContas, carregarPlanoERateios } from '@/components/PlanoContasUI';
+import RecorrentesMapa from '@/components/RecorrentesMapa';
 
 const fmt = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtData = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '—');
@@ -443,7 +444,7 @@ export default function ContasPagarModule() {
       {/* ── Recorrentes ── */}
       <div className={`modal-overlay ${modalRec ? 'active' : ''}`}>
         {modalRec && (
-          <div className="modal" style={{ width: '760px' }}>
+          <div className={`modal${recForm ? '' : ' rmap-modal'}`} style={recForm ? { width: '760px' } : undefined}>
             <div className="modal-header"><h2>{recForm ? (recForm.id ? 'Editar recorrente' : 'Nova conta recorrente') : 'Contas recorrentes'}</h2><button type="button" className="close-modal" onClick={() => { setRecForm(null); setModalRec(false); }}>&times;</button></div>
             {recForm ? (
               <form onSubmit={salvarRec}>
@@ -479,28 +480,15 @@ export default function ContasPagarModule() {
             ) : (
               <>
                 <div className="modal-body">
-                  <p className="sub-text" style={{ marginBottom: '12px' }}>As contas dos próximos 3 meses são criadas automaticamente todo dia, na sincronização com o Inter.</p>
-                  <div className="table-container" style={{ marginBottom: 0 }}>
-                    <table>
-                      <thead><tr><th>Favorecido</th><th>Valor</th><th>Dia</th><th>Forma</th><th>Situação</th><th><span className="sr-only">Ações</span></th></tr></thead>
-                      <tbody>
-                        {recorrentes.length === 0 ? (
-                          <tr><td colSpan="6" style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>Nenhuma recorrente ainda.</td></tr>
-                        ) : recorrentes.map(r => (
-                          <tr key={r.id}>
-                            <td><div style={{ fontWeight: 700, color: 'var(--secondary)' }}>{r.favorecido}</div><div className="sub-text">{[catPorId(r.categoria_id)?.nome, r.descricao].filter(Boolean).join(' · ')}</div></td>
-                            <td className="money"><span className="cur">R$</span>{Number(r.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}{r.valor_variavel && <div><span className="tag tag-warn">Variável</span></div>}</td>
-                            <td>{r.dia_vencimento}</td>
-                            <td className="sub-text" style={{ color: 'var(--text-main)' }}>{FORMAS[r.forma]}</td>
-                            <td><span className={`state ${r.ativo ? 'state-ok' : 'state-todo'}`}>{r.ativo ? 'Ativa' : 'Pausada'}</span></td>
-                            <td style={{ textAlign: 'right' }}>
-                              <button type="button" className="icon-btn" aria-label={`Editar recorrente ${r.favorecido}`} onClick={() => setRecForm({ ...REC_VAZIA, ...r, valor: String(r.valor).replace('.', ','), favorecido_doc: r.favorecido_doc || '', descricao: r.descricao || '', pix_chave: r.pix_chave || '', fim: r.fim || '', categoria_id: r.categoria_id || '' })}><IconeLapis /></button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <p className="sub-text" style={{ marginBottom: '12px' }}>Organizado como a DRE. Cada mês mostra se o pagamento foi feito, está a vencer ou ficou para trás. As contas dos próximos 3 meses são criadas automaticamente todo dia, na sincronização com o Inter.</p>
+                  <RecorrentesMapa
+                    recorrentes={recorrentes}
+                    contas={contas}
+                    rateios={rateios}
+                    plano={plano}
+                    hoje={hoje()}
+                    onEditar={r => setRecForm({ ...REC_VAZIA, ...r, valor: String(r.valor).replace('.', ','), favorecido_doc: r.favorecido_doc || '', descricao: r.descricao || '', pix_chave: r.pix_chave || '', fim: r.fim || '', categoria_id: r.categoria_id || '' })}
+                  />
                 </div>
                 <div className="modal-footer">
                   <button type="button" className="btn btn-secondary" onClick={() => setModalRec(false)}>Fechar</button>
