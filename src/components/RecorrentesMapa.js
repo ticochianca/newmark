@@ -5,6 +5,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import { IconeLapis } from '@/components/Icones';
+import { lerValor } from '@/components/PlanoContasUI';
+import { aplicarValorPadrao } from '@/lib/recorrentesAcoes';
 import { montarMapa, listarMeses, somaMes, mesDe } from '@/lib/recorrentesMapa.mjs';
 
 const N_MESES = 6;
@@ -37,7 +39,7 @@ function Celula({ c, onClick }) {
     onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } },
   } : {};
   return (
-    <td className={`rmap-cel ${vis.cls}${clicavel ? ' rmap-clicavel' : ''}`} title={clicavel ? `${vis.title} — clique para marcar/desfazer "sem pagamento"` : vis.title} {...extra}>
+    <td className={`rmap-cel ${vis.cls}${clicavel ? ' rmap-clicavel' : ''}`} title={clicavel ? `${vis.title} — clique para mudar o valor ou marcar "sem pagamento"` : vis.title} {...extra}>
       <span className="rmap-v">{vis.v}</span><span className="rmap-s">{vis.s}</span>
     </td>
   );
@@ -64,7 +66,34 @@ export default function RecorrentesMapa({ recorrentes, contas, rateios, plano, h
     [recorrentes, contas, rateios, plano, ordemGrupos, meses, hoje],
   );
   const cols = meses.length + 1;
-  const abrir = (rec, mes, cel) => setAcao({ rec, mes, cel, motivo: '' });
+  const abrir = (rec, mes, cel) => setAcao({ rec, mes, cel, motivo: '', valor: brl(cel.valor ?? rec.valor), padrao: false });
+
+  // Muda o valor do mês (a conta Programada, ou cria a conta se ainda não existe). Com "daqui em diante", muda também
+  // o valor da recorrente e das contas dela ainda a pagar dos meses seguintes.
+  const salvarValor = async () => {
+    const { rec, mes, cel, padrao } = acao;
+    const valor = Math.round(lerValor(acao.valor) * 100) / 100;
+    if (!(valor > 0)) return alert('Informe um valor maior que zero.');
+    setGravando(true);
+    const agora = new Date().toISOString();
+    const res = [];
+    if (cel.conta) {
+      // valor confirmado para o mês: deixa de ser estimativa
+      res.push(await supabase.from('contas_pagar').update({ valor, valor_estimado: false, updated_at: agora }).eq('id', cel.conta.id));
+    } else {
+      res.push(await supabase.from('contas_pagar').insert({
+        favorecido: rec.favorecido, favorecido_doc: rec.favorecido_doc || null, descricao: rec.descricao || null,
+        valor, valor_estimado: false, vencimento: cel.vencimento, forma: rec.forma, pix_chave: rec.pix_chave || null,
+        status: 'Programado', recorrencia_id: rec.id, origem: 'recorrencia', categoria_id: rec.categoria_id || null,
+      }));
+    }
+    if (padrao) res.push({ error: await aplicarValorPadrao(supabase, rec.id, valor, `${mes}-01`) });
+    setGravando(false);
+    const erro = res.find(r => r.error)?.error;
+    if (erro) return alert('Erro: ' + erro.message);
+    setAcao(null);
+    onMudou?.();
+  };
 
   // "Não vai ter pagamento": a conta do mês fica Cancelada (se não existe, cria já cancelada). Assim sai das
   // pendências, não entra na DRE e a sincronização não gera esse mês de novo.
@@ -145,12 +174,32 @@ export default function RecorrentesMapa({ recorrentes, contas, rateios, plano, h
             </>
           ) : (
             <>
-              <p>Confirma que <b>não vai ter pagamento</b> neste mês? Ele deixa de aparecer como pendência e não entra na DRE.</p>
-              <input className="form-control" placeholder="Motivo (opcional) — ex.: não emitiu nota, férias" value={acao.motivo}
-                onChange={e => setAcao({ ...acao, motivo: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') dispensar(); }} autoFocus />
+              <div className="rmap-acao-bloco">
+                <label className="rmap-acao-rot" htmlFor="rmap-valor">Valor de {rotuloMes(acao.mes)}</label>
+                <div className="rmap-acao-linha">
+                  <span className="rmap-cur">R$</span>
+                  <input id="rmap-valor" className="form-control rmap-valor" inputMode="decimal" value={acao.valor} autoFocus
+                    onChange={e => setAcao({ ...acao, valor: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') salvarValor(); }} />
+                  <label className="check-label"><input type="checkbox" checked={acao.padrao} onChange={e => setAcao({ ...acao, padrao: e.target.checked })} /> Usar como padrão daqui em diante</label>
+                  <button type="button" className="btn btn-primary" disabled={gravando} onClick={salvarValor}>{gravando ? 'Salvando…' : 'Salvar valor'}</button>
+                </div>
+                <p className="rmap-acao-nota">
+                  {acao.padrao
+                    ? `A recorrente passa a ser R$ ${acao.valor || '…'} a partir de ${rotuloMes(acao.mes)}, inclusive as contas já geradas dos meses seguintes que ainda estão a pagar.`
+                    : `Muda só ${rotuloMes(acao.mes)}; os outros meses continuam com R$ ${brl(acao.rec.valor)}.`}
+                </p>
+              </div>
+              <div className="rmap-acao-bloco">
+                <span className="rmap-acao-rot">Não vai ter pagamento em {rotuloMes(acao.mes)}?</span>
+                <div className="rmap-acao-linha">
+                  <input className="form-control" placeholder="Motivo (opcional) — ex.: não emitiu nota, férias" value={acao.motivo}
+                    onChange={e => setAcao({ ...acao, motivo: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') dispensar(); }} />
+                  <button type="button" className="btn btn-secondary" disabled={gravando} onClick={dispensar}>Marcar sem pagamento</button>
+                </div>
+                <p className="rmap-acao-nota">Deixa de aparecer como pendência e não entra na DRE.</p>
+              </div>
               <div className="rmap-acao-btns">
-                <button type="button" className="btn btn-secondary" onClick={() => setAcao(null)}>Voltar</button>
-                <button type="button" className="btn btn-primary" disabled={gravando} onClick={dispensar}>{gravando ? 'Salvando…' : 'Confirmar: sem pagamento'}</button>
+                <button type="button" className="btn btn-secondary" onClick={() => setAcao(null)}>Fechar</button>
               </div>
             </>
           )}
