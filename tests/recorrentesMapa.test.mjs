@@ -85,3 +85,25 @@ test('mapa: pagamento atrasado conta no mês certo, dia ainda não chegou não �
   assert.equal(linha('cont').celulas['2026-12'].conta.id, 'm2', 'múltiplo do valor vale');
   assert.deepEqual(m.alertas, []);
 });
+
+test('mapa: mês pago junto com outro lançamento aparece como incluído e o lançamento não serve para outra recorrente', async () => {
+  const { candidatosPagoJunto } = await import('../src/lib/recorrentesMapa.mjs');
+  const recorrentes = [
+    rec({ id: 'thi', favorecido: 'Renata', descricao: 'Pró-labore — Thiago', valor: 4454, dia_vencimento: 30, categoria_id: 'rem' }),
+    rec({ id: 'rog', favorecido: 'Rogerio', valor: 4454, dia_vencimento: 30, categoria_id: 'rem' }),
+  ];
+  const contas = [
+    { id: 'p1', status: 'Conciliado', favorecido: 'Rogerio', categoria_id: 'rem', valor: 4454, vencimento: '2026-12-16', descricao: 'Para Thiago' },
+    { id: 'x', status: 'Cancelado', favorecido: 'Renata', valor: 4454, vencimento: '2026-12-30', recorrencia_id: 'thi', pago_em_conta_id: 'p1' },
+    { id: 'outra', status: 'Conciliado', favorecido: 'Sul America', categoria_id: 'sau', valor: 100, vencimento: '2026-12-20' },
+  ];
+  const m = montarMapa({ recorrentes, contas, plano, meses: ['2026-12'], hoje: '2027-01-05' });
+  const linha = (id) => m.blocos.flatMap(b => b.subs.flatMap(s => s.linhas)).find(l => l.rec.id === id);
+  const c = linha('thi').celulas['2026-12'];
+  assert.equal(c.estado, 'incluido');
+  assert.equal(c.em.id, 'p1');
+  assert.equal(linha('rog').celulas['2026-12'].estado, 'sem_conta', 'o Pix "Para Thiago" não conta como o do Rogério');
+  assert.equal(m.blocos[0].totais['2026-12'], 4454 + 4454);
+  assert.deepEqual(candidatosPagoJunto(recorrentes[0], '2026-12', contas).map(x => x.id), ['p1', 'outra']);
+  assert.deepEqual(candidatosPagoJunto(recorrentes[0], '2026-12', contas, { busca: 'thiago' }).map(x => x.id), ['p1']);
+});

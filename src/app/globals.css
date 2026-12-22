@@ -1131,3 +1131,12 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .rmap-acao-linha > .form-control.rmap-valor { flex: 0 0 140px; text-align: right; }
 .rmap-cur { color: var(--text-muted); font-weight: 600; }
 .rmap-acao-nota { font-size: 12px; color: var(--text-muted); }
+.rmap-junto-lista { max-height: 210px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+.rmap-junto-item { display: grid; grid-template-columns: auto 46px 1fr auto; gap: 8px; align-items: center; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+.rmap-junto-item + .rmap-junto-item { border-top: 1px solid var(--border); }
+.rmap-junto-item:hover { background-color: var(--bg-hover); }
+.rmap-junto-item.sel { background-color: var(--navy-soft); }
+.rmap-junto-data { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.rmap-junto-fav { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rmap-junto-v { font-variant-numeric: tabular-nums; font-weight: 600; }
+.rmap-incluido .rmap-s { font-style: italic; }
