@@ -302,7 +302,7 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
         {projetar && (regime === 'caixa'
           ? ' Projeção: o que vence daqui em diante entra no vencimento; atrasados (se incluídos) entram hoje.'
           : ' Projeção: o que ainda não foi pago/recebido entra no mês de referência.')}
-        {' '}As despesas estão lançadas a partir de dez/2025 (antes disso o extrato não foi classificado).
+        {' '}2025 foi montado a partir do extrato do Inter, com classificação automática (parte presumida — veja a observação de cada lançamento); antes de 2025 não há despesas.
       </p>
 
       {resumoFora.length > 0 && (

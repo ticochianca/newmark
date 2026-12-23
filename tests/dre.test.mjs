@@ -284,3 +284,9 @@ test('receitas: Partido Fixo × Extras (projetos e avulsos)', async () => {
   const l = lancamentosDre({ parcelas, avulsos, regime: 'caixa' });
   assert.deepEqual(l.map(x => [x.grupo, x.sub]), [['Partido Fixo', 'Vais'], ['Extras', 'VL'], ['Extras', 'Cambrige'], ['Extras', 'Avulso · Palestra']]);
 });
+
+test('receitas do extrato entram com grupo e cliente próprios', async () => {
+  const { lancamentosDre } = await import('../src/lib/dre.mjs');
+  const l = lancamentosDre({ avulsos: [{ data: '2025-03-10', valor: 5600, pagador: 'Document Car S/a', grupo: 'Partido Fixo', sub: 'Document Car' }], regime: 'caixa' });
+  assert.deepEqual([l[0].grupo, l[0].sub, l[0].valor], ['Partido Fixo', 'Document Car', 5600]);
+});
