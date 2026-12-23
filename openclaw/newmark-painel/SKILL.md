@@ -158,7 +158,8 @@ R$ 26.700 de saídas; nenhuma aplicação ou resgate."
   despesa que caiu no mês de referência.
 - `projecao=1` soma o que ainda vai acontecer: `receitas=futuras` (parcelas a vencer, padrão) | `com_atrasadas`
   (inclui as atrasadas — no caixa entram hoje) | `nenhuma`; `despesas=futuras` (contas a vencer, padrão) |
-  `com_vencidas` | `nenhuma`; `recorrentes=1` (padrão; meses de recorrentes que ainda não têm conta gerada).
+  `com_vencidas` | `nenhuma`; `recorrentes=1` (padrão; meses de recorrentes que ainda não têm conta gerada);
+  `distribuicao=1` (padrão; distribuição de lucros prevista em janeiro e julho pela média das 2 últimas — `0` tira).
   Use projeção sempre que a pergunta for sobre o futuro ("como fecha", "vai sobrar", "projetado"). Para "como fecha
   dezembro" use `de=2026-12&ate=2026-12&projecao=1`. Se ele não disser, pergunte só se quer incluir as receitas
   atrasadas — o resto vai no padrão.

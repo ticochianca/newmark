@@ -36,6 +36,7 @@ export async function GET(request) {
     receitas: um(sp.get('receitas'), ['futuras', 'com_atrasadas', 'nenhuma'], 'futuras'),
     despesas: um(sp.get('despesas'), ['futuras', 'com_vencidas', 'nenhuma'], 'futuras'),
     recorrentes: sp.get('recorrentes') !== '0',
+    distribuicao: sp.get('distribuicao') !== '0',
   } : null;
 
   let dados;
@@ -61,7 +62,7 @@ export async function GET(request) {
   } : undefined;
   if (periodos.length > 60) return Response.json({ error: 'Período longo demais (máx. 60 colunas).' }, { status: 400 });
   const dre = montarDre(lancamentos, { periodos, agrupar, ordemGrupos: dados.ordemGrupos, ordemSubs: dados.ordemSubs });
-  const filtros = { de, ate, regime, agrupar, projecao: projecao && { receitas: projecao.receitas, despesas: projecao.despesas, recorrentes: projecao.recorrentes }, ...(desconsiderado ? { desconsiderado } : {}) };
+  const filtros = { de, ate, regime, agrupar, projecao: projecao && { receitas: projecao.receitas, despesas: projecao.despesas, recorrentes: projecao.recorrentes, distribuicao: projecao.distribuicao }, ...(desconsiderado ? { desconsiderado } : {}) };
 
   // Lançamentos de uma célula
   if (sp.get('abrir')) {
@@ -70,7 +71,7 @@ export async function GET(request) {
     const linha = dre.linhas.find(l => l.id === id);
     if (!linha) return Response.json({ error: `Linha "${sp.get('abrir')}" não encontrada em ${secao}.`, linhas_existentes: dre.linhas.filter(l => l.secao === secao && l.tipo !== 'secao').map(l => l.id.split('|').slice(1).join('|')) }, { status: 404 });
     const periodo = sp.get('periodo') && periodos.includes(sp.get('periodo')) ? sp.get('periodo') : null;
-    const itens = lancamentosDaCelula(lancamentos, linha, periodo, agrupar);
+    const itens = lancamentosDaCelula(lancamentos, linha, periodo, agrupar, periodos);
     return Response.json({
       ...filtros, linha: sp.get('abrir'), secao, periodo: periodo ? rotuloPeriodo(periodo) : 'total',
       total: Math.round(itens.reduce((t, x) => t + x.valor, 0) * 100) / 100,
@@ -107,7 +108,7 @@ export async function GET(request) {
 
   return Response.json({
     hoje, ...filtros,
-    aviso: projecao ? 'Projeção: entram parcelas a receber, contas programadas e recorrentes; gastos avulsos ainda não lançados (comissões, reembolsos) não entram.' : undefined,
+    aviso: projecao ? 'Projeção: entram parcelas a receber, contas programadas, recorrentes e a distribuição de lucros de jan/jul (média das 2 últimas); gastos avulsos ainda não lançados (comissões, reembolsos) não entram.' : undefined,
     ...(aviso_saldo ? { aviso_saldo } : {}),
     periodos: periodos.map(p => ({ periodo: p, nome: rotuloPeriodo(p), ...resumo(p), saldo_fim: saldos?.[p] || null })),
     total: resumo(null),

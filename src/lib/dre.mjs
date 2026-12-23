@@ -162,6 +162,33 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
     }
   }
 
+  // Distribuição de lucros prevista: em janeiro e julho, pela média das 2 últimas distribuições (somando os pagamentos de
+  // cada uma). Vai 6 meses além do último mês mostrado: na competência a de janeiro é de dezembro e a de julho, de junho.
+  if (projecao?.distribuicao && projecao.ate) {
+    const catDist = plano.find(c => c.grupo === GRUPO_DISTRIBUICAO);
+    const idsDist = new Set(plano.filter(c => c.grupo === GRUPO_DISTRIBUICAO).map(c => c.id));
+    const ehDist = (c) => idsDist.has(c.categoria_id) || (partes[c.id] || []).some(r => idsDist.has(r.categoria_id));
+    const contasDist = contas.filter(c => c.status !== 'Cancelado' && ehDist(c));
+    const porMes = {};
+    for (const c of contasDist.filter(c => ['Pago', 'Conciliado'].includes(c.status))) {
+      const mes = String(c.data_pagamento || c.vencimento).slice(0, 7);
+      porMes[mes] = (porMes[mes] || 0) + Number(c.valor_pago ?? c.valor);
+    }
+    const ultimas = Object.keys(porMes).sort().slice(-2);
+    const media = ultimas.length ? arred(ultimas.reduce((t, m) => t + porMes[m], 0) / ultimas.length) : 0;
+    const jaTem = new Set(contasDist.map(c => String(c.data_pagamento || c.vencimento).slice(0, 7)));
+    let ultimo = projecao.ate;
+    for (let i = 0; i < 6; i++) ultimo = proximoMes(ultimo);
+    if (catDist && media > 0) {
+      for (let mes = hoje.slice(0, 7); mes <= ultimo; mes = proximoMes(mes)) {
+        if (!['01', '07'].includes(mes.slice(5)) || jaTem.has(mes)) continue;
+        const venc = vencimentoNoMes(10, mes) < hoje ? hoje : vencimentoNoMes(10, mes);
+        lancarConta({ id: null, favorecido: 'Sócios', descricao: 'Distribuição de lucros prevista', valor: media, categoria_id: catDist.id, vencimento: venc }, venc,
+          { previsto: true, origem: 'projecao', nota: `média das 2 últimas (${ultimas.map(m => rotuloPeriodo(m)).join(' e ')})` });
+      }
+    }
+  }
+
   for (const cr of creditos) {
     if (!cr.data) continue;
     const cat = catPorId[cr.categoria_id];
@@ -348,10 +375,12 @@ export function categoriasDosLancamentos(lancamentos, { ordemGrupos = [] } = {})
 }
 
 // Lançamentos de uma célula (linha × período), para o detalhe
-export function lancamentosDaCelula(lancamentos, linha, periodo, agrupar = 'mes') {
+// periodo null = coluna Total: só os períodos mostrados (periodos), não o histórico todo
+export function lancamentosDaCelula(lancamentos, linha, periodo, agrupar = 'mes', periodos = null) {
   const [secao, grupo, sub] = linha.id.split('|');
+  const mostrados = periodos ? new Set(periodos) : null;
   return lancamentos
-    .filter(l => (!periodo || periodoDe(l.data, agrupar) === periodo) && l.secao === secao && (!grupo || l.grupo === grupo) && (!sub || l.sub === sub))
+    .filter(l => (periodo ? periodoDe(l.data, agrupar) === periodo : !mostrados || mostrados.has(periodoDe(l.data, agrupar))) && l.secao === secao && (!grupo || l.grupo === grupo) && (!sub || l.sub === sub))
     .sort((a, b) => a.data.localeCompare(b.data) || b.valor - a.valor);
 }
 

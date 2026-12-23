@@ -47,6 +47,7 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
   const [projReceitas, setProjReceitas] = useState('futuras');   // nenhuma | futuras | com_atrasadas
   const [projDespesas, setProjDespesas] = useState('futuras');   // nenhuma | futuras | com_vencidas
   const [projRecorrentes, setProjRecorrentes] = useState(true);
+  const [projDistribuicao, setProjDistribuicao] = useState(true);
   const [saldo, setSaldo] = useState(null);     // { saldo_hoje, saldos: { data: valor } }
   const [erroSaldo, setErroSaldo] = useState('');
   const [fora, setFora] = useState(() => new Set());   // categorias desconsideradas do resultado ('secao|Grupo' ou 'secao|Grupo|Sub')
@@ -78,8 +79,8 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
   };
 
   const projecao = useMemo(
-    () => (projetar ? { hoje, ate, receitas: projReceitas, despesas: projDespesas, recorrentes: projRecorrentes } : null),
-    [projetar, hoje, ate, projReceitas, projDespesas, projRecorrentes],
+    () => (projetar ? { hoje, ate, receitas: projReceitas, despesas: projDespesas, recorrentes: projRecorrentes, distribuicao: projDistribuicao } : null),
+    [projetar, hoje, ate, projReceitas, projDespesas, projRecorrentes, projDistribuicao],
   );
   const lancamentosTodos = useMemo(() => (dados ? lancamentosDre({ ...dados, regime, projecao }) : []), [dados, regime, projecao]);
   const periodos = useMemo(() => (de && ate && de <= ate ? listarPeriodos(de, ate, agrupar) : []), [de, ate, agrupar]);
@@ -161,11 +162,11 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
 
   const abrirCelula = (l, periodo) => {
     if (l.tipo === 'resultado' || l.tipo === 'margem') return;
-    const itens = lancamentosDaCelula(lancamentos, l, periodo, agrupar);
+    const itens = lancamentosDaCelula(lancamentos, l, periodo, agrupar, periodos);
     if (itens.length) setCelula({ linha: l, periodo });
   };
 
-  const itensCelula = celula ? lancamentosDaCelula(lancamentos, celula.linha, celula.periodo, agrupar) : [];
+  const itensCelula = celula ? lancamentosDaCelula(lancamentos, celula.linha, celula.periodo, agrupar, periodos) : [];
   const abrirConta = (id) => {
     const conta = dados?.contas.find(c => c.id === id);
     if (conta) setEditando(conta);
@@ -289,6 +290,7 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
             </select>
           </label>
           <label className="check-label"><input type="checkbox" checked={projRecorrentes} disabled={projDespesas === 'nenhuma'} onChange={e => setProjRecorrentes(e.target.checked)} /> Recorrentes ainda sem conta gerada</label>
+          <label className="check-label"><input type="checkbox" checked={projDistribuicao} onChange={e => setProjDistribuicao(e.target.checked)} /> Distribuição de lucros (jan e jul, média das 2 últimas)</label>
           <span className="dre-proj-leg"><span className="dre-proj-amostra">1.234</span> = inclui valor previsto</span>
         </div>
       )}

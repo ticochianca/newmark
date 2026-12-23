@@ -244,3 +244,31 @@ test('competência: distribuição de lucros semestral vai para o último mês d
   const l = lancamentosDre({ plano: [{ id: 'x', ...d }], contas: [{ id: 'c', status: 'Conciliado', valor: 50, vencimento: '2026-07-11', data_pagamento: '2026-07-11', categoria_id: 'x' }], regime: 'competencia' });
   assert.deepEqual([l[0].secao, l[0].data], ['distribuicao', '2026-06-11']);
 });
+
+test('projeção: distribuição de lucros em janeiro e julho pela média das 2 últimas', async () => {
+  const { lancamentosDre } = await import('../src/lib/dre.mjs');
+  const plano = [{ id: 'd', grupo: 'Distribuição de lucros', nome: 'Distribuição de lucros' }];
+  const contas = [
+    { id: '1', status: 'Conciliado', valor: 30000, vencimento: '2025-07-10', data_pagamento: '2025-07-10', categoria_id: 'd' },
+    { id: '2', status: 'Conciliado', valor: 30000, vencimento: '2026-01-26', data_pagamento: '2026-01-26', categoria_id: 'd' },
+    { id: '3', status: 'Conciliado', valor: 20000, vencimento: '2026-01-26', data_pagamento: '2026-01-26', categoria_id: 'd' },
+    { id: '4', status: 'Conciliado', valor: 40000, vencimento: '2026-07-10', data_pagamento: '2026-07-10', categoria_id: 'd' },
+    { id: '5', status: 'Conciliado', valor: 20000, vencimento: '2026-07-11', data_pagamento: '2026-07-11', categoria_id: 'd' },
+  ];
+  const proj = { hoje: '2026-12-23', ate: '2027-12', receitas: 'nenhuma', despesas: 'futuras', distribuicao: true };
+  const prev = (regime) => lancamentosDre({ plano, contas, regime, projecao: proj }).filter(l => l.previsto);
+  assert.deepEqual(prev('caixa').map(l => [l.secao, l.data, l.valor]), [['distribuicao', '2027-01-10', 55000], ['distribuicao', '2027-07-10', 55000], ['distribuicao', '2028-01-10', 55000]]);
+  assert.deepEqual(prev('competencia').map(l => l.data), ['2026-12-10', '2027-06-10', '2027-12-10']);
+  assert.match(prev('caixa')[0].descricao, /média das 2 últimas \(jan\/26 e jul\/26\)/);
+  assert.equal(lancamentosDre({ plano, contas, regime: 'caixa', projecao: { ...proj, distribuicao: false } }).filter(l => l.previsto).length, 0);
+  // já programada em janeiro → não projeta de novo
+  const comProg = [...contas, { id: '6', status: 'Programado', valor: 10000, vencimento: '2027-01-15', categoria_id: 'd' }];
+  assert.deepEqual(lancamentosDre({ plano, contas: comProg, regime: 'caixa', projecao: proj }).filter(l => l.previsto && l.origem === 'projecao').map(l => l.data), ['2027-07-10', '2028-01-10']);
+});
+
+test('célula Total só traz os períodos mostrados', async () => {
+  const { lancamentosDaCelula } = await import('../src/lib/dre.mjs');
+  const l = [{ secao: 'despesa', grupo: 'A', sub: 'x', data: '2026-01-05', valor: 1 }, { secao: 'despesa', grupo: 'A', sub: 'x', data: '2026-03-05', valor: 2 }];
+  assert.equal(lancamentosDaCelula(l, { id: 'despesa|A' }, null, 'mes', ['2026-03']).length, 1);
+  assert.equal(lancamentosDaCelula(l, { id: 'despesa|A' }, null, 'mes').length, 2);
+});
