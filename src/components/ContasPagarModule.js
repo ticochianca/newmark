@@ -12,6 +12,7 @@ import { IconeMais, IconeLapis, IconeCalendario } from '@/components/Icones';
 import { sugerirCategoria, totalDaConta } from '@/lib/contasPagar.mjs';
 import { SelectCategoria, ModalCategorias, ModalPlanoContas, carregarPlanoERateios } from '@/components/PlanoContasUI';
 import RecorrentesMapa from '@/components/RecorrentesMapa';
+import { competenciaDespesa, rotuloPeriodo } from '@/lib/dre.mjs';
 
 const fmt = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtData = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '—');
@@ -101,7 +102,7 @@ export default function ContasPagarModule() {
   // ── Conta ───────────────────────────────────────────────────────────────
   const abrirNova = () => { setModalConta({ ...CONTA_VAZIA }); setArquivoDoc(null); };
   const abrirEditar = (c) => {
-    setModalConta({ ...CONTA_VAZIA, ...c, valor: String(c.valor).replace('.', ','), favorecido_doc: c.favorecido_doc || '', codigo_barras: c.codigo_barras || '', pix_chave: c.pix_chave || '', descricao: c.descricao || '', observacao: c.observacao || '', categoria_id: c.categoria_id || '', estimativa: !!c.valor_estimado });
+    setModalConta({ ...CONTA_VAZIA, ...c, valor: String(c.valor).replace('.', ','), favorecido_doc: c.favorecido_doc || '', codigo_barras: c.codigo_barras || '', pix_chave: c.pix_chave || '', descricao: c.descricao || '', observacao: c.observacao || '', categoria_id: c.categoria_id || '', estimativa: !!c.valor_estimado, competencia: c.competencia || '' });
     setArquivoDoc(null);
   };
 
@@ -122,10 +123,16 @@ export default function ContasPagarModule() {
     };
     const original = contas.find(c => c.id === modalConta.id);
     if (original?.valor_estimado) campos.valor_estimado = !!modalConta.estimativa; // desmarcado = valor confirmado, some a tag
+    // mês de competência: só grava se mudou (a coluna pode não existir antes de rodar migration_competencia_contas.sql)
+    if ((modalConta.competencia || '') !== (original?.competencia || '')) campos.competencia = modalConta.competencia || null;
     const r = modalConta.id
       ? await supabase.from('contas_pagar').update(campos).eq('id', modalConta.id).select('id').single()
       : await supabase.from('contas_pagar').insert({ ...campos, origem: 'painel' }).select('id').single();
-    if (r.error) { setSalvando(false); return alert('Erro ao salvar: ' + r.error.message); }
+    if (r.error) {
+      setSalvando(false);
+      if ('competencia' in campos && /competencia/.test(r.error.message)) return alert('Para gravar o mês de competência, rode antes o migration_competencia_contas.sql no Supabase.');
+      return alert('Erro ao salvar: ' + r.error.message);
+    }
     if (arquivoDoc) {
       try { await enviarArquivo(r.data.id, 'documento', arquivoDoc); } catch (err) { alert('Conta salva, mas o boleto não foi enviado: ' + err.message); }
     }
@@ -398,6 +405,21 @@ export default function ContasPagarModule() {
                   <label className="check-label" style={{ marginBottom: '12px' }}><input type="checkbox" checked={!!modalConta.estimativa} onChange={e => setModalConta({ ...modalConta, estimativa: e.target.checked })} /> Valor ainda é estimativa (desmarque quando for o valor certo — some a tag)</label>
                 )}
                 </div>
+                {(() => {
+                  const cat = (plano || []).find(p => p.id === modalConta.categoria_id);
+                  const auto = modalConta.vencimento ? competenciaDespesa(modalConta.vencimento, cat).slice(0, 7) : null;
+                  return (
+                    <div className="form-group">
+                      <label>Mês de competência (DRE)</label>
+                      <div className="cp-comp">
+                        <input type="month" className="form-control" value={modalConta.competencia || ''} onChange={e => setModalConta({ ...modalConta, competencia: e.target.value })} />
+                        {modalConta.competencia
+                          ? <button type="button" className="btn btn-secondary btn-sm" onClick={() => setModalConta({ ...modalConta, competencia: '' })}>Usar automático{auto ? ` (${rotuloPeriodo(auto)})` : ''}</button>
+                          : <span className="sub-text">Automático{auto ? `: ${rotuloPeriodo(auto)}` : ''}{auto && modalConta.vencimento.slice(0, 7) !== auto ? ' (regra da categoria)' : ''}</span>}
+                      </div>
+                    </div>
+                  );
+                })()}
                 {modalConta.forma === 'boleto' && (
                   <div className="form-group"><label>Linha digitável / código de barras</label><input className="form-control" value={modalConta.codigo_barras} onChange={e => setModalConta({ ...modalConta, codigo_barras: e.target.value })} placeholder="Com ele a conciliação é exata" /></div>
                 )}

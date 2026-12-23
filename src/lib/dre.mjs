@@ -126,9 +126,12 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
       : [{ cat: c.categoria_id, valor: total, detalhe: detalheDev }];
     for (const it of itens) {
       const cat = catPorId[it.cat];
+      // competência: mês de referência (regra da categoria ou mês informado na conta)
+      const dataItem = caixa ? data : competenciaDespesa(data, cat, c.competencia);
+      const ref = dataItem !== data ? `ref. ${rotuloPeriodo(dataItem.slice(0, 7))}, vence ${data.split('-').reverse().join('/')}` : null;
       out.push({
-        secao: cat?.grupo === GRUPO_DISTRIBUICAO ? 'distribuicao' : 'despesa', grupo: cat ? cat.grupo : GRUPO_SEM_CATEGORIA, sub: cat ? cat.nome : (c.favorecido || 'Sem favorecido'), data, valor: it.valor,
-        descricao: [c.favorecido, c.descricao, it.detalhe, extra.nota].filter(Boolean).join(' — '), origem: extra.origem || 'conta', id: c.id, ...(extra.previsto ? { previsto: true } : {}),
+        secao: cat?.grupo === GRUPO_DISTRIBUICAO ? 'distribuicao' : 'despesa', grupo: cat ? cat.grupo : GRUPO_SEM_CATEGORIA, sub: cat ? cat.nome : (c.favorecido || 'Sem favorecido'), data: dataItem, valor: it.valor,
+        descricao: [c.favorecido, c.descricao, it.detalhe, extra.nota, ref].filter(Boolean).join(' — '), origem: extra.origem || 'conta', id: c.id, ...(extra.previsto ? { previsto: true } : {}),
       });
     }
   };
@@ -147,7 +150,9 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
     const tem = new Set(recorrenciasExistentes.map(e => `${e.recorrencia_id}|${String(e.vencimento).slice(0, 7)}`));
     for (const r of recorrentes) {
       if (!r.ativo) continue;
-      for (let mes = hoje.slice(0, 7); mes <= projecao.ate; mes = proximoMes(mes)) {
+      // na competência vai um mês além: o que vence no mês seguinte ao último (DAS, encargos, salário até o dia 10) é dele
+      const ultimoMes = caixa ? projecao.ate : proximoMes(projecao.ate);
+      for (let mes = hoje.slice(0, 7); mes <= ultimoMes; mes = proximoMes(mes)) {
         if (mes < String(r.inicio).slice(0, 7) || (r.fim && mes > String(r.fim).slice(0, 7)) || tem.has(`${r.id}|${mes}`)) continue;
         const venc = vencimentoNoMes(r.dia_vencimento, mes);
         if (venc < hoje) continue;
@@ -170,6 +175,40 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
     out.push({ secao: 'despesa', grupo: GRUPO_NAO_CLASSIFICADAS, sub: s.favorecido || 'Sem favorecido', data: s.data, valor: Number(s.valor) || 0, descricao: [s.favorecido, s.descricao].filter(Boolean).join(' — '), origem: 'extrato' });
   }
   return out.map(l => ({ ...l, valor: arred(l.valor) }));
+}
+
+// ── Competência das despesas ─────────────────────────────────────────────────
+// Mês de referência de uma despesa no regime de competência: o mês informado na conta (contas_pagar.competencia,
+// YYYY-MM); sem ele, o mês do vencimento — salvo as regras por categoria abaixo.
+//   ate_dia_10:   o que vence até o dia 10 é do mês anterior (salário e PJ pagos no começo do mês seguinte)
+//   mes_anterior: sempre do mês anterior (guias calculadas sobre a folha/faturamento do mês anterior)
+//   fim_trimestre_anterior: último mês do trimestre anterior (variável trimestral pago em jan/abr/jul/out)
+export const REGRAS_COMPETENCIA = {
+  'Pessoal|Remuneração': 'ate_dia_10',
+  'Pessoal|Equipe (PJ)': 'ate_dia_10',
+  'Pessoal|Variável': 'fim_trimestre_anterior',
+  'Pessoal|Encargos (FGTS, INSS, IRRF)': 'mes_anterior',
+  'Impostos|Simples Nacional (DAS)': 'mes_anterior',
+};
+function mesAnterior(mes) {
+  const [a, m] = mes.split('-').map(Number);
+  return m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`;
+}
+// venc: YYYY-MM-DD; cat: { grupo, nome } da categoria; mesInformado: YYYY-MM ou vazio → data (mesmo dia, no mês de referência)
+export function competenciaDespesa(venc, cat, mesInformado) {
+  if (!venc) return venc;
+  let mes = venc.slice(0, 7);
+  if (/^\d{4}-\d{2}$/.test(mesInformado || '')) mes = mesInformado;
+  else {
+    const regra = cat && REGRAS_COMPETENCIA[`${cat.grupo}|${cat.nome}`];
+    if (regra === 'mes_anterior' || (regra === 'ate_dia_10' && Number(venc.slice(8, 10)) <= 10)) mes = mesAnterior(mes);
+    else if (regra === 'fim_trimestre_anterior') {
+      const [a, m] = mes.split('-').map(Number);
+      const inicioTri = Math.floor((m - 1) / 3) * 3 + 1; // 1, 4, 7 ou 10
+      mes = mesAnterior(`${a}-${String(inicioTri).padStart(2, '0')}`);
+    }
+  }
+  return mes === venc.slice(0, 7) ? venc : vencimentoNoMes(Number(venc.slice(8, 10)), mes);
 }
 
 function proximoMes(mes) {

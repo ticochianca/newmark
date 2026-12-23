@@ -188,3 +188,49 @@ test('desconsiderar categorias do resultado', async () => {
   const cats = categoriasDosLancamentos(lanc, { ordemGrupos: ['Pessoal', 'Impostos'] });
   assert.deepEqual(cats.map(c => [c.secao, c.grupo, c.subs.join(',')]), [['receita', 'Contratos', 'Consultoria'], ['despesa', 'Pessoal', 'Rescisão,Salários'], ['despesa', 'Impostos', 'DAS']]);
 });
+
+test('competência das despesas: regras por categoria e mês informado', async () => {
+  const { competenciaDespesa, lancamentosDre } = await import('../src/lib/dre.mjs');
+  const rem = { grupo: 'Pessoal', nome: 'Remuneração' }, das = { grupo: 'Impostos', nome: 'Simples Nacional (DAS)' }, adm = { grupo: 'Administrativo', nome: 'Contabilidade' };
+  assert.equal(competenciaDespesa('2026-05-04', rem), '2026-04-04');
+  assert.equal(competenciaDespesa('2026-05-29', rem), '2026-05-29');
+  assert.equal(competenciaDespesa('2026-01-10', rem), '2025-12-10');
+  assert.equal(competenciaDespesa('2026-03-20', das), '2026-02-20');
+  assert.equal(competenciaDespesa('2026-03-31', das), '2026-02-28');
+  assert.equal(competenciaDespesa('2026-03-05', adm), '2026-03-05');
+  assert.equal(competenciaDespesa('2026-03-05', adm, '2026-01'), '2026-01-05');
+  assert.equal(competenciaDespesa('2026-05-04', rem, '2026-05'), '2026-05-04');
+  const plano = [{ id: 'r', grupo: 'Pessoal', nome: 'Remuneração' }, { id: 'p', grupo: 'Pessoal', nome: 'Plano de saúde' }];
+  const contas = [
+    { id: 'a', status: 'Conciliado', valor: 100, vencimento: '2026-07-01', data_pagamento: '2026-07-01', categoria_id: 'r' },
+    { id: 'b', status: 'Conciliado', valor: 50, vencimento: '2026-07-05', data_pagamento: '2026-07-05', categoria_id: 'p' },
+    { id: 'c', status: 'Conciliado', valor: 80, vencimento: '2026-07-03', data_pagamento: '2026-07-03', categoria_id: null },
+  ];
+  const rateios = [{ conta_id: 'c', categoria_id: 'r', valor: 30 }, { conta_id: 'c', categoria_id: 'p', valor: 50 }];
+  const comp = lancamentosDre({ contas, rateios, plano, regime: 'competencia' });
+  assert.deepEqual(comp.map(l => [l.id, l.sub, l.data]), [['a', 'Remuneração', '2026-06-01'], ['b', 'Plano de saúde', '2026-07-05'], ['c', 'Remuneração', '2026-06-03'], ['c', 'Plano de saúde', '2026-07-03']]);
+  assert.match(comp[0].descricao, /ref\. jun\/26, vence 01\/07\/2026/);
+  const cx = lancamentosDre({ contas, rateios, plano, regime: 'caixa' });
+  assert.equal(cx[0].data, '2026-07-01');
+});
+
+test('competência: projeção de recorrentes vai um mês além do último mês mostrado', async () => {
+  const { lancamentosDre } = await import('../src/lib/dre.mjs');
+  const plano = [{ id: 'd', grupo: 'Impostos', nome: 'Simples Nacional (DAS)' }];
+  const recorrentes = [{ id: 'r1', ativo: true, inicio: '2026-01-01', dia_vencimento: 20, valor: 100, categoria_id: 'd', favorecido: 'Simples Nacional' }];
+  const proj = { hoje: '2026-12-23', ate: '2027-03', receitas: 'nenhuma', despesas: 'futuras', recorrentes: true };
+  const comp = lancamentosDre({ plano, recorrentes, regime: 'competencia', projecao: proj });
+  assert.deepEqual(comp.map(l => l.data), ['2026-12-20', '2027-01-20', '2027-02-20', '2027-03-20']); // vencimentos jan–abr/27
+  const cx = lancamentosDre({ plano, recorrentes, regime: 'caixa', projecao: proj });
+  assert.deepEqual(cx.map(l => l.data), ['2027-01-20', '2027-02-20', '2027-03-20']);
+});
+
+test('competência: variável trimestral vai para o último mês do trimestre anterior', async () => {
+  const { competenciaDespesa } = await import('../src/lib/dre.mjs');
+  const v = { grupo: 'Pessoal', nome: 'Variável' };
+  assert.equal(competenciaDespesa('2026-01-15', v), '2025-12-15');
+  assert.equal(competenciaDespesa('2026-04-16', v), '2026-03-16');
+  assert.equal(competenciaDespesa('2026-07-10', v), '2026-06-10');
+  assert.equal(competenciaDespesa('2026-10-13', v), '2026-09-13');
+  assert.equal(competenciaDespesa('2026-05-31', v), '2026-03-31');
+});

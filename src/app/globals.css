@@ -1198,3 +1198,4 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .dre-fora-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .dre-fora-abrir { background: none; border: 0; cursor: pointer; color: var(--primary); font-size: 12px; padding: 2px 0; white-space: nowrap; }
 .dre-fora-cont { font-weight: 400; color: var(--warning); font-size: 12px; }
+.cp-comp { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .cp-comp .form-control { width: 190px; }
