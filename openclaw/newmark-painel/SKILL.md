@@ -150,7 +150,7 @@ R$ 26.700 de saídas; nenhuma aplicação ou resgate."
 
 ### `dre` — DRE (resultado), só para o Thiago, no privado
 **Só para o Thiago, no privado** (como o saldo). Parâmetros, todos opcionais:
-- `de=YYYY-MM&ate=YYYY-MM` (padrão: últimos 12 meses) · `agrupar=mes|trimestre|ano` · `regime=caixa|competencia`
+- `de=YYYY-MM&ate=YYYY-MM` (padrão: últimos 12 meses) · `agrupar=mes|trimestre|semestre|ano` · `regime=caixa|competencia`
   (padrão caixa = quando o dinheiro entrou/saiu; competência = mês do serviço/vencimento).
 - `projecao=1` soma o que ainda vai acontecer: `receitas=futuras` (parcelas a vencer, padrão) | `com_atrasadas`
   (inclui as atrasadas — no caixa entram hoje) | `nenhuma`; `despesas=futuras` (contas a vencer, padrão) |

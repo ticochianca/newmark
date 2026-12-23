@@ -1,6 +1,6 @@
 // DRE para o Teco (só o Thiago, no privado) — a mesma conta da tela DRE.
 //
-//   GET /api/agente/dre[?de=YYYY-MM&ate=YYYY-MM][&regime=caixa|competencia][&agrupar=mes|trimestre|ano]
+//   GET /api/agente/dre[?de=YYYY-MM&ate=YYYY-MM][&regime=caixa|competencia][&agrupar=mes|trimestre|semestre|ano]
 //        [&projecao=1&receitas=futuras|com_atrasadas|nenhuma&despesas=futuras|com_vencidas|nenhuma&recorrentes=1|0]
 //        [&detalhe=grupos|subs]
 //       padrão: últimos 12 meses, caixa, por mês, sem projeção, com os grupos (categorias) de cada seção.
@@ -29,7 +29,7 @@ export async function GET(request) {
   const ate = /^\d{4}-\d{2}$/.test(sp.get('ate') || '') ? sp.get('ate') : mesHoje;
   if (de > ate) return Response.json({ error: '"de" é depois de "ate".' }, { status: 400 });
   const regime = um(sp.get('regime'), ['caixa', 'competencia'], 'caixa');
-  const agrupar = um(sp.get('agrupar'), ['mes', 'trimestre', 'ano'], 'mes');
+  const agrupar = um(sp.get('agrupar'), ['mes', 'trimestre', 'semestre', 'ano'], 'mes');
   const projecao = ['1', 'true', 'sim'].includes(sp.get('projecao')) ? {
     hoje, ate,
     receitas: um(sp.get('receitas'), ['futuras', 'com_atrasadas', 'nenhuma'], 'futuras'),

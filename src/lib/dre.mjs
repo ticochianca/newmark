@@ -25,14 +25,26 @@ export function periodoDe(data, agrupar = 'mes') {
   if (!data) return null;
   const ano = data.slice(0, 4), mes = Number(data.slice(5, 7));
   if (agrupar === 'ano') return ano;
+  if (agrupar === 'semestre') return `${ano}-S${mes <= 6 ? 1 : 2}`;
   if (agrupar === 'trimestre') return `${ano}-T${Math.ceil(mes / 3)}`;
   return data.slice(0, 7);
 }
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 export function rotuloPeriodo(p) {
   if (/^\d{4}$/.test(p)) return p;
+  if (/^\d{4}-S\d$/.test(p)) return `${p.slice(6)}º sem/${p.slice(2, 4)}`;
   if (/^\d{4}-T\d$/.test(p)) return `${p.slice(6)}º tri/${p.slice(2, 4)}`;
   return `${MESES[Number(p.slice(5, 7)) - 1]}/${p.slice(2, 4)}`;
+}
+// Primeiro e último mês (1–12) de um período: ano, semestre (S), trimestre (T) ou mês
+export function mesesDoPeriodo(p) {
+  const ano = Number(p.slice(0, 4));
+  if (/^\d{4}$/.test(p)) return { ano, de: 1, ate: 12 };
+  const n = Number(p.slice(6));
+  if (/-S\d$/.test(p)) return { ano, de: n * 6 - 5, ate: n * 6 };
+  if (/-T\d$/.test(p)) return { ano, de: n * 3 - 2, ate: n * 3 };
+  const m = Number(p.slice(5, 7));
+  return { ano, de: m, ate: m };
 }
 // Períodos entre dois meses (YYYY-MM), inclusive
 export function listarPeriodos(mesDe, mesAte, agrupar = 'mes') {
@@ -170,11 +182,10 @@ function vencimentoNoMes(dia, mes) {
   return `${mes}-${String(Math.min(Number(dia) || 10, ultimo)).padStart(2, '0')}`;
 }
 
-// Último dia de um período (mês, trimestre ou ano)
+// Último dia de um período (mês, trimestre, semestre ou ano)
 export function fimPeriodo(p) {
-  let ano, mes;
-  if (/^\d{4}$/.test(p)) { ano = Number(p); mes = 12; } else if (/T/.test(p)) { ano = Number(p.slice(0, 4)); mes = Number(p.slice(6)) * 3; } else { ano = Number(p.slice(0, 4)); mes = Number(p.slice(5, 7)); }
-  return vencimentoNoMes(31, `${ano}-${String(mes).padStart(2, '0')}`);
+  const { ano, ate } = mesesDoPeriodo(p);
+  return vencimentoNoMes(31, `${ano}-${String(ate).padStart(2, '0')}`);
 }
 
 // Saldo bancário no fim de cada período. Período já fechado: saldo real do banco (saldosReais[data]). Período que
@@ -187,7 +198,8 @@ export function saldosPorPeriodo({ periodos, hoje, saldoHoje, saldosReais = {}, 
     const fim = fimPeriodo(p);
     if (fim < hoje) { out[p] = saldosReais[fim] == null ? null : { valor: saldosReais[fim], tipo: 'real' }; continue; }
     if (saldoHoje == null) { out[p] = null; continue; }
-    const comeco = p.length === 4 ? `${p}-01-01` : /T/.test(p) ? `${p.slice(0, 4)}-${String(Number(p.slice(6)) * 3 - 2).padStart(2, '0')}-01` : `${p}-01`;
+    const { ano, de } = mesesDoPeriodo(p);
+    const comeco = `${ano}-${String(de).padStart(2, '0')}-01`;
     if (!previstosCaixa) { out[p] = comeco <= hoje ? { valor: saldoHoje, tipo: 'hoje' } : null; continue; }
     const fluxo = previstosCaixa.filter(l => l.previsto && l.data <= fim)
       .reduce((t, l) => t + (l.secao === 'receita' ? l.valor : -l.valor), 0);

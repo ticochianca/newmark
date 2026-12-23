@@ -10,7 +10,7 @@ import { apiFetch } from '@/lib/apiFetch';
 import { hojeBrasil } from '@/lib/saldo.mjs';
 
 // DRE: linhas = receitas (contratos por cliente, avulsos, ISS retido) e despesas (categoria > subcategoria do plano
-// de contas, com rateio); colunas = meses, trimestres ou anos. Só Administrador.
+// de contas, com rateio); colunas = meses, trimestres, semestres ou anos. Só Administrador.
 // Regime de caixa (padrão): pelo dia em que o dinheiro entrou/saiu. Competência: mês de referência da parcela e
 // vencimento da conta (inclui contas programadas). Clique numa célula para ver os lançamentos; clique num lançamento
 // de conta a pagar para editar categoria (ou rateio), descrição e observação.
@@ -157,7 +157,7 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
           <div className="dre-campo">
             <span className="dre-rot">Colunas</span>
             <div className="dre-segmento" role="group" aria-label="Agrupar por">
-              {[['mes', 'Mês'], ['trimestre', 'Trimestre'], ['ano', 'Ano']].map(([v, r]) => (
+              {[['mes', 'Mês'], ['trimestre', 'Trimestre'], ['semestre', 'Semestre'], ['ano', 'Ano']].map(([v, r]) => (
                 <button key={v} type="button" className={agrupar === v ? 'ativo' : ''} aria-pressed={agrupar === v} onClick={() => setAgrupar(v)}>{r}</button>
               ))}
             </div>
@@ -236,7 +236,7 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
             <thead>
               <tr>
                 <th className="dre-col-nome">Linha</th>
-                {dre.periodos.map(p => <th key={p} className="dre-num">{rotuloPeriodo(p)}{projetar && fimPeriodo(p) >= hoje && <span className="dre-th-prev">{p.length === 7 && p === hoje.slice(0, 7) ? 'atual + prev.' : 'previsão'}</span>}</th>)}
+                {dre.periodos.map(p => <th key={p} className="dre-num">{rotuloPeriodo(p)}{projetar && fimPeriodo(p) >= hoje && <span className="dre-th-prev">{p === hoje.slice(0, 7) ? 'atual + prev.' : 'previsão'}</span>}</th>)}
                 <th className="dre-num dre-col-total">Total</th>
               </tr>
             </thead>

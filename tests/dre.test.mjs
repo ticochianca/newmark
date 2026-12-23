@@ -156,3 +156,18 @@ test('projeção: parcelas a receber, contas programadas e recorrentes sem conta
   const s2 = saldosPorPeriodo({ periodos: ['2026-12', '2027-01'], hoje, saldoHoje: 10000 });
   assert.deepEqual(s2, { '2026-12': { valor: 10000, tipo: 'hoje' }, '2027-01': null });
 });
+
+test('semestre: período, rótulo, fim e saldo', async () => {
+  const { periodoDe, listarPeriodos, rotuloPeriodo, fimPeriodo, saldosPorPeriodo } = await import('../src/lib/dre.mjs');
+  assert.equal(periodoDe('2026-06-30', 'semestre'), '2026-S1');
+  assert.equal(periodoDe('2026-07-01', 'semestre'), '2026-S2');
+  assert.deepEqual(listarPeriodos('2026-03', '2027-02', 'semestre'), ['2026-S1', '2026-S2', '2027-S1']);
+  assert.equal(rotuloPeriodo('2026-S2'), '2º sem/26');
+  assert.equal(fimPeriodo('2026-S1'), '2026-06-30');
+  assert.equal(fimPeriodo('2026-S2'), '2026-12-31');
+  assert.equal(fimPeriodo('2026-T1'), '2026-03-31');
+  assert.equal(fimPeriodo('2026'), '2026-12-31');
+  assert.equal(fimPeriodo('2026-02'), '2026-02-28');
+  const s = saldosPorPeriodo({ periodos: ['2026-S1', '2026-S2', '2027-S1'], hoje: '2026-12-23', saldoHoje: 100, saldosReais: { '2026-06-30': 50 } });
+  assert.deepEqual(s, { '2026-S1': { valor: 50, tipo: 'real' }, '2026-S2': { valor: 100, tipo: 'hoje' }, '2027-S1': null });
+});
