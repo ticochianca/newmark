@@ -279,6 +279,32 @@ export function montarDre(lancamentos, { periodos, agrupar = 'mes', ordemGrupos 
   return { periodos, linhas, receitaTotal: rec.total };
 }
 
+// ── Desconsiderar do resultado (filtro do momento) ───────────────────────────
+// chaves: Set com 'secao|Grupo' (categoria inteira) ou 'secao|Grupo|Sub' (só a subcategoria)
+export function desconsiderado(l, chaves) {
+  return !!chaves?.size && (chaves.has(`${l.secao}|${l.grupo}`) || chaves.has(`${l.secao}|${l.grupo}|${l.sub}`));
+}
+export function separarDesconsiderados(lancamentos, chaves) {
+  if (!chaves?.size) return { mantidos: lancamentos, fora: [] };
+  const mantidos = [], fora = [];
+  for (const l of lancamentos) (desconsiderado(l, chaves) ? fora : mantidos).push(l);
+  return { mantidos, fora };
+}
+// Categorias que aparecem nos lançamentos, para montar a lista de escolha: [{ secao, grupo, subs: [] }]
+export function categoriasDosLancamentos(lancamentos, { ordemGrupos = [] } = {}) {
+  const mapa = new Map();
+  for (const l of lancamentos) {
+    const k = `${l.secao}|${l.grupo}`;
+    if (!mapa.has(k)) mapa.set(k, { secao: l.secao, grupo: l.grupo, subs: new Set() });
+    mapa.get(k).subs.add(l.sub);
+  }
+  const ordSecao = ['receita', 'despesa', 'distribuicao'];
+  const pos = (g) => { const i = ordemGrupos.indexOf(g); return i < 0 ? 999 : i; };
+  return [...mapa.values()]
+    .map(c => ({ ...c, subs: [...c.subs].sort((a, b) => a.localeCompare(b)) }))
+    .sort((a, b) => ordSecao.indexOf(a.secao) - ordSecao.indexOf(b.secao) || pos(a.grupo) - pos(b.grupo) || a.grupo.localeCompare(b.grupo));
+}
+
 // Lançamentos de uma célula (linha × período), para o detalhe
 export function lancamentosDaCelula(lancamentos, linha, periodo, agrupar = 'mes') {
   const [secao, grupo, sub] = linha.id.split('|');

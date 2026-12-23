@@ -1178,3 +1178,23 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .reemb-pag-item + .reemb-pag-item { border-top: 1px solid var(--border); }
 .reemb-pag-item.sel { background-color: var(--navy-soft); }
 .reemb-pag-item input { margin-top: 3px; }
+
+/* DRE: desconsiderar categorias do resultado */
+.dre-fora { position: relative; }
+.dre-fora-btn.ativo { border-color: var(--warning); color: var(--warning); background-color: var(--warning-bg); }
+.dre-fora-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: min(340px, 86vw); max-height: 420px; overflow-y: auto; padding: 10px 12px; background-color: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 10px 30px rgba(15, 23, 42, .16); }
+.dre-fora-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); margin-bottom: 6px; }
+.dre-fora-limpar { background: none; border: 0; color: var(--primary); font-size: 12px; font-weight: 600; cursor: pointer; padding: 0; }
+.dre-fora-secao + .dre-fora-secao { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.dre-fora-tit { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); margin-bottom: 4px; }
+.dre-fora-grupo { display: flex; flex-direction: column; gap: 2px; padding: 3px 0; }
+.dre-fora-grupo .check-label { font-size: 13px; }
+.dre-fora-sub { padding-left: 22px; color: var(--text-muted); }
+.dre-fora-aviso { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: -2px 0 10px; padding: 8px 12px; font-size: 13px; border: 1px dashed var(--warning); border-radius: 8px; background-color: var(--warning-bg); }
+.dre-fora-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 9px; border-radius: 999px; background-color: var(--bg-panel); border: 1px solid var(--border); font-size: 12.5px; }
+.dre-fora-chip button { background: none; border: 0; cursor: pointer; color: var(--text-muted); font-size: 15px; line-height: 1; padding: 0 4px; }
+.dre-fora-chip button:hover { color: var(--danger); }
+.dre-fora-nota { font-size: 12px; color: var(--text-muted); margin-left: auto; }
+.dre-fora-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dre-fora-abrir { background: none; border: 0; cursor: pointer; color: var(--primary); font-size: 12px; padding: 2px 0; white-space: nowrap; }
+.dre-fora-cont { font-weight: 400; color: var(--warning); font-size: 12px; }

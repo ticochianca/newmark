@@ -1,6 +1,7 @@
 // DRE para o Teco (só o Thiago, no privado) — a mesma conta da tela DRE.
 //
 //   GET /api/agente/dre[?de=YYYY-MM&ate=YYYY-MM][&regime=caixa|competencia][&agrupar=mes|trimestre|semestre|ano]
+//     [&desconsiderar=Grupo|Grupo>Sub,…] (tira categorias do resultado; o saldo bancário continua com tudo)
 //        [&projecao=1&receitas=futuras|com_atrasadas|nenhuma&despesas=futuras|com_vencidas|nenhuma&recorrentes=1|0]
 //        [&detalhe=grupos|subs]
 //       padrão: últimos 12 meses, caixa, por mês, sem projeção, com os grupos (categorias) de cada seção.
@@ -10,7 +11,7 @@
 //       → lançamentos de uma célula (ex.: abrir=Pessoal|Remuneração&secao=despesa&periodo=2026-12)
 import { supabaseAdmin, verificarChave } from '@/lib/agenteApi';
 import { carregarDadosDre } from '@/lib/dreDados';
-import { lancamentosDre, montarDre, listarPeriodos, rotuloPeriodo, lancamentosDaCelula, fimPeriodo, saldosPorPeriodo } from '@/lib/dre.mjs';
+import { lancamentosDre, montarDre, listarPeriodos, rotuloPeriodo, lancamentosDaCelula, fimPeriodo, saldosPorPeriodo, separarDesconsiderados, periodoDe } from '@/lib/dre.mjs';
 import { saldosNoFimDe } from '@/lib/saldoBanco';
 import { hojeBrasil } from '@/lib/saldo.mjs';
 
@@ -39,11 +40,28 @@ export async function GET(request) {
 
   let dados;
   try { dados = await carregarDadosDre(supabaseAdmin); } catch (e) { return Response.json({ error: e.message }, { status: 500 }); }
-  const lancamentos = lancamentosDre({ ...dados, regime, projecao });
+  const lancamentosTodos = lancamentosDre({ ...dados, regime, projecao });
   const periodos = listarPeriodos(de, ate, agrupar);
+  // desconsiderar: "Pessoal" (categoria inteira) ou "Pessoal > Rescisão" / "Pessoal|Rescisão" (só a subcategoria)
+  const pedidos = (sp.get('desconsiderar') || '').split(',').map(x => x.split(/\s*[>|]\s*/).map(t => t.trim()).filter(Boolean)).filter(x => x.length);
+  const chaves = new Set();
+  const semIgual = [];
+  const norm = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  for (const [g, sub] of pedidos) {
+    const achados = [...new Set(lancamentosTodos.filter(l => norm(l.grupo) === norm(g) && (!sub || norm(l.sub) === norm(sub))).map(l => `${l.secao}|${l.grupo}${sub ? `|${l.sub}` : ''}`))];
+    if (!achados.length) semIgual.push(sub ? `${g} > ${sub}` : g);
+    achados.forEach(k => chaves.add(k));
+  }
+  const { mantidos: lancamentos, fora: lancFora } = separarDesconsiderados(lancamentosTodos, chaves);
+  const dentro = new Set(periodos);
+  const desconsiderado = chaves.size || semIgual.length ? {
+    categorias: [...chaves].map(k => k.split('|').slice(1).join(' > ')),
+    total: Math.round(lancFora.filter(l => dentro.has(periodoDe(l.data, agrupar))).reduce((t, l) => t + (l.secao === 'receita' ? -l.valor : l.valor), 0) * 100) / 100,
+    ...(semIgual.length ? { nao_encontradas: semIgual } : {}),
+  } : undefined;
   if (periodos.length > 60) return Response.json({ error: 'Período longo demais (máx. 60 colunas).' }, { status: 400 });
   const dre = montarDre(lancamentos, { periodos, agrupar, ordemGrupos: dados.ordemGrupos, ordemSubs: dados.ordemSubs });
-  const filtros = { de, ate, regime, agrupar, projecao: projecao && { receitas: projecao.receitas, despesas: projecao.despesas, recorrentes: projecao.recorrentes } };
+  const filtros = { de, ate, regime, agrupar, projecao: projecao && { receitas: projecao.receitas, despesas: projecao.despesas, recorrentes: projecao.recorrentes }, ...(desconsiderado ? { desconsiderado } : {}) };
 
   // Lançamentos de uma célula
   if (sp.get('abrir')) {
@@ -64,7 +82,7 @@ export async function GET(request) {
   let saldos = null, aviso_saldo;
   try {
     const s = await saldosNoFimDe(periodos.map(fimPeriodo));
-    const previstosCaixa = projecao ? (regime === 'caixa' ? lancamentos : lancamentosDre({ ...dados, regime: 'caixa', projecao })) : null;
+    const previstosCaixa = projecao ? (regime === 'caixa' ? lancamentosTodos : lancamentosDre({ ...dados, regime: 'caixa', projecao })) : null;
     saldos = saldosPorPeriodo({ periodos, hoje, saldoHoje: s.saldo_hoje, saldosReais: s.saldos, previstosCaixa });
   } catch (e) { aviso_saldo = `Saldo bancário indisponível agora: ${e.message}`; }
 

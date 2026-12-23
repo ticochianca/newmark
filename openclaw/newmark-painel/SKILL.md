@@ -71,6 +71,7 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Quanto recebemos em novembro / no ano / de X? Quanto falta receber? Quanto estava previsto? | `financeiro?mes=` ou `financeiro?de=&ate=` (+ `&q=X`) |
 | Qual o saldo da conta? Quanto tinha no fim de ontem / do dia 15? Quanto aplicamos ou resgatamos? (**só o Thiago**) | `saldo` (+ `?dias=N`) |
 | Qual o resultado de novembro / do ano? Quanto gastamos com Pessoal? Margem? Saldo no fim de cada mês? (**só o Thiago**) | `dre` (ver **DRE**) |
+| Qual seria o resultado sem as rescisões / sem tal conta? (**só o Thiago**) | `dre?desconsiderar=…` (ver **DRE**) |
 | Como fecha dezembro? Resultado projetado do 1º tri? Quanto vai sobrar no caixa em março? (**só o Thiago**) | `dre?projecao=1` (ver **DRE**) |
 | O que entrou em "Pessoal > Remuneração" em novembro? (detalhe de uma linha da DRE) | `dre?abrir=…` (ver **DRE**) |
 | Esqueci de pagar alguma recorrente? Como estão as contas fixas do mês? (**só o Thiago**) | `recorrentes` (ver **Contas recorrentes**) |
@@ -159,6 +160,10 @@ R$ 26.700 de saídas; nenhuma aplicação ou resgate."
   dezembro" use `de=2026-12&ate=2026-12&projecao=1`. Se ele não disser, pergunte só se quer incluir as receitas
   atrasadas — o resto vai no padrão.
 - `detalhe=subs` traz também as subcategorias em `linhas` (padrão: só as categorias).
+- `desconsiderar=Pessoal > Rescisão,Distribuição de lucros` tira categorias (ou só uma subcategoria) do resultado — para
+  "qual seria o resultado sem as rescisões?". A resposta traz `desconsiderado: { categorias, total }` (total = quanto
+  isso piorava o resultado no período; `nao_encontradas` = nome que não existe — confira em `linhas`). O `saldo_fim`
+  continua com tudo. Diga sempre o que ficou de fora.
 
 Resposta: `periodos[]` com `nome` (ex.: `nov/26`), `receitas`, `despesas`, `resultado`, `margem_pct`,
 `distribuicao` e `resultado_apos_distribuicao` (quando houve distribuição de lucros), `saldo_fim` (saldo do banco no

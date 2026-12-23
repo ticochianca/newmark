@@ -171,3 +171,20 @@ test('semestre: período, rótulo, fim e saldo', async () => {
   const s = saldosPorPeriodo({ periodos: ['2026-S1', '2026-S2', '2027-S1'], hoje: '2026-12-23', saldoHoje: 100, saldosReais: { '2026-06-30': 50 } });
   assert.deepEqual(s, { '2026-S1': { valor: 50, tipo: 'real' }, '2026-S2': { valor: 100, tipo: 'hoje' }, '2027-S1': null });
 });
+
+test('desconsiderar categorias do resultado', async () => {
+  const { separarDesconsiderados, categoriasDosLancamentos, montarDre } = await import('../src/lib/dre.mjs');
+  const lanc = [
+    { secao: 'receita', grupo: 'Contratos', sub: 'Consultoria', valor: 1000, data: '2026-11-05' },
+    { secao: 'despesa', grupo: 'Pessoal', sub: 'Rescisão', valor: 600, data: '2026-11-08' },
+    { secao: 'despesa', grupo: 'Pessoal', sub: 'Salários', valor: 200, data: '2026-11-30' },
+    { secao: 'despesa', grupo: 'Impostos', sub: 'DAS', valor: 100, data: '2026-11-20' },
+  ];
+  const { mantidos, fora } = separarDesconsiderados(lanc, new Set(['despesa|Pessoal|Rescisão', 'despesa|Impostos']));
+  assert.deepEqual(fora.map(l => l.sub), ['Rescisão', 'DAS']);
+  const dre = montarDre(mantidos, { periodos: ['2026-11'] });
+  assert.equal(dre.linhas.find(l => l.id === 'resultado').total, 800);
+  assert.equal(separarDesconsiderados(lanc, new Set()).mantidos, lanc);
+  const cats = categoriasDosLancamentos(lanc, { ordemGrupos: ['Pessoal', 'Impostos'] });
+  assert.deepEqual(cats.map(c => [c.secao, c.grupo, c.subs.join(',')]), [['receita', 'Contratos', 'Consultoria'], ['despesa', 'Pessoal', 'Rescisão,Salários'], ['despesa', 'Impostos', 'DAS']]);
+});

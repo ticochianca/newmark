@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { carregarDadosDre } from '@/lib/dreDados';
 import { IconeRecarregar, IconeLapis } from '@/components/Icones';
 import { ModalCategorias } from '@/components/PlanoContasUI';
-import { lancamentosDre, montarDre, listarPeriodos, rotuloPeriodo, lancamentosDaCelula, csvDre, fimPeriodo, saldosPorPeriodo } from '@/lib/dre.mjs';
+import { lancamentosDre, montarDre, listarPeriodos, rotuloPeriodo, lancamentosDaCelula, csvDre, fimPeriodo, saldosPorPeriodo, periodoDe, separarDesconsiderados, categoriasDosLancamentos } from '@/lib/dre.mjs';
 import { apiFetch } from '@/lib/apiFetch';
 import { hojeBrasil } from '@/lib/saldo.mjs';
 
@@ -49,6 +49,10 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
   const [projRecorrentes, setProjRecorrentes] = useState(true);
   const [saldo, setSaldo] = useState(null);     // { saldo_hoje, saldos: { data: valor } }
   const [erroSaldo, setErroSaldo] = useState('');
+  const [fora, setFora] = useState(() => new Set());   // categorias desconsideradas do resultado ('secao|Grupo' ou 'secao|Grupo|Sub')
+  const [filtroAberto, setFiltroAberto] = useState(false);
+  const [foraAbertos, setForaAbertos] = useState(() => new Set()); // categorias com as subcategorias à mostra no filtro
+  const filtroRef = useRef(null);
   const hoje = hojeBrasil();
 
   const recarregar = () => {
@@ -77,8 +81,34 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
     () => (projetar ? { hoje, ate, receitas: projReceitas, despesas: projDespesas, recorrentes: projRecorrentes } : null),
     [projetar, hoje, ate, projReceitas, projDespesas, projRecorrentes],
   );
-  const lancamentos = useMemo(() => (dados ? lancamentosDre({ ...dados, regime, projecao }) : []), [dados, regime, projecao]);
+  const lancamentosTodos = useMemo(() => (dados ? lancamentosDre({ ...dados, regime, projecao }) : []), [dados, regime, projecao]);
   const periodos = useMemo(() => (de && ate && de <= ate ? listarPeriodos(de, ate, agrupar) : []), [de, ate, agrupar]);
+  // Categorias desconsideradas saem das linhas e do resultado (o saldo bancário continua com tudo)
+  const { mantidos: lancamentos, fora: lancFora } = useMemo(() => separarDesconsiderados(lancamentosTodos, fora), [lancamentosTodos, fora]);
+  const noPeriodo = useMemo(() => { const ps = new Set(periodos); return (l) => ps.has(periodoDe(l.data, agrupar)); }, [periodos, agrupar]);
+  const categorias = useMemo(() => categoriasDosLancamentos(lancamentosTodos.filter(noPeriodo), { ordemGrupos: dados?.ordemGrupos }), [lancamentosTodos, noPeriodo, dados]);
+  const resumoFora = useMemo(() => [...fora].map(k => {
+    const [sec, g, sub] = k.split('|');
+    const total = lancFora.filter(l => noPeriodo(l) && l.secao === sec && l.grupo === g && (!sub || l.sub === sub)).reduce((t, l) => t + l.valor, 0);
+    return { chave: k, secao: sec, nome: sub ? `${g} › ${sub}` : g, total: Math.round(total * 100) / 100 };
+  }), [fora, lancFora, noPeriodo]);
+  const alternarFora = (k) => setFora(f => {
+    const n = new Set(f);
+    if (n.has(k)) n.delete(k);
+    else {
+      n.add(k);
+      if (k.split('|').length === 2) for (const x of [...n]) if (x.startsWith(k + '|')) n.delete(x); // a categoria inteira cobre as subs
+    }
+    return n;
+  });
+  useEffect(() => {
+    if (!filtroAberto) return;
+    const fechar = (e) => { if (filtroRef.current && !filtroRef.current.contains(e.target)) setFiltroAberto(false); };
+    const esc = (e) => { if (e.key === 'Escape') setFiltroAberto(false); };
+    document.addEventListener('mousedown', fechar);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', fechar); document.removeEventListener('keydown', esc); };
+  }, [filtroAberto]);
 
   // Saldo do banco no fim de cada período já fechado (+ o de hoje)
   const datasSaldo = useMemo(() => periodos.map(fimPeriodo).filter(d => d < hoje).join(','), [periodos, hoje]);
@@ -100,9 +130,9 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
   const saldos = useMemo(() => {
     if (!saldo || !dados) return null;
     // a projeção do saldo é sempre pela data de caixa, qualquer que seja o regime da tabela
-    const previstosCaixa = projecao ? (regime === 'caixa' ? lancamentos : lancamentosDre({ ...dados, regime: 'caixa', projecao })) : null;
+    const previstosCaixa = projecao ? (regime === 'caixa' ? lancamentosTodos : lancamentosDre({ ...dados, regime: 'caixa', projecao })) : null;
     return saldosPorPeriodo({ periodos, hoje, saldoHoje: saldo.saldo_hoje, saldosReais: saldo.saldos, previstosCaixa });
-  }, [saldo, dados, projecao, regime, lancamentos, periodos, hoje]);
+  }, [saldo, dados, projecao, regime, lancamentosTodos, periodos, hoje]);
   const dre = useMemo(
     () => (dados && periodos.length ? montarDre(lancamentos, { periodos, agrupar, ordemGrupos: dados.ordemGrupos, ordemSubs: dados.ordemSubs }) : null),
     [dados, lancamentos, periodos, agrupar],
@@ -124,7 +154,7 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
     const blob = new Blob(['﻿' + csvDre({ ...dre, linhas: linhaSaldo ? [...dre.linhas, linhaSaldo] : dre.linhas })], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `DRE_${regime}${projetar ? '_projetada' : ''}_${de}_a_${ate}.csv`;
+    a.download = `DRE_${regime}${projetar ? '_projetada' : ''}${fora.size ? '_com_exclusoes' : ''}_${de}_a_${ate}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -191,6 +221,53 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
             <span className="dre-ate">até</span>
             <label className="dre-mes"><span className="sr-only">Até</span><input type="month" className="form-control" aria-label="Até" value={ate} onChange={e => { setAte(e.target.value); setPreset(''); }} /></label>
           </div>
+          <div className="dre-campo dre-fora" ref={filtroRef}>
+            <span className="dre-rot">Desconsiderar</span>
+            <button type="button" className={`btn btn-secondary btn-sm dre-fora-btn ${fora.size ? 'ativo' : ''}`} aria-expanded={filtroAberto} aria-haspopup="true" onClick={() => setFiltroAberto(a => !a)} disabled={!dados}>
+              {fora.size ? `${fora.size} conta${fora.size > 1 ? 's' : ''} fora` : 'Nenhuma'} <span aria-hidden="true">▾</span>
+            </button>
+            {filtroAberto && (
+              <div className="dre-fora-pop" role="dialog" aria-label="Contas desconsideradas do resultado">
+                <div className="dre-fora-topo">
+                  <span>Marque o que deve ficar fora do resultado</span>
+                  {fora.size > 0 && <button type="button" className="dre-fora-limpar" onClick={() => setFora(new Set())}>Limpar</button>}
+                </div>
+                {categorias.length === 0 && <div className="dre-vazio">Nenhum lançamento no período.</div>}
+                {['receita', 'despesa', 'distribuicao'].map(sec => {
+                  const cs = categorias.filter(c => c.secao === sec);
+                  if (!cs.length) return null;
+                  return (
+                    <div key={sec} className="dre-fora-secao">
+                      <div className="dre-fora-tit">{{ receita: 'Receitas', despesa: 'Despesas', distribuicao: 'Distribuição de lucros' }[sec]}</div>
+                      {cs.map(c => {
+                        const kg = `${sec}|${c.grupo}`;
+                        const inteira = fora.has(kg);
+                        const temSubs = c.subs.length > 1 || c.subs[0] !== c.grupo;
+                        const marcadas = c.subs.filter(sub => fora.has(`${kg}|${sub}`)).length;
+                        const aberto = foraAbertos.has(kg);
+                        return (
+                          <div key={kg} className="dre-fora-grupo">
+                            <div className="dre-fora-linha">
+                              <label className="check-label"><input type="checkbox" checked={inteira} onChange={() => alternarFora(kg)} /> <b>{c.grupo}</b>{marcadas > 0 && !inteira && <span className="dre-fora-cont"> ({marcadas} de {c.subs.length})</span>}</label>
+                              {temSubs && (
+                                <button type="button" className="dre-fora-abrir" aria-expanded={aberto} onClick={() => setForaAbertos(a => { const n = new Set(a); if (n.has(kg)) n.delete(kg); else n.add(kg); return n; })}>
+                                  {aberto ? 'ocultar' : `${c.subs.length} sub${c.subs.length > 1 ? 's' : ''}`} <span aria-hidden="true">{aberto ? '▴' : '▾'}</span>
+                                </button>
+                              )}
+                            </div>
+                            {temSubs && aberto && c.subs.map(sub => {
+                              const ks = `${kg}|${sub}`;
+                              return <label key={ks} className="check-label dre-fora-sub"><input type="checkbox" checked={inteira || fora.has(ks)} disabled={inteira} onChange={() => alternarFora(ks)} /> {sub}</label>;
+                            })}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -225,6 +302,20 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
           : ' Projeção: o que ainda não foi pago/recebido entra no mês de referência.')}
         {' '}As despesas estão lançadas a partir de dez/2025 (antes disso o extrato não foi classificado).
       </p>
+
+      {resumoFora.length > 0 && (
+        <div className="dre-fora-aviso">
+          <b>Fora do resultado:</b>{' '}
+          {resumoFora.map((r, i) => (
+            <span key={r.chave} className="dre-fora-chip">
+              {r.nome}{r.secao === 'receita' ? ' (receita)' : ''} · {fmt(r.total)}
+              <button type="button" aria-label={`Voltar ${r.nome} para o resultado`} title="Voltar para o resultado" onClick={() => alternarFora(r.chave)}>×</button>
+              {i < resumoFora.length - 1 ? ' ' : ''}
+            </span>
+          ))}
+          <span className="dre-fora-nota">O saldo bancário continua considerando tudo.</span>
+        </div>
+      )}
 
       {erro && <div className="dre-erro">Não foi possível carregar: {erro}</div>}
       {carregando && !dados && <div className="dre-vazio">Carregando…</div>}
