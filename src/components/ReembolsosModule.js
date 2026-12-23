@@ -5,6 +5,8 @@ import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiFetch';
 import ModalRegrasProspeccao from '@/components/ProspeccaoRegras';
 import { IconeLapis } from '@/components/Icones';
+import { candidatosPagamento, textoRelacao, CATEGORIA_DO_TIPO } from '@/lib/reembolsoPagamento.mjs';
+import { marcarPago, carregarVinculos } from '@/lib/reembolsoAcoes';
 
 const STATUS_COLORS = {
   Pendente:  { bg: 'rgba(245,158,11,0.12)',  color: '#d97706' },
@@ -65,6 +67,10 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
   const [pagarObs, setPagarObs] = useState('');
   const [avaliarSaving, setAvaliarSaving] = useState(false);
   const [avaliarModo, setAvaliarModo] = useState('pagar'); // 'pagar' | 'devolver'
+  // pagamento já lançado (conta a pagar) para ligar ao marcar como pago
+  const [pagBusca, setPagBusca] = useState(null); // null = carregando; { candidatos, plano }
+  const [pagConta, setPagConta] = useState('');   // id da conta escolhida ('' = nenhuma)
+  const [pagCategoria, setPagCategoria] = useState(true);
 
   const [pessoas, setPessoas] = useState([]);
   const [editar, setEditar] = useState(null);      // { item, usuario_id, descricao, valor, status, data_pagamento, observacao }
@@ -88,7 +94,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
 
     let pq = supabase
       .from('contratos')
-      .select('id, prospeccao_usuario_id, prospeccao_valor, prospeccao_data, prospeccao_obs, prospeccao_status, clientes(apelido, nome)')
+      .select('*, clientes(apelido, nome)')
       .eq('tem_prospeccao', true);
     if (verProprio && userId) pq = pq.eq('prospeccao_usuario_id', userId);
     const { data: pros, error: prosErr } = await pq;
@@ -113,7 +119,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
       descricao: c.clientes?.apelido || c.clientes?.nome || 'Contrato sem cliente',
       valor: c.prospeccao_valor,
       status: c.prospeccao_status || 'Pendente',
-      data_pagamento: null,
+      data_pagamento: c.data_pag_prospeccao || null,
       documento_url: null,
       observacao: c.prospeccao_obs,
     }));
@@ -233,6 +239,27 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
     setDevolverObs('');
     setPagarData('');
     setPagarObs('');
+    setPagConta('');
+    setPagCategoria(true);
+    setPagBusca(null);
+    if (modo === 'pagar') buscarPagamentos(r);
+  };
+
+  // Procura o pagamento já lançado para a pessoa (Pix do extrato / conta a pagar paga), para ligar e não lançar em dobro
+  const buscarPagamentos = async (r) => {
+    const desde = r.created_at ? String(r.created_at).slice(0, 10) : null;
+    const de = desde ? new Date(Date.parse(desde + 'T12:00:00Z') - 15 * 864e5).toISOString().slice(0, 10) : '2000-01-01';
+    const [{ data: contas }, { data: plano }, vinculos] = await Promise.all([
+      supabase.from('contas_pagar').select('*').in('status', ['Pago', 'Conciliado']).gte('vencimento', de).order('vencimento'),
+      supabase.from('plano_contas').select('id, nome, grupo, ativo'),
+      carregarVinculos(supabase),
+    ]);
+    const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Recife' });
+    const categoriasAlvo = new Set((plano || []).filter(c => ['Reembolsos', 'Prospecção'].includes(c.nome)).map(c => c.id));
+    const candidatos = candidatosPagamento({ tipo: r._tipo, pessoa: r.usuario_nome, valor: r.valor, desde }, contas || [], { hoje, vinculos, categoriasAlvo });
+    setPagBusca({ candidatos, plano: plano || [] });
+    const melhor = candidatos.find(x => ['exato', 'bruto'].includes(x.relacao) && !x.ja_ligada);
+    if (melhor) { setPagConta(melhor.conta.id); setPagarData(melhor.data); }
   };
 
   const handleDevolver = async () => {
@@ -254,31 +281,20 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
   const handlePagar = async () => {
     if (!pagarData) { alert('Informe a data de pagamento.'); return; }
     setAvaliarSaving(true);
-
     const obs = pagarObs.trim() || null;
-    if (avaliarModal._tipo === 'comissao') {
-      const { error } = await supabase
-        .from('prospeccao_comissoes')
-        .update({ status: 'Pago', data_pagamento: pagarData, observacao: obs })
-        .eq('id', avaliarModal._comissaoId);
-      if (error) { alert('Erro: ' + error.message); setAvaliarSaving(false); return; }
-    } else if (avaliarModal._tipo === 'prospeccao') {
-      const { error } = await supabase
-        .from('contratos')
-        .update({ prospeccao_status: 'Pago', ...(obs ? { prospeccao_obs: obs } : {}) })
-        .eq('id', avaliarModal._contratoId);
-      if (error) { alert('Erro: ' + error.message); setAvaliarSaving(false); return; }
-    } else {
-      const { error } = await supabase
-        .from('reembolsos')
-        .update({ status: 'Pago', data_pagamento: pagarData, observacao: obs })
-        .eq('id', avaliarModal.id);
-      if (error) { alert('Erro: ' + error.message); setAvaliarSaving(false); return; }
-    }
-
-    setItens(prev => prev.map(r => r.id === avaliarModal.id
-      ? { ...r, status: 'Pago', data_pagamento: pagarData, observacao: obs }
-      : r
+    const escolhido = pagBusca?.candidatos.find(x => x.conta.id === pagConta);
+    const r = avaliarModal;
+    const item = {
+      tipo: r._tipo,
+      id: r._tipo === 'comissao' ? r._comissaoId : r._tipo === 'prospeccao' ? r._contratoId : r.id,
+      descricao: r._tipo === 'reembolso' ? `Reembolso ${r.usuario_nome} — ${r.descricao}` : `Comissão de prospecção ${r.usuario_nome} — ${r.descricao}`,
+      observacao: r.observacao,
+    };
+    const erro = await marcarPago(supabase, { item, data: pagarData, observacao: obs, conta: escolhido?.conta || null, ajustarCategoria: pagCategoria, plano: pagBusca?.plano || [] });
+    if (erro) { alert('Erro: ' + erro.message); setAvaliarSaving(false); return; }
+    setItens(prev => prev.map(x => x.id === r.id
+      ? { ...x, status: 'Pago', data_pagamento: pagarData, observacao: [r.observacao, obs].filter(Boolean).join(' — ') || null }
+      : x
     ));
     setAvaliarModal(null);
     setAvaliarSaving(false);
@@ -665,6 +681,35 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
 
               {avaliarModo === 'pagar' && <div style={{ border: '1px solid rgba(16,185,129,0.25)', borderRadius: '8px', padding: '16px' }}>
                 <div style={{ fontWeight: 600, fontSize: '13px', marginBottom: '10px', color: '#059669' }}>Marcar como Pago</div>
+                <div className="reemb-pag">
+                  <div className="reemb-pag-tit">Pagamento já lançado?</div>
+                  {!pagBusca && <div className="reemb-pag-nota">Procurando pagamentos para {avaliarModal.usuario_nome}…</div>}
+                  {pagBusca && pagBusca.candidatos.length === 0 && (
+                    <div className="reemb-pag-nota">Nenhum pagamento para {avaliarModal.usuario_nome} lançado depois do pedido. Quando o Pix aparecer no extrato, classifique em {CATEGORIA_DO_TIPO[avaliarModal._tipo]}.</div>
+                  )}
+                  {pagBusca && pagBusca.candidatos.length > 0 && (
+                    <div className="reemb-pag-lista" role="radiogroup" aria-label="Pagamento já lançado">
+                      {pagBusca.candidatos.map(x => (
+                        <label key={x.conta.id} className={`reemb-pag-item${pagConta === x.conta.id ? ' sel' : ''}`}>
+                          <input type="radio" name="reemb-pag" checked={pagConta === x.conta.id} onChange={() => { setPagConta(x.conta.id); setPagarData(x.data); }} />
+                          <span>
+                            <b>{fmtDate(x.data)} · {fmt(x.conta.valor_pago ?? x.conta.valor)}</b> — {x.conta.favorecido}{x.conta.descricao ? ` · ${x.conta.descricao}` : ''}
+                            <span className="reemb-pag-nota"> {textoRelacao[x.relacao]}{x.ja_ligada ? ` · já ligado a: ${x.ja_ligada}` : ''}</span>
+                          </span>
+                        </label>
+                      ))}
+                      <label className={`reemb-pag-item${pagConta === '' ? ' sel' : ''}`}>
+                        <input type="radio" name="reemb-pag" checked={pagConta === ''} onChange={() => setPagConta('')} />
+                        <span>Nenhum destes — só marcar como pago</span>
+                      </label>
+                    </div>
+                  )}
+                  {pagConta && (
+                    <label className="check-label reemb-pag-nota" style={{ marginTop: 6 }}>
+                      <input type="checkbox" checked={pagCategoria} onChange={e => setPagCategoria(e.target.checked)} /> Pôr esse pagamento na categoria {CATEGORIA_DO_TIPO[avaliarModal._tipo]}
+                    </label>
+                  )}
+                </div>
                 <div className="form-group" style={{ marginBottom: '10px' }}>
                   <label style={{ fontSize: '12px' }}>Data de pagamento *</label>
                   <input type="date" className="form-control" required value={pagarData} onChange={e => setPagarData(e.target.value)} />

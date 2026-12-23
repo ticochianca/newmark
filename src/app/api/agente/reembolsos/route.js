@@ -7,12 +7,61 @@
 //         (sem descrição, fica "Reembolso de despesas"; o comprovante costuma ser a foto de uma tabela de gastos)
 //         ou multipart/form-data com os mesmos campos e o arquivo em "comprovante".
 //
+//   GET   /api/agente/reembolsos?pagamentos=1&id=… | &comissao_id=… | &contrato_id=…
+//         → pagamentos já lançados (contas a pagar pagas, normalmente o Pix do extrato) que podem ser deste item:
+//           [{ conta_id, data, valor, favorecido, descricao, relacao: exato|bruto|maior|menor, ja_ligada? }]
+//
 //   PATCH /api/agente/reembolsos  — marca como pago (só com confirmação do Thiago)
 //         { id (reembolso) | comissao_id (comissão de prospecção por parcela) | contrato_id (comissão única do contrato),
-//           data_pagamento: "YYYY-MM-DD", confirmado_por, observacao? }
+//           data_pagamento: "YYYY-MM-DD", confirmado_por, observacao?,
+//           conta_id? (o pagamento já lançado — liga e põe a conta em Reembolsos/Prospecção), ajustar_categoria?: false }
 import { supabaseAdmin, verificarChave, nomeCliente, normalizar, resolverPessoa, lerValor } from '@/lib/agenteApi';
 import { lerPedido, validarArquivo, salvarArquivo } from '@/lib/pedidoArquivo';
 import { carregarComissoes } from '@/lib/prospeccaoDados';
+import { candidatosPagamento, textoRelacao } from '@/lib/reembolsoPagamento.mjs';
+import { carregarVinculos, ligarPagamento } from '@/lib/reembolsoAcoes';
+import { hojeBrasil } from '@/lib/saldo.mjs';
+
+// Item (reembolso / comissão por parcela / comissão do contrato) no formato da busca de pagamentos
+async function itemPorIds(b) {
+  const { data: profs } = await supabaseAdmin.from('profiles').select('id, nome');
+  const nome = (id) => profs?.find(p => p.id === id)?.nome || '';
+  if (b.comissao_id) {
+    const { data: c } = await supabaseAdmin.from('prospeccao_comissoes').select('id, usuario_id, valor, data, descricao, contratos(titulo, clientes(apelido, nome))').eq('id', b.comissao_id).maybeSingle();
+    return c && { tipo: 'comissao', id: c.id, pessoa: nome(c.usuario_id), valor: Number(c.valor), desde: c.data, descricao: `Comissão de prospecção ${nome(c.usuario_id)} — ${nomeCliente(c.contratos?.clientes)}${c.descricao ? ` — ${c.descricao}` : ''}` };
+  }
+  if (b.contrato_id) {
+    const { data: k } = await supabaseAdmin.from('contratos').select('id, titulo, prospeccao_usuario_id, prospeccao_valor, prospeccao_data, clientes(apelido, nome)').eq('id', b.contrato_id).maybeSingle();
+    return k?.prospeccao_usuario_id && { tipo: 'prospeccao', id: k.id, pessoa: nome(k.prospeccao_usuario_id), valor: Number(k.prospeccao_valor) || 0, desde: k.prospeccao_data, descricao: `Comissão de prospecção ${nome(k.prospeccao_usuario_id)} — ${nomeCliente(k.clientes)} (${k.titulo})` };
+  }
+  const { data: r } = await supabaseAdmin.from('reembolsos').select('id, usuario_nome, valor, created_at, descricao').eq('id', b.id).maybeSingle();
+  return r && { tipo: 'reembolso', id: r.id, pessoa: r.usuario_nome, valor: Number(r.valor), desde: r.created_at, descricao: `Reembolso ${r.usuario_nome} — ${r.descricao}` };
+}
+
+// PATCH com conta_id: liga ao pagamento já lançado e põe a conta em Reembolsos/Prospecção
+async function ligarSePedido(b) {
+  if (!b.conta_id) return {};
+  const [item, { data: conta }, { data: plano }] = await Promise.all([
+    itemPorIds(b),
+    supabaseAdmin.from('contas_pagar').select('*').eq('id', b.conta_id).maybeSingle(),
+    supabaseAdmin.from('plano_contas').select('id, nome, ativo'),
+  ]);
+  if (!conta) return { ligado: false, aviso: 'conta_id não encontrada — marcado como pago, mas sem ligar ao pagamento' };
+  const erro = await ligarPagamento(supabaseAdmin, { item, conta, ajustarCategoria: b.ajustar_categoria !== false, plano: plano || [] });
+  return erro ? { ligado: false, aviso: `marcado como pago, mas não liguei ao pagamento: ${erro.message}` } : { ligado: true, conta_id: conta.id };
+}
+
+async function buscarPagamentos(item) {
+  const desde = item.desde ? String(item.desde).slice(0, 10) : '2000-01-01';
+  const de = new Date(Date.parse(desde + 'T12:00:00Z') - 15 * 864e5).toISOString().slice(0, 10);
+  const [{ data: contas }, vinculos, { data: plano }] = await Promise.all([
+    supabaseAdmin.from('contas_pagar').select('*').in('status', ['Pago', 'Conciliado']).gte('vencimento', de),
+    carregarVinculos(supabaseAdmin),
+    supabaseAdmin.from('plano_contas').select('id, nome'),
+  ]);
+  const categoriasAlvo = new Set((plano || []).filter(c => ['Reembolsos', 'Prospecção'].includes(c.nome)).map(c => c.id));
+  return candidatosPagamento(item, contas || [], { hoje: hojeBrasil(), vinculos, categoriasAlvo });
+}
 
 const dataValida = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !Number.isNaN(Date.parse(s));
 const br = (iso) => iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : null;
@@ -22,6 +71,15 @@ export async function GET(request) {
   if (negado) return negado;
 
   const sp = new URL(request.url).searchParams;
+  if (sp.get('pagamentos')) {
+    const item = await itemPorIds({ id: sp.get('id'), comissao_id: sp.get('comissao_id'), contrato_id: sp.get('contrato_id') });
+    if (!item) return Response.json({ error: 'item não encontrado (informe id, comissao_id ou contrato_id)' }, { status: 404 });
+    const cands = await buscarPagamentos(item);
+    return Response.json({
+      item: { tipo: item.tipo, pessoa: item.pessoa, valor: item.valor, descricao: item.descricao },
+      pagamentos: cands.map(x => ({ conta_id: x.conta.id, data: x.data, valor: Number(x.conta.valor_pago ?? x.conta.valor), favorecido: x.conta.favorecido, descricao: x.conta.descricao, relacao: x.relacao, relacao_texto: textoRelacao[x.relacao], ...(x.ja_ligada ? { ja_ligada: x.ja_ligada } : {}) })),
+    });
+  }
   const pessoa = normalizar(sp.get('pessoa'));
   const status = sp.get('status') || 'Pendente';
 
@@ -138,7 +196,7 @@ export async function PATCH(request) {
       .eq('id', c.id).eq('status', 'Pendente').select('id');
     if (error) return Response.json({ error: error.message }, { status: 500 });
     const { data: pessoa } = await supabaseAdmin.from('profiles').select('nome').eq('id', c.usuario_id).maybeSingle();
-    return Response.json({ pago: !!up?.length, tipo: 'comissao_prospeccao', pessoa: pessoa?.nome, descricao: `Prospecção ${nomeCliente(c.contratos?.clientes)} (${c.contratos?.titulo})${c.descricao ? ` — ${c.descricao}` : ''}`, valor: Number(c.valor), data_pagamento: b.data_pagamento });
+    return Response.json({ ...(up?.length ? await ligarSePedido(b) : {}), pago: !!up?.length, tipo: 'comissao_prospeccao', pessoa: pessoa?.nome, descricao: `Prospecção ${nomeCliente(c.contratos?.clientes)} (${c.contratos?.titulo})${c.descricao ? ` — ${c.descricao}` : ''}`, valor: Number(c.valor), data_pagamento: b.data_pagamento });
   }
 
   if (b.contrato_id) {
@@ -150,7 +208,7 @@ export async function PATCH(request) {
       .eq('id', k.id).neq('prospeccao_status', 'Pago').select('id');
     if (error) return Response.json({ error: error.message }, { status: 500 });
     const { data: pessoa } = await supabaseAdmin.from('profiles').select('nome').eq('id', k.prospeccao_usuario_id).maybeSingle();
-    return Response.json({ pago: !!up?.length, tipo: 'comissao_prospeccao', pessoa: pessoa?.nome, descricao: `Prospecção ${nomeCliente(k.clientes)} (${k.titulo})`, valor: Number(k.prospeccao_valor) || 0, data_pagamento: b.data_pagamento });
+    return Response.json({ ...(up?.length ? await ligarSePedido(b) : {}), pago: !!up?.length, tipo: 'comissao_prospeccao', pessoa: pessoa?.nome, descricao: `Prospecção ${nomeCliente(k.clientes)} (${k.titulo})`, valor: Number(k.prospeccao_valor) || 0, data_pagamento: b.data_pagamento });
   }
 
   const { data: r } = await supabaseAdmin.from('reembolsos').select('id, descricao, valor, status, usuario_nome').eq('id', b.id).maybeSingle();
@@ -161,5 +219,5 @@ export async function PATCH(request) {
     .update({ status: 'Pago', data_pagamento: b.data_pagamento, observacao: obs })
     .eq('id', r.id).eq('status', 'Pendente').select('id');
   if (error) return Response.json({ error: error.message }, { status: 500 });
-  return Response.json({ pago: !!up?.length, tipo: 'reembolso', pessoa: r.usuario_nome, descricao: r.descricao, valor: Number(r.valor), data_pagamento: b.data_pagamento });
+  return Response.json({ ...(up?.length ? await ligarSePedido(b) : {}), pago: !!up?.length, tipo: 'reembolso', pessoa: r.usuario_nome, descricao: r.descricao, valor: Number(r.valor), data_pagamento: b.data_pagamento });
 }

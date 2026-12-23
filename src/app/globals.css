@@ -1168,3 +1168,13 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .dre-proj-criterios .form-control { width: auto; padding: 5px 8px; font-size: 13px; }
 .dre-proj-criterios .dre-mes { font-size: 12.5px; }
 @media (max-width: 700px) { .dre-barra .dre-acoes { margin-left: 0; } .dre-datas .form-control { width: 140px; } }
+
+/* Reembolsos: pagamento já lançado ao marcar como pago */
+.reemb-pag { margin-bottom: 12px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.reemb-pag-tit { font-weight: 600; font-size: 12px; color: var(--text-main); }
+.reemb-pag-nota { font-size: 12px; color: var(--text-muted); }
+.reemb-pag-lista { border: 1px solid var(--border); border-radius: 8px; max-height: 220px; overflow-y: auto; }
+.reemb-pag-item { display: flex; gap: 8px; align-items: flex-start; padding: 7px 10px; cursor: pointer; }
+.reemb-pag-item + .reemb-pag-item { border-top: 1px solid var(--border); }
+.reemb-pag-item.sel { background-color: var(--navy-soft); }
+.reemb-pag-item input { margin-top: 3px; }
