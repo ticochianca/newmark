@@ -1,9 +1,12 @@
 // GET /api/agente/lembrete-diario
 // O que está esperando o Thiago, para o lembrete diário do Teco: contratos aguardando aprovação e
 // reembolsos/comissões de prospecção pendentes e contas a pagar (vencidas, vencendo em até 3 dias e pagas há
-// mais de 5 dias sem aparecer no extrato). "nada_pendente: true" → o Teco não manda mensagem.
+// mais de 5 dias sem aparecer no extrato) e meses de recorrentes sem nenhum lançamento (últimos 3 meses).
+// "nada_pendente: true" → o Teco não manda mensagem.
 import { supabaseAdmin, verificarChave, nomeCliente } from '@/lib/agenteApi';
 import { carregarComissoes } from '@/lib/prospeccaoDados';
+import { carregarMapa } from '@/lib/recorrentesDados';
+import { rotuloMes } from '@/lib/recorrentesMapa.mjs';
 
 const diasDesde = (iso) => iso ? Math.max(0, Math.floor((Date.now() - new Date(String(iso).slice(0, 10) + 'T12:00:00Z').getTime()) / 86400000)) : null;
 
@@ -34,6 +37,17 @@ export async function GET(request) {
   try { pros = await carregarComissoes(supabaseAdmin, { nomePorId, somentePendentes: true, ignorarAguardandoAprovacao: true }); }
   catch (e) { return Response.json({ error: e.message }, { status: 500 }); }
 
+  // Recorrentes: meses que já deviam ter vencido e não têm nenhuma conta lançada (sem_conta)
+  let recorrentes = null;
+  try {
+    const { mapa } = await carregarMapa(supabaseAdmin, { meses: 3 });
+    // as vencidas já vêm em contas_a_pagar.vencidas; aqui só os meses sem nenhuma conta lançada
+    recorrentes = mapa.alertas.filter(a => a.estado === 'sem_conta').map(a => ({
+      recorrencia_id: a.rec.id, favorecido: a.rec.favorecido, descricao: a.rec.descricao, mes: a.mes, mes_nome: rotuloMes(a.mes),
+      estado: a.estado, valor: a.valor, vencimento: a.vencimento, ...(a.conta ? { conta_id: a.conta.id } : {}),
+    }));
+  } catch { /* segue sem as recorrentes */ }
+
   const contratos = (con.data || []).map(k => ({
     contrato_id: k.id, cliente: nomeCliente(k.clientes), servico: k.titulo, dias_esperando: diasDesde(k.created_at),
   }));
@@ -50,10 +64,11 @@ export async function GET(request) {
   ];
 
   return Response.json({
-    nada_pendente: !contratos.length && !reembolsos.length && !(contas && Object.values(contas).some(l => l.length)),
+    nada_pendente: !contratos.length && !reembolsos.length && !(contas && Object.values(contas).some(l => l.length)) && !recorrentes?.length,
     contratos_aguardando_aprovacao: contratos,
     reembolsos_pendentes: reembolsos,
     total_reembolsos: reembolsos.reduce((s, r) => s + r.valor, 0),
     contas_a_pagar: contas,
+    recorrentes_pendentes: recorrentes,
   });
 }

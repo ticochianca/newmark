@@ -40,7 +40,7 @@ grupos abaixo. A automação de acompanhamento de propostas continua como está 
 ## Como chamar
 
 Todas as chamadas vão para `https://newmark-app.vercel.app/api/agente/...` com o cabeçalho
-`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH), `propostas` (POST), `clientes` (POST/PATCH), `vincular-documentos` (POST), `contratos-aprovacao` (POST), `reembolsos` (POST/PATCH), `encerrar-contrato` (POST), `contas-pagar` (POST/PATCH) e `contas-pagar/conciliacao` (POST) gravam algo. Exemplo:
+`Authorization: Bearer $NEWMARK_API_KEY`. Consultas são GET; só as rotas `pendencias` (POST/PATCH), `propostas` (POST), `clientes` (POST/PATCH), `vincular-documentos` (POST), `contratos-aprovacao` (POST), `reembolsos` (POST/PATCH), `encerrar-contrato` (POST), `contas-pagar` (POST/PATCH), `contas-pagar/conciliacao` (POST) e `recorrentes` (POST) gravam algo. Exemplo:
 
 ```bash
 curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.app/api/agente/cliente?q=vais"
@@ -70,6 +70,11 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Quem tem pagamento vencido? | `vencidas` |
 | Quanto recebemos em novembro / no ano / de X? Quanto falta receber? Quanto estava previsto? | `financeiro?mes=` ou `financeiro?de=&ate=` (+ `&q=X`) |
 | Qual o saldo da conta? Quanto tinha no fim de ontem / do dia 15? Quanto aplicamos ou resgatamos? (**só o Thiago**) | `saldo` (+ `?dias=N`) |
+| Qual o resultado de novembro / do ano? Quanto gastamos com Pessoal? Margem? Saldo no fim de cada mês? (**só o Thiago**) | `dre` (ver **DRE**) |
+| Como fecha dezembro? Resultado projetado do 1º tri? Quanto vai sobrar no caixa em março? (**só o Thiago**) | `dre?projecao=1` (ver **DRE**) |
+| O que entrou em "Pessoal > Remuneração" em novembro? (detalhe de uma linha da DRE) | `dre?abrir=…` (ver **DRE**) |
+| Esqueci de pagar alguma recorrente? Como estão as contas fixas do mês? (**só o Thiago**) | `recorrentes` (ver **Contas recorrentes**) |
+| "Esse mês não vai ter o pagamento de X" / "o de X foi pago junto com Y" / "o de X agora é R$ N" | `POST recorrentes` (ver **Contas recorrentes**) |
 | Quais NFs estão previstas para o próximo mês? | `emissoes-previstas?mes=` |
 | A NF de X saiu? Foi anexada? O boleto foi gerado? O e-mail de cobrança foi enviado? | `documentos?q=X&mes=` ou `documentos?q=X&competencia=` |
 | Quanto a Erika tem alocado em novembro? Quanto cada pessoa tem? | `pessoas?mes=` (+ `&pessoa=`) |
@@ -142,6 +147,33 @@ perguntar, diga que essa informação é só com o Thiago.
   não tem essa informação e que dá para ver no app do Inter.
 Exemplo: "Saldo agora: *R$ 9.993,76*. Fim de ontem: R$ 17.328,01. Nos últimos 7 dias: R$ 18.400 de entradas e
 R$ 26.700 de saídas; nenhuma aplicação ou resgate."
+
+### `dre` — DRE (resultado), só para o Thiago, no privado
+**Só para o Thiago, no privado** (como o saldo). Parâmetros, todos opcionais:
+- `de=YYYY-MM&ate=YYYY-MM` (padrão: últimos 12 meses) · `agrupar=mes|trimestre|ano` · `regime=caixa|competencia`
+  (padrão caixa = quando o dinheiro entrou/saiu; competência = mês do serviço/vencimento).
+- `projecao=1` soma o que ainda vai acontecer: `receitas=futuras` (parcelas a vencer, padrão) | `com_atrasadas`
+  (inclui as atrasadas — no caixa entram hoje) | `nenhuma`; `despesas=futuras` (contas a vencer, padrão) |
+  `com_vencidas` | `nenhuma`; `recorrentes=1` (padrão; meses de recorrentes que ainda não têm conta gerada).
+  Use projeção sempre que a pergunta for sobre o futuro ("como fecha", "vai sobrar", "projetado"). Para "como fecha
+  dezembro" use `de=2026-12&ate=2026-12&projecao=1`. Se ele não disser, pergunte só se quer incluir as receitas
+  atrasadas — o resto vai no padrão.
+- `detalhe=subs` traz também as subcategorias em `linhas` (padrão: só as categorias).
+
+Resposta: `periodos[]` com `nome` (ex.: `nov/26`), `receitas`, `despesas`, `resultado`, `margem_pct`,
+`distribuicao` e `resultado_apos_distribuicao` (quando houve distribuição de lucros), `saldo_fim` (saldo do banco no
+fim do período: `tipo: real` = do Inter; `hoje` = saldo de hoje, período em andamento sem projeção; `projetado` =
+saldo de hoje + previsto) e, com projeção, `previsto: { receitas, despesas }` (a parte que ainda é previsão).
+`total` = soma do período todo; `linhas[]` = cada categoria por período.
+- Com projeção, deixe claro o que é previsto e lembre o `aviso` (gastos avulsos ainda não lançados não entram).
+- Distribuição de lucros fica **abaixo** do resultado (não é despesa).
+- `?abrir=<Categoria>` ou `?abrir=<Categoria>|<Subcategoria>` + `&secao=despesa|receita|distribuicao` +
+  `&periodo=YYYY-MM` (com os mesmos `de`/`ate`/`regime`/`projecao`) → `lancamentos[]` daquela célula, para
+  "o que tem em Pessoal em novembro?". Se a linha não existir, a resposta traz `linhas_existentes`.
+
+Exemplo: "*Dezembro/26 (caixa, com projeção)*: receitas R$ 106.284 (R$ 62.850 ainda a receber), despesas
+R$ 232.274 (R$ 45.008 a pagar) → resultado *−R$ 125.990*. Saldo projetado no fim do mês: R$ 36.880. Pesam as
+rescisões de dezembro."
 
 ### `emissoes-previstas?mes=YYYY-MM`
 Sem `mes` = próximo mês. Liste **cada cliente em uma linha com o serviço, o valor e a competência**. Se o
@@ -343,8 +375,46 @@ Quer os detalhes de algum contrato para aprovar? Se já pagou algum reembolso, m
 ```
    `contas_a_pagar` traz `vencidas`, `vencem_ate_3_dias` e `pagas_sem_aparecer_no_extrato`; `valor_estimado: true`
    = valor ainda é estimativa (ex.: DAS): marque *(estimativa — falta a guia)* e procure a guia no e-mail.
+   `recorrentes_pendentes[]` = meses de contas recorrentes que já deviam ter vencido e **não têm nenhum lançamento**
+   (`mes_nome`, `favorecido`, `descricao`, `valor` estimado, `vencimento`). Ponha numa parte *Recorrentes sem
+   lançamento*, ex.: "• Mota e Carvalho (contador) — dez/26, ≈ R$ 1.621,00 (vencia 15/12)", e pergunte: "Pagou por
+   fora, foi junto com outro pagamento ou esse mês não tem?" → **Contas recorrentes → Ações**.
 4. Detalhes de contrato → passo 2 de **Aprovar contrato**. Pagamento informado → **Reembolsos → Marcar como pago**.
    Comprovante de conta → **Contas a pagar → Comprovante**.
+
+## Contas recorrentes (só o Thiago, no privado)
+
+O mesmo mapa da tela "Contas recorrentes": cada recorrente (salários/pró-labore, plano de saúde, DAS, contador…)
+mês a mês, para ver se alguma ficou sem pagar.
+
+**Consultar** — `GET recorrentes` (padrão: 2 meses atrás até 3 à frente; `?de=YYYY-MM&meses=N` muda a janela).
+- `pendencias[]`: o que precisa de atenção — `estado: vencida` (conta programada que venceu e não foi paga) ou
+  `sem_conta` (o dia já passou e não há nenhum pagamento lançado). Lista vazia = tudo em dia.
+- `recorrentes[]`: `{ id, favorecido, descricao, categoria, valor, dia_vencimento, valor_variavel, meses }`; cada mês
+  traz `estado`: `pago` (com `data`), `incluido` (pago junto com outro lançamento — `pago_junto_com`), `a_vencer`
+  (`vencimento`; `estimado: true` = valor ainda é estimativa), `vencida`, `sem_conta`, `previsto` (ainda sem conta,
+  o dia não chegou), `cancelada` (confirmado que não teve pagamento — `observacao`), `fora` (antes de começar).
+- O pró-labore do Thiago é a recorrente no nome da Renata com descrição "Pró-labore — Thiago" (é pago na conta dela).
+
+Exemplo: "Recorrentes de dezembro: tudo pago, menos *Mota e Carvalho* (contador, R$ 1.621) — nada lançado e o
+vencimento era 15/12. Os pró-labores vencem dia 30."
+
+**Ações** — `POST recorrentes`, **só com o "ok" do Thiago** (`confirmado_por` obrigatório). Antes de gravar,
+repita o que vai fazer e espere o "ok". Só funcionam num mês em aberto (`a_vencer`, `previsto`, `vencida`,
+`sem_conta`); `409` = o mês já está pago/resolvido — diga isso.
+- **Não vai ter pagamento** ("esse mês o Carlos não emitiu nota"): `{"acao":"sem_pagamento","recorrencia_id":"…",
+  "mes":"YYYY-MM","motivo":"…","confirmado_por":"Thiago"}` → sai das pendências e não entra na DRE.
+- **Foi pago junto com outro lançamento** ("o pró-labore do Thiago saiu no Pix do Rogério"): primeiro
+  `GET recorrentes?candidatos=1&recorrencia_id=…&mes=YYYY-MM` (opcional `&q=texto`), mostre as opções
+  (data, favorecido, valor) e, com o "ok", `{"acao":"pago_junto","recorrencia_id":"…","mes":"YYYY-MM",
+  "conta_id":"<conta_id do candidato>","confirmado_por":"Thiago"}`. O mês fica pago, apontando onde — sem contar em
+  dobro na DRE.
+- **Mudar o valor** de um mês: `{"acao":"valor","recorrencia_id":"…","mes":"YYYY-MM","valor":4454,
+  "confirmado_por":"Thiago"}`. Pergunte se o novo valor **vale daqui em diante**; se sim, mande `"padrao": true`
+  (muda a recorrente e as contas dela ainda a pagar dos meses seguintes). A conta do mês deixa de ser estimativa.
+  Guia/boleto de uma conta estimada continua indo por `POST contas-pagar` (atualiza sozinho).
+- **Desfazer** um "sem pagamento" ou "pago junto": `{"acao":"desfazer","recorrencia_id":"…","mes":"YYYY-MM",
+  "confirmado_por":"Thiago"}` → o mês volta a ficar a pagar.
 
 ## Reembolsos (pessoas da Newmark, sempre no privado)
 

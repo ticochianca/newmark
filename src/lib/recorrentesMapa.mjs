@@ -19,6 +19,8 @@ export function somaMes(mes, n) {
   return d.toISOString().slice(0, 7);
 }
 export const listarMeses = (de, n) => Array.from({ length: n }, (_, i) => somaMes(de, i));
+const NOMES_MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+export const rotuloMes = (m) => `${NOMES_MES[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}`;
 
 // Mesmo favorecido? Documento decide quando os dois têm; senão, alguma palavra do nome da recorrente no da conta
 export function mesmoFavorecido(rec, conta) {

@@ -6,19 +6,13 @@ import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import { IconeLapis } from '@/components/Icones';
 import { lerValor } from '@/components/PlanoContasUI';
-import { aplicarValorPadrao } from '@/lib/recorrentesAcoes';
-import { montarMapa, listarMeses, somaMes, mesDe, candidatosPagoJunto } from '@/lib/recorrentesMapa.mjs';
+import { salvarValorMes, dispensarMes, vincularPagoJunto, desfazerMes, descLancamento as descLanc, ESTADOS_ABERTOS as DISPENSAVEIS, ESTADOS_DESFAZIVEIS as DESFAZIVEIS } from '@/lib/recorrentesAcoes';
+import { montarMapa, listarMeses, somaMes, mesDe, candidatosPagoJunto, rotuloMes } from '@/lib/recorrentesMapa.mjs';
 
 const N_MESES = 6;
-const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-const rotuloMes = (m) => `${MESES[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}`;
 const dm = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
 const brl = (v) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-// Estados em que dá para mudar o valor, dizer "não vai ter pagamento" ou "foi pago junto com outro lançamento"
-const DISPENSAVEIS = ['sem_conta', 'vencida', 'a_vencer', 'previsto'];
-const DESFAZIVEIS = ['cancelada', 'incluido'];
-const descLanc = (c) => (c ? `${c.favorecido}${c.descricao ? ` · ${c.descricao}` : ''} — ${dm(c.data_pagamento || c.vencimento)}, R$ ${brl(c.valor_pago ?? c.valor)}` : 'lançamento apagado');
 
 function visual(c) {
   switch (c.estado) {
@@ -71,90 +65,26 @@ export default function RecorrentesMapa({ recorrentes, contas, rateios, plano, h
   const cols = meses.length + 1;
   const abrir = (rec, mes, cel) => setAcao({ rec, mes, cel, motivo: '', valor: brl(cel.valor ?? rec.valor), padrao: false, busca: '', junto: '' });
 
-  // Muda o valor do mês (a conta Programada, ou cria a conta se ainda não existe). Com "daqui em diante", muda também
-  // o valor da recorrente e das contas dela ainda a pagar dos meses seguintes.
-  const salvarValor = async () => {
-    const { rec, mes, cel, padrao } = acao;
+  // Ações do mês (regras em src/lib/recorrentesAcoes.js, as mesmas do Teco)
+  const executar = async (fn) => {
+    setGravando(true);
+    const erro = await fn();
+    setGravando(false);
+    if (erro) return alert(/pago_em_conta_id/.test(erro.message) ? 'Falta rodar a migration_pago_em_conta.sql no Supabase.' : 'Erro: ' + erro.message);
+    setAcao(null);
+    onMudou?.();
+  };
+  const salvarValor = () => {
     const valor = Math.round(lerValor(acao.valor) * 100) / 100;
     if (!(valor > 0)) return alert('Informe um valor maior que zero.');
-    setGravando(true);
-    const agora = new Date().toISOString();
-    const res = [];
-    if (cel.conta) {
-      // valor confirmado para o mês: deixa de ser estimativa
-      res.push(await supabase.from('contas_pagar').update({ valor, valor_estimado: false, updated_at: agora }).eq('id', cel.conta.id));
-    } else {
-      res.push(await supabase.from('contas_pagar').insert({
-        favorecido: rec.favorecido, favorecido_doc: rec.favorecido_doc || null, descricao: rec.descricao || null,
-        valor, valor_estimado: false, vencimento: cel.vencimento, forma: rec.forma, pix_chave: rec.pix_chave || null,
-        status: 'Programado', recorrencia_id: rec.id, origem: 'recorrencia', categoria_id: rec.categoria_id || null,
-      }));
-    }
-    if (padrao) res.push({ error: await aplicarValorPadrao(supabase, rec.id, valor, `${mes}-01`) });
-    setGravando(false);
-    const erro = res.find(r => r.error)?.error;
-    if (erro) return alert('Erro: ' + erro.message);
-    setAcao(null);
-    onMudou?.();
+    return executar(() => salvarValorMes(supabase, { ...acao, valor }));
   };
-
-  // "Não vai ter pagamento": a conta do mês fica Cancelada (se não existe, cria já cancelada). Assim sai das
-  // pendências, não entra na DRE e a sincronização não gera esse mês de novo.
-  const dispensar = async () => {
-    const { rec, mes, cel, motivo } = acao;
-    const obs = `Sem pagamento em ${rotuloMes(mes)}${motivo.trim() ? `: ${motivo.trim()}` : ''}`;
-    setGravando(true);
-    const agora = new Date().toISOString();
-    const { error } = cel.conta
-      ? await supabase.from('contas_pagar').update({
-        status: 'Cancelado', observacao: [cel.conta.observacao, obs].filter(Boolean).join(' · '), updated_at: agora,
-      }).eq('id', cel.conta.id)
-      : await supabase.from('contas_pagar').insert({
-        favorecido: rec.favorecido, favorecido_doc: rec.favorecido_doc || null, descricao: rec.descricao || null,
-        valor: Number(rec.valor), valor_estimado: !!rec.valor_variavel, vencimento: cel.vencimento, forma: rec.forma,
-        pix_chave: rec.pix_chave || null, status: 'Cancelado', recorrencia_id: rec.id, origem: 'recorrencia',
-        categoria_id: rec.categoria_id || null, observacao: obs,
-      });
-    setGravando(false);
-    if (error) return alert('Erro: ' + error.message);
-    setAcao(null);
-    onMudou?.();
-  };
-  // Desfazer: a conta volta a Programada (e, se o mês já passou, aparece de novo como pendência)
-  const desfazer = async () => {
-    const { cel } = acao;
-    setGravando(true);
-    const obs = String(cel.conta.observacao || '').split(' · ').filter(t => !t.startsWith('Sem pagamento em ') && !t.startsWith('Pago junto com ')).join(' · ') || null;
-    const campos = { status: 'Programado', observacao: obs, updated_at: new Date().toISOString() };
-    if (cel.conta.pago_em_conta_id) campos.pago_em_conta_id = null;
-    const { error } = await supabase.from('contas_pagar').update(campos).eq('id', cel.conta.id);
-    setGravando(false);
-    if (error) return alert('Erro: ' + error.message);
-    setAcao(null);
-    onMudou?.();
-  };
-  // "Pago junto com outro lançamento": a conta do mês fica Cancelada apontando para o lançamento (pago_em_conta_id) —
-  // não conta em dobro na DRE e o mapa mostra como pago, dizendo onde.
-  const vincular = async () => {
-    const { rec, mes, cel, junto } = acao;
-    const alvo = contas.find(c => c.id === junto);
+  const dispensar = () => executar(() => dispensarMes(supabase, acao));
+  const desfazer = () => executar(() => desfazerMes(supabase, acao));
+  const vincular = () => {
+    const alvo = contas.find(c => c.id === acao.junto);
     if (!alvo) return alert('Escolha o lançamento.');
-    const obs = `Pago junto com ${descLanc(alvo)}`;
-    setGravando(true);
-    const agora = new Date().toISOString();
-    const { error } = cel.conta
-      ? await supabase.from('contas_pagar').update({
-        status: 'Cancelado', pago_em_conta_id: alvo.id, observacao: [cel.conta.observacao, obs].filter(Boolean).join(' · '), updated_at: agora,
-      }).eq('id', cel.conta.id)
-      : await supabase.from('contas_pagar').insert({
-        favorecido: rec.favorecido, favorecido_doc: rec.favorecido_doc || null, descricao: rec.descricao || null,
-        valor: Number(rec.valor), valor_estimado: false, vencimento: cel.vencimento, forma: rec.forma, pix_chave: rec.pix_chave || null,
-        status: 'Cancelado', pago_em_conta_id: alvo.id, recorrencia_id: rec.id, origem: 'recorrencia', categoria_id: rec.categoria_id || null, observacao: obs,
-      });
-    setGravando(false);
-    if (error) return alert(/pago_em_conta_id/.test(error.message) ? 'Falta rodar a migration_pago_em_conta.sql no Supabase.' : 'Erro: ' + error.message);
-    setAcao(null);
-    onMudou?.();
+    return executar(() => vincularPagoJunto(supabase, { ...acao, alvo }));
   };
   const candidatos = acao && DISPENSAVEIS.includes(acao.cel.estado)
     ? candidatosPagoJunto(acao.rec, acao.mes, contas, { rateios: rateios || {}, busca: acao.busca })
