@@ -10,8 +10,10 @@
 // incluído) entra hoje; o resto, no vencimento. Na competência, no mês de referência.
 
 const arred = (v) => Math.round(v * 100) / 100;
-export const GRUPO_CONTRATOS = 'Contratos';
-export const GRUPO_AVULSOS = 'Serviços avulsos';
+// Receitas: partido fixo (contratos recorrentes) × extras (projetos fechados — por etapas ou parcelados — e avulsos)
+export const GRUPO_PARTIDO_FIXO = 'Partido Fixo';
+export const GRUPO_EXTRAS = 'Extras';
+export const grupoReceitaContrato = (contrato) => (contrato?.tipo_cobranca === 'partido_fixo' ? GRUPO_PARTIDO_FIXO : GRUPO_EXTRAS);
 export const GRUPO_RETENCOES = 'Retenções na fonte (ISS)';
 export const GRUPO_SEM_CATEGORIA = 'Sem categoria';
 export const GRUPO_NAO_CLASSIFICADAS = 'Saídas não classificadas (extrato)';
@@ -101,14 +103,14 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
     const atrasada = previsto && p.data_vencimento < hoje;
     const desc = `${cliente(p)} — ${p.contratos?.titulo || 'contrato'}${p.numero ? ` #${p.numero}` : ''}${atrasada ? ` (atrasada, venceu ${p.data_vencimento.split('-').reverse().join('/')})` : ''}`;
     const extra = previsto ? { previsto: true } : {};
-    out.push({ secao: 'receita', grupo: GRUPO_CONTRATOS, sub: cliente(p), data, valor: Number(p.valor) || 0, descricao: desc, origem: 'parcela', id: p.id, ...extra });
+    out.push({ secao: 'receita', grupo: grupoReceitaContrato(p.contratos), sub: cliente(p), data, valor: Number(p.valor) || 0, descricao: desc, origem: 'parcela', id: p.id, ...extra });
     const ret = Number(p.retencao_issqn) || 0;
     if (ret > 0) out.push({ secao: 'receita', grupo: GRUPO_RETENCOES, sub: cliente(p), data, valor: -ret, descricao: `ISS retido — ${desc}`, origem: 'parcela', id: p.id, ...extra });
   }
 
   for (const a of avulsos) {
     if (!a.data) continue;
-    out.push({ secao: 'receita', grupo: GRUPO_AVULSOS, sub: a.observacao || 'Avulso', data: a.data, valor: Number(a.valor) || 0, descricao: [a.pagador, a.observacao].filter(Boolean).join(' — '), origem: 'avulso' });
+    out.push({ secao: 'receita', grupo: GRUPO_EXTRAS, sub: a.observacao ? `Avulso · ${a.observacao}` : 'Avulso', data: a.data, valor: Number(a.valor) || 0, descricao: [a.pagador, a.observacao].filter(Boolean).join(' — '), origem: 'avulso' });
   }
 
   const catPorId = Object.fromEntries(plano.map(c => [c.id, c]));
@@ -326,7 +328,7 @@ export function montarDre(lancamentos, { periodos, agrupar = 'mes', ordemGrupos 
     }
     return s;
   };
-  const rec = secao('receita', 'Receitas', [GRUPO_CONTRATOS, GRUPO_AVULSOS, GRUPO_RETENCOES]);
+  const rec = secao('receita', 'Receitas', [GRUPO_PARTIDO_FIXO, GRUPO_EXTRAS, GRUPO_RETENCOES]);
   const desp = secao('despesa', 'Despesas', [...ordemGrupos, GRUPO_SEM_CATEGORIA, GRUPO_NAO_CLASSIFICADAS]);
   const temPrev = (p, ...ss) => ss.some(x => x.previstos[p]);
   const res = {

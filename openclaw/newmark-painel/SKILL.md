@@ -174,6 +174,8 @@ Resposta: `periodos[]` com `nome` (ex.: `nov/26`), `receitas`, `despesas`, `resu
 fim do período: `tipo: real` = do Inter; `hoje` = saldo de hoje, período em andamento sem projeção; `projetado` =
 saldo de hoje + previsto) e, com projeção, `previsto: { receitas, despesas }` (a parte que ainda é previsão).
 `total` = soma do período todo; `linhas[]` = cada categoria por período.
+Receitas: *Partido Fixo* (contratos recorrentes), *Extras* (projetos por etapas ou parcelados e recebimentos
+avulsos) e *Retenções na fonte (ISS)*; em cada uma, as subcategorias são os clientes.
 - Com projeção, deixe claro o que é previsto e lembre o `aviso` (gastos avulsos ainda não lançados não entram).
 - Distribuição de lucros fica **abaixo** do resultado (não é despesa).
 - `?abrir=<Categoria>` ou `?abrir=<Categoria>|<Subcategoria>` + `&secao=despesa|receita|distribuicao` +

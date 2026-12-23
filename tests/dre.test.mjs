@@ -272,3 +272,15 @@ test('célula Total só traz os períodos mostrados', async () => {
   assert.equal(lancamentosDaCelula(l, { id: 'despesa|A' }, null, 'mes', ['2026-03']).length, 1);
   assert.equal(lancamentosDaCelula(l, { id: 'despesa|A' }, null, 'mes').length, 2);
 });
+
+test('receitas: Partido Fixo × Extras (projetos e avulsos)', async () => {
+  const { lancamentosDre } = await import('../src/lib/dre.mjs');
+  const parcelas = [
+    { id: 'p1', status: 'Paga', valor: 100, data_pagamento: '2026-11-10', data_vencimento: '2026-11-10', contratos: { titulo: 'Consultoria', tipo_cobranca: 'partido_fixo', clientes: { apelido: 'Vais' } } },
+    { id: 'p2', status: 'Paga', valor: 200, data_pagamento: '2026-11-12', data_vencimento: '2026-11-12', contratos: { titulo: 'BI', tipo_cobranca: 'etapas', clientes: { apelido: 'VL' } } },
+    { id: 'p3', status: 'Paga', valor: 300, data_pagamento: '2026-11-15', data_vencimento: '2026-11-15', contratos: { titulo: 'Governança', tipo_cobranca: 'mensal', clientes: { apelido: 'Cambrige' } } },
+  ];
+  const avulsos = [{ data: '2026-11-20', valor: 50, pagador: 'Fulano', observacao: 'Palestra' }];
+  const l = lancamentosDre({ parcelas, avulsos, regime: 'caixa' });
+  assert.deepEqual(l.map(x => [x.grupo, x.sub]), [['Partido Fixo', 'Vais'], ['Extras', 'VL'], ['Extras', 'Cambrige'], ['Extras', 'Avulso · Palestra']]);
+});
