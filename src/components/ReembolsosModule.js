@@ -14,7 +14,14 @@ const STATUS_COLORS = {
 };
 
 const fmt = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const fmtDate = (d) => d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '—';
+// Aceita data (YYYY-MM-DD) ou data e hora (created_at, timestamptz) — esta no fuso de Recife
+const fmtDate = (d) => {
+  if (!d) return '—';
+  const s = String(d);
+  return s.length > 10
+    ? new Date(s).toLocaleDateString('pt-BR', { timeZone: 'America/Recife' })
+    : new Date(s + 'T12:00:00').toLocaleDateString('pt-BR');
+};
 
 function diasUteisDesde(dataStr) {
   if (!dataStr) return null;
