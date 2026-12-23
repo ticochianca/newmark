@@ -126,7 +126,7 @@ export async function listarExtrato({ dataInicio, dataFim, tipoOperacao }) {
     for (const [a, b] of janelas) itens.push(...await comEspera(() => listarExtratoJanela({ dataInicio: a, dataFim: b, tipoOperacao })));
     return itens;
   }
-  return listarExtratoJanela({ dataInicio, dataFim, tipoOperacao });
+  return comEspera(() => listarExtratoJanela({ dataInicio, dataFim, tipoOperacao }));
 }
 
 async function listarExtratoJanela({ dataInicio, dataFim, tipoOperacao }) {
