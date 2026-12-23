@@ -183,10 +183,12 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
 //   ate_dia_10:   o que vence até o dia 10 é do mês anterior (salário e PJ pagos no começo do mês seguinte)
 //   mes_anterior: sempre do mês anterior (guias calculadas sobre a folha/faturamento do mês anterior)
 //   fim_trimestre_anterior: último mês do trimestre anterior (variável trimestral pago em jan/abr/jul/out)
+//   fim_semestre_anterior: último mês do semestre anterior (distribuição de lucros semestral, paga em jan/jul)
 export const REGRAS_COMPETENCIA = {
   'Pessoal|Remuneração': 'ate_dia_10',
   'Pessoal|Equipe (PJ)': 'ate_dia_10',
   'Pessoal|Variável': 'fim_trimestre_anterior',
+  'Distribuição de lucros|Distribuição de lucros': 'fim_semestre_anterior',
   'Pessoal|Encargos (FGTS, INSS, IRRF)': 'mes_anterior',
   'Impostos|Simples Nacional (DAS)': 'mes_anterior',
 };
@@ -202,10 +204,11 @@ export function competenciaDespesa(venc, cat, mesInformado) {
   else {
     const regra = cat && REGRAS_COMPETENCIA[`${cat.grupo}|${cat.nome}`];
     if (regra === 'mes_anterior' || (regra === 'ate_dia_10' && Number(venc.slice(8, 10)) <= 10)) mes = mesAnterior(mes);
-    else if (regra === 'fim_trimestre_anterior') {
+    else if (regra === 'fim_trimestre_anterior' || regra === 'fim_semestre_anterior') {
+      const meses = regra === 'fim_trimestre_anterior' ? 3 : 6;
       const [a, m] = mes.split('-').map(Number);
-      const inicioTri = Math.floor((m - 1) / 3) * 3 + 1; // 1, 4, 7 ou 10
-      mes = mesAnterior(`${a}-${String(inicioTri).padStart(2, '0')}`);
+      const inicio = Math.floor((m - 1) / meses) * meses + 1; // trimestre: 1, 4, 7, 10; semestre: 1, 7
+      mes = mesAnterior(`${a}-${String(inicio).padStart(2, '0')}`);
     }
   }
   return mes === venc.slice(0, 7) ? venc : vencimentoNoMes(Number(venc.slice(8, 10)), mes);

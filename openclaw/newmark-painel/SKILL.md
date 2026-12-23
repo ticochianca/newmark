@@ -154,7 +154,7 @@ R$ 26.700 de saídas; nenhuma aplicação ou resgate."
 - `de=YYYY-MM&ate=YYYY-MM` (padrão: últimos 12 meses) · `agrupar=mes|trimestre|semestre|ano` · `regime=caixa|competencia`
   (padrão caixa = quando o dinheiro entrou/saiu; competência = mês a que se refere: receitas pelo mês do serviço; despesas
   pelo mês informado na conta ou, sem ele, pelo vencimento — Remuneração e Equipe (PJ) pagas até o dia 10 contam no mês
-  anterior; DAS e encargos (FGTS, INSS, IRRF), sempre no mês anterior; Variável, no último mês do trimestre anterior). Nos lançamentos, "ref. abr/26, vence 04/05/2026" =
+  anterior; DAS e encargos (FGTS, INSS, IRRF), sempre no mês anterior; Variável, no último mês do trimestre anterior; distribuição de lucros, no último mês do semestre anterior). Nos lançamentos, "ref. abr/26, vence 04/05/2026" =
   despesa que caiu no mês de referência.
 - `projecao=1` soma o que ainda vai acontecer: `receitas=futuras` (parcelas a vencer, padrão) | `com_atrasadas`
   (inclui as atrasadas — no caixa entram hoje) | `nenhuma`; `despesas=futuras` (contas a vencer, padrão) |

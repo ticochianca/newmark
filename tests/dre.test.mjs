@@ -234,3 +234,13 @@ test('competência: variável trimestral vai para o último mês do trimestre an
   assert.equal(competenciaDespesa('2026-10-13', v), '2026-09-13');
   assert.equal(competenciaDespesa('2026-05-31', v), '2026-03-31');
 });
+
+test('competência: distribuição de lucros semestral vai para o último mês do semestre anterior', async () => {
+  const { competenciaDespesa, lancamentosDre } = await import('../src/lib/dre.mjs');
+  const d = { grupo: 'Distribuição de lucros', nome: 'Distribuição de lucros' };
+  assert.equal(competenciaDespesa('2026-01-26', d), '2025-12-26');
+  assert.equal(competenciaDespesa('2026-07-10', d), '2026-06-10');
+  assert.equal(competenciaDespesa('2026-12-31', d), '2026-06-30');
+  const l = lancamentosDre({ plano: [{ id: 'x', ...d }], contas: [{ id: 'c', status: 'Conciliado', valor: 50, vencimento: '2026-07-11', data_pagamento: '2026-07-11', categoria_id: 'x' }], regime: 'competencia' });
+  assert.deepEqual([l[0].secao, l[0].data], ['distribuicao', '2026-06-11']);
+});

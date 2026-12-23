@@ -296,7 +296,7 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
       <p className="dre-nota">
         {regime === 'caixa'
           ? 'Regime de caixa: receitas pela data de pagamento das parcelas (e recebimentos avulsos); despesas pelas contas pagas/conciliadas, na data do pagamento.'
-          : 'Competência: receitas no mês de referência do serviço; despesas no mês a que se referem — o mês informado na conta ou, sem ele, o vencimento, com estas regras: Remuneração e Equipe (PJ) pagas até o dia 10 contam no mês anterior; DAS e encargos (FGTS, INSS, IRRF), sempre no mês anterior; Variável (trimestral), no último mês do trimestre anterior.'}
+          : 'Competência: receitas no mês de referência do serviço; despesas no mês a que se referem — o mês informado na conta ou, sem ele, o vencimento, com estas regras: Remuneração e Equipe (PJ) pagas até o dia 10 contam no mês anterior; DAS e encargos (FGTS, INSS, IRRF), sempre no mês anterior; Variável (trimestral), no último mês do trimestre anterior; distribuição de lucros (semestral), no último mês do semestre anterior.'}
         {projetar && (regime === 'caixa'
           ? ' Projeção: o que vence daqui em diante entra no vencimento; atrasados (se incluídos) entram hoje.'
           : ' Projeção: o que ainda não foi pago/recebido entra no mês de referência.')}
