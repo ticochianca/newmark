@@ -1,4 +1,4 @@
-// Comissões de prospecção em duas origens, lidas num formato só (tela Reembolsos, Teco, lembrete diário e MCP):
+// Comissões de captação em duas origens, lidas num formato só (tela Reembolsos, Teco, lembrete diário e MCP):
 //   • "contrato": a comissão única antiga, guardada no próprio contrato (contratos.prospeccao_*)
 //   • "parcela":  comissões geradas por regra a cada parcela paga (prospeccao_comissoes; ver migration_prospeccao_regras.sql)
 
@@ -40,7 +40,7 @@ export function comissoesUnificadas({ contratos = [], geradas = [], nomePorId = 
       cliente: clienteDe(k),
       titulo: k.titulo || null,
       detalhe: null,
-      descricao: `Prospecção ${clienteDe(k)}${k.titulo ? ` (${k.titulo})` : ''}`,
+      descricao: `Captação ${clienteDe(k)}${k.titulo ? ` (${k.titulo})` : ''}`,
       valor: Number(k.prospeccao_valor) || 0,
       status: k.prospeccao_status || 'Pendente',
       data: k.prospeccao_data || null,
@@ -57,7 +57,7 @@ export function comissoesUnificadas({ contratos = [], geradas = [], nomePorId = 
       cliente: clienteDe(c.contratos),
       titulo: c.contratos?.titulo || null,
       detalhe: c.descricao || null,
-      descricao: `Prospecção ${clienteDe(c.contratos)}${c.descricao ? ` — ${c.descricao}` : ''}`,
+      descricao: `Captação ${clienteDe(c.contratos)}${c.descricao ? ` — ${c.descricao}` : ''}`,
       valor: Number(c.valor) || 0,
       status: c.status || 'Pendente',
       data: c.data || null,

@@ -1,4 +1,4 @@
-// Ao marcar um reembolso ou comissão de prospecção como pago: procura o pagamento já lançado (conta a pagar paga,
+// Ao marcar um reembolso ou comissão de captação como pago: procura o pagamento já lançado (conta a pagar paga,
 // normalmente o Pix que veio do extrato) para a mesma pessoa, com valor que bate, depois do pedido.
 // Usado pela tela de Reembolsos e pelo Teco (/api/agente/reembolsos). Funções puras — testes em tests/reembolsoPagamento.test.mjs.
 
@@ -9,7 +9,7 @@ const palavras = (s) => norm(s).split(/[^a-z0-9]+/).filter(p => p.length > 2 && 
 const dias = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
 
 // Categoria do plano onde o pagamento deve ficar
-export const CATEGORIA_DO_TIPO = { reembolso: 'Reembolsos', comissao: 'Prospecção', prospeccao: 'Prospecção' };
+export const CATEGORIA_DO_TIPO = { reembolso: 'Reembolsos', comissao: 'Captação', prospeccao: 'Captação' };
 
 // "Renata Chianca" (painel) × "Renata Domingos De Lira Chianca" (banco): mesmo primeiro nome e, se a pessoa tiver
 // sobrenome no painel, algum sobrenome em comum
@@ -21,11 +21,11 @@ export function mesmaPessoa(nomePessoa, favorecido) {
 
 // item: { tipo: 'reembolso'|'comissao'|'prospeccao', pessoa, valor, desde (data do pedido/comissão) }
 // vinculos: { conta_id: 'descrição do que já está ligado a ela' }
-// categoriasAlvo: ids de Reembolsos/Prospecção — pagamento de valor diferente só entra se estiver sem categoria, numa
-// delas ou falar de reembolso/prospecção na descrição (senão salário da mesma pessoa vira candidato)
+// categoriasAlvo: ids de Reembolsos/Captação — pagamento de valor diferente só entra se estiver sem categoria, numa
+// delas ou falar de reembolso/captação na descrição (senão salário da mesma pessoa vira candidato)
 // → [{ conta, relacao: 'exato'|'bruto'|'maior'|'menor', data, ja_ligada? }] — os mais prováveis primeiro
 export function candidatosPagamento(item, contas, { hoje, vinculos = {}, categoriasAlvo = null, folgaDias = 15, limite = 6 } = {}) {
-  const pareceDoTipo = (c) => !categoriasAlvo || !c.categoria_id || categoriasAlvo.has(c.categoria_id) || /reembols|prospec|comiss/i.test(norm(`${c.descricao} ${c.observacao}`));
+  const pareceDoTipo = (c) => !categoriasAlvo || !c.categoria_id || categoriasAlvo.has(c.categoria_id) || /reembols|prospec|capta|comiss/i.test(norm(`${c.descricao} ${c.observacao}`));
   const v = Number(item.valor) || 0;
   const desde = item.desde ? String(item.desde).slice(0, 10) : null;
   const ordem = { exato: 0, bruto: 1, maior: 2, menor: 3 };

@@ -1,6 +1,6 @@
 // GET /api/agente/lembrete-diario
 // O que está esperando o Thiago, para o lembrete diário do Teco: contratos aguardando aprovação e
-// reembolsos/comissões de prospecção pendentes e contas a pagar (vencidas, vencendo em até 3 dias e pagas há
+// reembolsos/comissões de captação pendentes e contas a pagar (vencidas, vencendo em até 3 dias e pagas há
 // mais de 5 dias sem aparecer no extrato) e meses de recorrentes sem nenhum lançamento (últimos 3 meses).
 // "nada_pendente: true" → o Teco não manda mensagem.
 import { supabaseAdmin, verificarChave, nomeCliente } from '@/lib/agenteApi';
@@ -58,7 +58,7 @@ export async function GET(request) {
     })),
     ...pros.map(c => ({
       tipo: 'comissao_prospeccao', ...(c.origem === 'parcela' ? { comissao_id: c.id } : {}), contrato_id: c.contrato_id, pessoa: c.pessoa,
-      descricao: `Prospecção ${c.cliente}${c.titulo ? ` (${c.titulo})` : ''}${c.detalhe ? ` — ${c.detalhe}` : ''}`, valor: c.valor,
+      descricao: `Captação ${c.cliente}${c.titulo ? ` (${c.titulo})` : ''}${c.detalhe ? ` — ${c.detalhe}` : ''}`, valor: c.valor,
       dias_esperando: diasDesde(c.data),
     })),
   ];

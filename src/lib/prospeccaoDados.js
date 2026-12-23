@@ -1,4 +1,4 @@
-// Leitura das comissões de prospecção no servidor (service role), nas duas origens, já no formato único de
+// Leitura das comissões de captação no servidor (service role), nas duas origens, já no formato único de
 // src/lib/prospeccao.mjs. Se migration_prospeccao_regras.sql ainda não rodou, segue só com a comissão do contrato.
 import { comissoesUnificadas } from '@/lib/prospeccao.mjs';
 

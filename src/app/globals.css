@@ -1017,7 +1017,7 @@ kbd { font: 600 11px var(--font-main); border: 1px solid var(--border-strong); b
 .rateio-inline { margin-top: 10px; padding: 12px 12px 4px; border: 1px solid var(--border); border-radius: 8px; background-color: var(--bg-subtle); display: flex; flex-direction: column; gap: 4px; }
 .rateio-inline > div:last-child { padding-bottom: 8px; }
 
-/* Regras de prospecção (Reembolsos) */
+/* Regras de captação (Reembolsos) */
 .regras-lista { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
 .regra-item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .regra-item.inativa { opacity: 0.6; }

@@ -57,7 +57,7 @@ export default function ContratosModule() {
   const [etapasForm, setEtapasForm] = useState([]);
   const [percentualRetencao, setPercentualRetencao] = useState('0');
   
-  // Prospecção State
+  // Captação State
   const [prospeccaoUsuarioId, setProspeccaoUsuarioId] = useState('');
   const [prospeccaoValor, setProspeccaoValor] = useState('');
   const [prospeccaoData, setProspeccaoData] = useState('');
@@ -426,7 +426,7 @@ export default function ContratosModule() {
       .eq('id', contrato.id);
       
     if (error) {
-      alert("Erro ao atualizar status da prospecção: " + error.message);
+      alert("Erro ao atualizar status da captação: " + error.message);
     } else {
       setEditModalState({ ...editModalState, contrato: { ...contrato, prospeccao_status: novoStatus } });
       fetchData(); 
@@ -1030,9 +1030,9 @@ export default function ContratosModule() {
 
               <hr style={{border: 0, borderTop: '1px solid var(--border)', margin: '24px 0'}} />
 
-              <h3 style={{marginBottom: '16px', fontSize: '16px', color: 'var(--secondary)'}}>3. Prospecção</h3>
+              <h3 style={{marginBottom: '16px', fontSize: '16px', color: 'var(--secondary)'}}>3. Captação</h3>
               <div className="form-group">
-                <label>Haverá pagamento de prospecção?</label>
+                <label>Haverá pagamento de captação?</label>
                 <select className="form-control" value={temProspeccao} onChange={e => setTemProspeccao(e.target.value)}>
                   <option value="nao">Não</option>
                   <option value="sim">Sim</option>
@@ -1146,7 +1146,7 @@ export default function ContratosModule() {
                     <div>
                       <h4 style={{fontSize: '14px', color: '#b45309', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px'}}>
                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v4"></path><path d="M12 16h.01"></path></svg>
-                        Comissão de Prospecção
+                        Comissão de Captação
                       </h4>
                       <p style={{margin: '0 0 4px 0', fontSize: '13px', color: '#92400e'}}>
                         <strong>Favorecido:</strong> {usuarios.find(u => u.id === editModalState.contrato?.prospeccao_usuario_id)?.nome || 'Não definido'}

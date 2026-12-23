@@ -1,4 +1,4 @@
-// Marcar reembolso / comissão de prospecção como pago, ligando (opcionalmente) ao pagamento já lançado em contas a
+// Marcar reembolso / comissão de captação como pago, ligando (opcionalmente) ao pagamento já lançado em contas a
 // pagar. Usado pela tela de Reembolsos (sessão do admin) e pelo Teco (service role). Devolve o erro ou null.
 import { CATEGORIA_DO_TIPO } from '@/lib/reembolsoPagamento.mjs';
 
@@ -14,14 +14,14 @@ export async function carregarVinculos(supabase) {
     supabase.from('contratos').select('prospeccao_conta_id, titulo, clientes(apelido, nome)').not('prospeccao_conta_id', 'is', null),
   ]);
   (r.data || []).forEach(x => { out[x.conta_pagar_id] = `Reembolso ${x.usuario_nome || ''}: ${x.descricao}`; });
-  (c.data || []).forEach(x => { out[x.conta_pagar_id] = `Comissão de prospecção: ${x.descricao || ''}`; });
-  (k.data || []).forEach(x => { out[x.prospeccao_conta_id] = `Prospecção ${x.clientes?.apelido || x.clientes?.nome || ''} (${x.titulo})`; });
+  (c.data || []).forEach(x => { out[x.conta_pagar_id] = `Comissão de captação: ${x.descricao || ''}`; });
+  (k.data || []).forEach(x => { out[x.prospeccao_conta_id] = `Captação ${x.clientes?.apelido || x.clientes?.nome || ''} (${x.titulo})`; });
   return out;
 }
 
 // item: { tipo: 'reembolso'|'comissao'|'prospeccao', id (do reembolso, da comissão ou do contrato), descricao,
 //         observacao (atual) }
-// conta (opcional): a conta a pagar onde o pagamento já está; ajustarCategoria: põe a conta em Reembolsos/Prospecção
+// conta (opcional): a conta a pagar onde o pagamento já está; ajustarCategoria: põe a conta em Reembolsos/Captação
 export async function marcarPago(supabase, { item, data, observacao, conta = null, ajustarCategoria = false, plano = [] }) {
   const obs = juntar(item.observacao, observacao);
   const tabela = { reembolso: 'reembolsos', comissao: 'prospeccao_comissoes', prospeccao: 'contratos' }[item.tipo];

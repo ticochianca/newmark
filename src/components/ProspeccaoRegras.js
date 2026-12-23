@@ -1,6 +1,6 @@
 "use client";
 
-// Regras de comissão de prospecção (tela Reembolsos, quem pode alterar). Uma regra diz: neste contrato, a cada parcela
+// Regras de comissão de captação (tela Reembolsos, quem pode alterar). Uma regra diz: neste contrato, a cada parcela
 // paga, lançar para tal pessoa X% da parcela como comissão pendente. O lançamento é feito pelo banco (trigger em
 // parcelas; migration_prospeccao_regras.sql). Ao criar, dá para lançar também as parcelas que já estavam pagas.
 import { useEffect, useMemo, useState } from 'react';
@@ -103,7 +103,7 @@ export default function ModalRegrasProspeccao({ onClose, onChanged }) {
   return (
     <div className="modal-overlay active" onClick={onClose}>
       <div className="modal" style={{ width: '760px' }} onClick={e => e.stopPropagation()}>
-        <div className="modal-header"><h2>Regras de prospecção</h2><button type="button" className="close-modal" aria-label="Fechar" onClick={onClose}>×</button></div>
+        <div className="modal-header"><h2>Regras de captação</h2><button type="button" className="close-modal" aria-label="Fechar" onClick={onClose}>×</button></div>
         <div className="modal-body">
           {falta ? (
             <p className="sub-text">Para criar regras, rode <strong>migration_prospeccao_regras.sql</strong> no SQL Editor do Supabase e abra de novo.</p>

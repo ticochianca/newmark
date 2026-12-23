@@ -70,7 +70,7 @@ test('nfs_nao_inseridas: sem NF, não paga/congelada, contrato ativo, fora do co
   assert.equal(venc.obs, 'aguardando confirmação para emitir');
 });
 
-test('reembolsos_pendentes: só pendentes, comissões de prospecção, filtro por solicitante, ordem', () => {
+test('reembolsos_pendentes: só pendentes, comissões de captação, filtro por solicitante, ordem', () => {
   const r = itensReembolso({
     reembolsos: [
       { id: 55, descricao: 'Uber reunião cliente Z', usuario_nome: 'Érika Souza', valor: '87.4', status: 'Pendente', created_at: '2026-12-12T15:00:00Z' },
@@ -91,9 +91,9 @@ test('reembolsos_pendentes: só pendentes, comissões de prospecção, filtro po
     base: BASE,
   });
   assert.deepEqual(r.map(i => i.id), ['rb-57', 'rb-pc-g1', 'rb-pc-k1', 'rb-55']);
-  assert.equal(r[1].descricao, 'Comissão de prospecção — Cambrige (Governança) — Parcela 3 — 42,5%');
+  assert.equal(r[1].descricao, 'Comissão de captação — Cambrige (Governança) — Parcela 3 — 42,5%');
   assert.deepEqual([r[1].solicitante, r[1].valor, r[1].data_solicitacao], ['Erika Macedo', 1062.5, '2026-12-03']);
-  assert.equal(r[2].descricao, 'Comissão de prospecção — Alfa (Consultoria)');
+  assert.equal(r[2].descricao, 'Comissão de captação — Alfa (Consultoria)');
   assert.deepEqual(r[3], { id: 'rb-55', descricao: 'Uber reunião cliente Z', solicitante: 'Érika Souza', valor: 87.4, data_solicitacao: '2026-12-12', status: 'pendente', link: `${BASE}/?aba=reembolsos`, atualizado_em: '2026-12-12T12:00:00-03:00' });
   assert.equal(r[0].descricao, 'Reembolso de despesas');
   assert.deepEqual(itensReembolso({ reembolsos: [], comissoes: [] }), []);

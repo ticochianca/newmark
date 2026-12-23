@@ -27,8 +27,8 @@ test('comissoesUnificadas junta comissão única do contrato e as lançadas por 
     nomePorId: { u1: 'Renata Chianca' },
   });
   assert.equal(l.length, 2);
-  assert.deepEqual([l[0].origem, l[0].status, l[0].valor, l[0].descricao], ['contrato', 'Pendente', 960, 'Prospecção Pedra (Consultoria)']);
-  assert.deepEqual([l[1].origem, l[1].pessoa, l[1].valor, l[1].descricao, l[1].detalhe], ['parcela', 'Renata Chianca', 1062.5, 'Prospecção Cambrige — Parcela 3 — 42,5%', 'Parcela 3 — 42,5%']);
+  assert.deepEqual([l[0].origem, l[0].status, l[0].valor, l[0].descricao], ['contrato', 'Pendente', 960, 'Captação Pedra (Consultoria)']);
+  assert.deepEqual([l[1].origem, l[1].pessoa, l[1].valor, l[1].descricao, l[1].detalhe], ['parcela', 'Renata Chianca', 1062.5, 'Captação Cambrige — Parcela 3 — 42,5%', 'Parcela 3 — 42,5%']);
 });
 
 test('parcelasPagasSemComissao: só pagas e sem comissão da mesma pessoa', () => {

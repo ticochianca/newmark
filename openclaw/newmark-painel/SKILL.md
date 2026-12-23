@@ -1,6 +1,6 @@
 ---
 name: newmark-painel
-description: Consulta o painel da Newmark, lança pendências (tarefas) e cadastra propostas fechadas, aprova e encerra contratos (com o ok do Thiago), lança reembolsos e marca como pagos, programa contas a pagar (do WhatsApp e do e-mail) e registra comprovantes — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de prospecção e pendências de cadastro. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF ou pessoas da Newmark.
+description: Consulta o painel da Newmark, lança pendências (tarefas) e cadastra propostas fechadas, aprova e encerra contratos (com o ok do Thiago), lança reembolsos e marca como pagos, programa contas a pagar (do WhatsApp e do e-mail) e registra comprovantes — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de captação e pendências de cadastro. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF ou pessoas da Newmark.
 ---
 
 # Painel Newmark
@@ -83,7 +83,7 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Quais projetos por etapas temos? Previsão de conclusão? | `contratos?filtro=etapas` |
 | Quais clientes a Jadde atende? Quantos contratos temos? Faturamento mensal fixo? | `contratos` (+ `?pessoa=`) |
 | Tem algo errado/faltando no cadastro? | `conferencia` |
-| Tem reembolso / comissão de prospecção pendente? | `reembolsos` (+ `?pessoa=`, `?status=`) |
+| Tem reembolso / comissão de captação pendente? | `reembolsos` (+ `?pessoa=`, `?status=`) |
 | Pessoa da Newmark quer pedir reembolso (no privado) | `POST reembolsos` (ver **Reembolsos**) |
 | Thiago diz que pagou um reembolso / comissão | `PATCH reembolsos` (ver **Reembolsos**) |
 | Cliente encerrou o contrato | `GET/POST encerrar-contrato` (ver **Encerrar contrato**) |
@@ -225,7 +225,7 @@ no Pix?" ou similar, use esse campo. Pagamentos de boleto e Pix são conciliados
 Inter uma vez por dia.
 
 ### `reembolsos` (opcional `?pessoa=`, `?status=Pendente|Pago|Devolvido|Cancelado|todos`; padrão Pendente)
-Reembolsos de despesas (`tipo: reembolso`, com `id`) e comissões de prospecção (`tipo: comissao_prospeccao`). A
+Reembolsos de despesas (`tipo: reembolso`, com `id`) e comissões de captação (`tipo: comissao_prospeccao`). A
 comissão lançada por regra a cada parcela paga (ex.: Cambridge, 42,5% de cada parcela para a Renata) vem com
 `comissao_id`; a comissão única do contrato vem só com `contrato_id`. Tudo com `total_por_pessoa`. Para lançar ou marcar como pago, veja **Reembolsos**.
 
@@ -264,12 +264,12 @@ mensagem quando possível:
 - quem vai atender e com que % (alocação; deve somar 100%).
 
 **3. Pergunte ao Thiago no privado** (nunca no grupo):
-- "Teve prospecção? Quem e qual comissão?"
+- "Teve captação? Quem e qual comissão?"
 - "O cliente retém ISS?"
 
 **Duas fases = duas rodadas das perguntas de cobrança.** As perguntas do passo 2 sobre início, primeiro boleto e
 dia dos próximos boletos são feitas **para cada fase**. Para a Fase 2, sugira começar logo depois da Fase 1, mas
-confirme: "A Fase 2 começa quando? Quando vence o primeiro boleto dela?". CNPJ, e-mails, alocação, prospecção e ISS
+confirme: "A Fase 2 começa quando? Quando vence o primeiro boleto dela?". CNPJ, e-mails, alocação, captação e ISS
 se perguntam uma vez só, a menos que digam que a alocação muda entre as fases.
 
 **4. Confirme e lance.** Resuma no grupo (cliente, serviço, valor, cobrança, 1ª cobrança, alocação) e termine com
@@ -325,7 +325,7 @@ sozinho**: manda todos os pontos para o Thiago no privado e só aprova depois da
 • Início do serviço: <inicio_servico>
 • Parcelas: <quantidade> — 1ª <vencimento> R$ <valor>, 2ª …, última <vencimento> R$ <valor>
 • Alocação: <pessoa %, pessoa %>
-• Prospecção: <pessoa R$ valor | não tem>
+• Captação: <pessoa R$ valor | não tem>
 • ISS: <não retém | retém X%>
 • Condições: <condicoes>
 • Avisos: <avisos>
@@ -340,7 +340,7 @@ curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: ap
   -d '{"contrato_id":"<id>","confirmado_por":"Thiago","percentual_retencao":5}'
 ```
    - `percentual_retencao` só quando o cliente retém ISS (o % que o Thiago informou).
-   - Se o Thiago pedir para **mudar** algo (valor, datas, alocação, prospecção), não aprove: diga que esse ajuste
+   - Se o Thiago pedir para **mudar** algo (valor, datas, alocação, captação), não aprove: diga que esse ajuste
      é feito na tela de aprovação do painel (Contratos → Aguardando aprovação).
    - Se o Thiago quiser **recusar**, diga que a recusa é feita no painel.
 4. Respostas:
@@ -369,7 +369,7 @@ Todo dia útil de manhã um agendamento te chama com a mensagem "Lembrete diári
 
 *Reembolsos pendentes* (R$ 1.646,86)
 • Erika — Despesas de novembro (6 itens) · R$ 412,30 · há 2 dias
-• Renata — Comissão prospecção Vais · R$ 1.234,56 · há 5 dias
+• Renata — Comissão captação Vais · R$ 1.234,56 · há 5 dias
 
 Quer os detalhes de algum contrato para aprovar? Se já pagou algum reembolso, me diga qual e a data.
 ```
@@ -449,20 +449,20 @@ curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" \
        diga que foi pago sem o desconto de 15% e pergunte se a comissão passa a ser o valor pago — mudar o valor é
        no painel).
      - Não achou: pergunte a data e avise que, quando o Pix aparecer no extrato, ele deve ficar em Reembolsos (ou
-       Prospecção).
+       Captação).
   3. Depois do "ok" (com o pagamento achado, use a `data` dele e mande o `conta_id`):
 ```bash
 curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: application/json" \
   "https://newmark-app.vercel.app/api/agente/reembolsos" \
   -d '{"id":"<id>","data_pagamento":"2026-12-08","conta_id":"<conta_id>","confirmado_por":"Thiago"}'
 ```
-     Para comissão de prospecção, use `"comissao_id":"<id>"` quando o item tiver `comissao_id`; senão `"contrato_id":"<id>"`.
-     Com `conta_id`, o pagamento fica ligado e a conta vai para a categoria Reembolsos (ou Prospecção) — mande
+     Para comissão de captação, use `"comissao_id":"<id>"` quando o item tiver `comissao_id`; senão `"contrato_id":"<id>"`.
+     Com `conta_id`, o pagamento fica ligado e a conta vai para a categoria Reembolsos (ou Captação) — mande
      `"ajustar_categoria": false` só se o Thiago disser que a conta tem outra categoria (ex.: Pix que pagou várias
      coisas). `ligado: true` confirma; `aviso` = marcou como pago mas não ligou (diga o motivo).
   4. `pago: true` → "Marcado como pago ✅" e avise a pessoa **no privado**: "Seu reembolso de R$ 412,30 (Despesas de
      novembro) foi pago em 08/12/2026." `ja_pago: true` → já estava pago.
-- Devolver para correção, cancelar, editar, excluir e criar regras de prospecção é feito no painel (tela Reembolsos).
+- Devolver para correção, cancelar, editar, excluir e criar regras de captação é feito no painel (tela Reembolsos).
 
 ## Encerrar contrato (cliente encerrou — só com o "ok" do Thiago)
 

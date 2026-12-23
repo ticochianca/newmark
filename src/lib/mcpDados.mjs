@@ -114,7 +114,7 @@ export function itemNF(p, { hoje, base }) {
 }
 
 // ---- 4.3 reembolsos_pendentes ----
-// Mesmas fontes da tela Reembolsos: reembolsos de despesas e comissões de prospecção. O site não tem etapa de
+// Mesmas fontes da tela Reembolsos: reembolsos de despesas e comissões de captação. O site não tem etapa de
 // aprovação: "Pendente" = ainda não pago → status "pendente". "comissoes" no formato de comissoesUnificadas (prospeccao.mjs).
 const normalizar = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 export function itensReembolso({ reembolsos = [], comissoes = [], solicitante, base }) {
@@ -133,7 +133,7 @@ export function itensReembolso({ reembolsos = [], comissoes = [], solicitante, b
     })),
     ...comissoes.filter(c => (c.status || 'Pendente') === 'Pendente').map(c => limpo({
       id: `rb-pc-${c.id}`,
-      descricao: `Comissão de prospecção — ${c.cliente || 'cliente'} (${texto(c.titulo) || 'contrato'})${c.detalhe ? ` — ${c.detalhe}` : ''}`,
+      descricao: `Comissão de captação — ${c.cliente || 'cliente'} (${texto(c.titulo) || 'contrato'})${c.detalhe ? ` — ${c.detalhe}` : ''}`,
       solicitante: c.pessoa || 'Desconhecido',
       valor: num(c.valor),
       data_solicitacao: dataRecife(c.data || c.atualizado_em),

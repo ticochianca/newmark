@@ -98,7 +98,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
       .eq('tem_prospeccao', true);
     if (verProprio && userId) pq = pq.eq('prospeccao_usuario_id', userId);
     const { data: pros, error: prosErr } = await pq;
-    if (prosErr) console.error('Erro ao buscar prospecções:', prosErr.message);
+    if (prosErr) console.error('Erro ao buscar captações:', prosErr.message);
 
     // Comissões lançadas por regra a cada parcela paga (tabela some até rodar migration_prospeccao_regras.sql)
     let gq = supabase.from('prospeccao_comissoes').select('*, contratos(titulo, clientes(apelido, nome))');
@@ -255,7 +255,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
       carregarVinculos(supabase),
     ]);
     const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Recife' });
-    const categoriasAlvo = new Set((plano || []).filter(c => ['Reembolsos', 'Prospecção'].includes(c.nome)).map(c => c.id));
+    const categoriasAlvo = new Set((plano || []).filter(c => ['Reembolsos', 'Captação', 'Prospecção'].includes(c.nome)).map(c => c.id));
     const candidatos = candidatosPagamento({ tipo: r._tipo, pessoa: r.usuario_nome, valor: r.valor, desde }, contas || [], { hoje, vinculos, categoriasAlvo });
     setPagBusca({ candidatos, plano: plano || [] });
     const melhor = candidatos.find(x => ['exato', 'bruto'].includes(x.relacao) && !x.ja_ligada);
@@ -287,7 +287,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
     const item = {
       tipo: r._tipo,
       id: r._tipo === 'comissao' ? r._comissaoId : r._tipo === 'prospeccao' ? r._contratoId : r.id,
-      descricao: r._tipo === 'reembolso' ? `Reembolso ${r.usuario_nome} — ${r.descricao}` : `Comissão de prospecção ${r.usuario_nome} — ${r.descricao}`,
+      descricao: r._tipo === 'reembolso' ? `Reembolso ${r.usuario_nome} — ${r.descricao}` : `Comissão de captação ${r.usuario_nome} — ${r.descricao}`,
       observacao: r.observacao,
     };
     const erro = await marcarPago(supabase, { item, data: pagarData, observacao: obs, conta: escolhido?.conta || null, ajustarCategoria: pagCategoria, plano: pagBusca?.plano || [] });
@@ -329,7 +329,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
   };
   const excluirEditar = async () => {
     const { item } = editar;
-    const oque = item._tipo === 'reembolso' ? 'este reembolso' : 'esta comissão de prospecção';
+    const oque = item._tipo === 'reembolso' ? 'este reembolso' : 'esta comissão de captação';
     if (!confirm(`Excluir ${oque} de ${item.usuario_nome} (${fmt(item.valor)})? Não dá para desfazer.`)) return;
     let q;
     if (item._tipo === 'reembolso') q = supabase.from('reembolsos').delete().eq('id', item.id);
@@ -370,7 +370,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
 
       <div className="table-container">
         <div className="table-header">
-          <span className="table-title">Reembolsos e Prospecções</span>
+          <span className="table-title">Reembolsos e Captações</span>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
             <select
               className="form-control"
@@ -382,7 +382,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
                 <option key={s}>{s}</option>
               ))}
             </select>
-            {podeAlterar && <button className="btn btn-secondary" onClick={() => setRegrasAbertas(true)}>Regras de prospecção</button>}
+            {podeAlterar && <button className="btn btn-secondary" onClick={() => setRegrasAbertas(true)}>Regras de captação</button>}
             <button className="btn btn-primary" onClick={openModal}>+ Meu Reembolso</button>
           </div>
         </div>
@@ -421,7 +421,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
                         background: isProsp ? 'rgba(59,130,246,0.12)' : 'rgba(107,114,128,0.1)',
                         color: isProsp ? '#2563eb' : '#6b7280',
                       }}>
-                        {isProsp ? 'PROSP.' : 'REEMB.'}
+                        {isProsp ? 'CAPT.' : 'REEMB.'}
                       </span>
                     </td>
                     <td style={{ whiteSpace: 'nowrap', fontSize: '12px', color: 'var(--text-muted)' }}>
@@ -576,7 +576,7 @@ export default function ReembolsosModule({ permissao = 'ver_tudo', userId = null
         <div className="modal-overlay active" onClick={() => setEditar(null)}>
           <div className="modal" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>{editar.item._tipo === 'reembolso' ? 'Editar reembolso' : 'Editar comissão de prospecção'}</h2>
+              <h2>{editar.item._tipo === 'reembolso' ? 'Editar reembolso' : 'Editar comissão de captação'}</h2>
               <button className="close-modal" aria-label="Fechar" onClick={() => setEditar(null)}>×</button>
             </div>
             <div className="modal-body">

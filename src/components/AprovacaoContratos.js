@@ -6,7 +6,7 @@ import { apiFetch } from '@/lib/apiFetch';
 import { gerarParcelas, validarCobranca, cobraNoMesmoMes } from '@/lib/contratoParcelas';
 
 // Contratos lançados pelo Teco (status 'Aguardando aprovação'): revisão, ajustes e aprovação.
-// Na aprovação o servidor gera as parcelas e aplica alocação, prospecção e retenção.
+// Na aprovação o servidor gera as parcelas e aplica alocação, captação e retenção.
 
 const fmtValor = (v) => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtData = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('pt-BR') : '-');
@@ -165,7 +165,7 @@ export default function AprovacaoContratos({ onMudou }) {
               {!r.retem_iss && <div style={{ fontSize: '11px', color: 'var(--text-muted)', paddingBottom: '6px' }}>Não retém ISS</div>}
             </div>
 
-            {/* Alocação e prospecção */}
+            {/* Alocação e captação */}
             <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginBottom: '8px', fontSize: '12px' }}>
               <div>
                 <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>
@@ -183,10 +183,10 @@ export default function AprovacaoContratos({ onMudou }) {
                 <button className="btn btn-secondary" style={{ fontSize: '10px', padding: '1px 6px', marginTop: '2px' }} onClick={() => set(c.id, 'alocacao', [...e.alocacao, { usuario_id: profiles[0]?.id, percentual: 0 }])}>+ pessoa</button>
               </div>
               <div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>Prospecção</div>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>Captação</div>
                 <div style={{ display: 'flex', gap: '4px', marginTop: '2px' }}>
                   <select className="form-control" style={{ ...inp, width: '170px' }} value={e.prospeccao?.usuario_id || ''} onChange={ev => set(c.id, 'prospeccao', ev.target.value ? { ...e.prospeccao, usuario_id: ev.target.value } : null)}>
-                    <option value="">Sem prospecção</option>
+                    <option value="">Sem captação</option>
                     {profiles.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
                   </select>
                   {e.prospeccao?.usuario_id && <input type="number" placeholder="Comissão R$" className="form-control" style={{ ...inp, width: '100px' }} value={e.prospeccao.valor ?? ''} onChange={ev => set(c.id, 'prospeccao', { ...e.prospeccao, valor: ev.target.value })} />}

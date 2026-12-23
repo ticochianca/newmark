@@ -18,7 +18,7 @@ test('competência da parcela', () => {
 
 const plano = [
   { id: 's1', grupo: 'Pessoal', nome: 'Salários', ordem: 100 },
-  { id: 's2', grupo: 'Pessoal', nome: 'Prospecção', ordem: 101 },
+  { id: 's2', grupo: 'Pessoal', nome: 'Captação', ordem: 101 },
   { id: 's3', grupo: 'Impostos', nome: 'DAS', ordem: 200 },
 ];
 const dados = {
@@ -44,7 +44,7 @@ test('lançamentos no regime de caixa e de competência', () => {
   const caixa = lancamentosDre(dados);
   assert.equal(caixa.filter(l => l.secao === 'receita').reduce((t, l) => t + l.valor, 0), 5000 - 250 + 3000 + 2685);
   assert.ok(!caixa.some(l => l.id === 'c3' || l.id === 'c4' || l.id === 'p3'), 'programada, cancelada e parcela em aberto ficam fora no caixa');
-  assert.deepEqual(caixa.filter(l => l.id === 'c2').map(l => [l.sub, l.valor]), [['Prospecção', 2465], ['Salários', 795.5]], 'rateio entra por parte');
+  assert.deepEqual(caixa.filter(l => l.id === 'c2').map(l => [l.sub, l.valor]), [['Captação', 2465], ['Salários', 795.5]], 'rateio entra por parte');
   assert.deepEqual(caixa.filter(l => l.id === 'c5').map(l => [l.grupo, l.sub]), [[GRUPO_SEM_CATEGORIA, 'Loja']]);
   const comp = lancamentosDre({ ...dados, regime: 'competencia' });
   assert.equal(comp.find(l => l.id === 'p1').data, '2026-09-10', 'competência: mês anterior ao vencimento');
@@ -53,7 +53,7 @@ test('lançamentos no regime de caixa e de competência', () => {
 
 test('montarDre: seções, grupos na ordem do plano, resultado e margem', () => {
   const lanc = lancamentosDre(dados);
-  const dre = montarDre(lanc, { periodos: ['2026-10', '2026-11'], ordemGrupos: ['Pessoal', 'Impostos'], ordemSubs: { Pessoal: ['Salários', 'Prospecção'] } });
+  const dre = montarDre(lanc, { periodos: ['2026-10', '2026-11'], ordemGrupos: ['Pessoal', 'Impostos'], ordemSubs: { Pessoal: ['Salários', 'Captação'] } });
   const l = Object.fromEntries(dre.linhas.map(x => [x.id, x]));
   assert.deepEqual(l.receita.valores, { '2026-10': 4750, '2026-11': 5685 });
   assert.deepEqual(l.despesa.valores, { '2026-10': 2000, '2026-11': 3760.5 });
@@ -62,7 +62,7 @@ test('montarDre: seções, grupos na ordem do plano, resultado e margem', () => 
   assert.equal(l.margem.valores['2026-10'], 57.9);
   const desp = dre.linhas.filter(x => x.tipo === 'grupo' && x.secao === 'despesa').map(x => x.nome);
   assert.deepEqual(desp, ['Pessoal', GRUPO_SEM_CATEGORIA, GRUPO_NAO_CLASSIFICADAS]);
-  assert.deepEqual(dre.linhas.filter(x => x.pai === 'despesa|Pessoal').map(x => x.nome), ['Salários', 'Prospecção']);
+  assert.deepEqual(dre.linhas.filter(x => x.pai === 'despesa|Pessoal').map(x => x.nome), ['Salários', 'Captação']);
   assert.equal(l['despesa|Pessoal|Salários'].total, 2795.5);
   const cel = lancamentosDaCelula(lanc, l['despesa|Pessoal|Salários'], '2026-11');
   assert.deepEqual(cel.map(x => x.valor), [795.5]);

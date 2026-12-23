@@ -1,7 +1,7 @@
 // POST /api/agente/propostas — lança uma proposta fechada como RASCUNHO para o Thiago aprovar.
 // Cria o cliente (dados da Receita pelo CNPJ) se ainda não existir; se já existir, usa o cadastro
 // existente. Cria o contrato com status 'Aguardando aprovação', sem parcelas, e a pendência
-// "Aprovar contrato". Cobrança, alocação, prospecção e retenção ficam no rascunho e só são
+// "Aprovar contrato". Cobrança, alocação, captação e retenção ficam no rascunho e só são
 // aplicadas quando o Thiago aprovar na tela de Contratos.
 //
 // Corpo:
@@ -53,7 +53,7 @@ export async function POST(request) {
   let prospeccao = null;
   if (b.prospeccao && b.prospeccao.pessoa) {
     const p = resolverPessoa(profiles || [], b.prospeccao.pessoa);
-    if (!p) erros.push(`pessoa da prospecção não encontrada: ${b.prospeccao.pessoa}`);
+    if (!p) erros.push(`pessoa da captação não encontrada: ${b.prospeccao.pessoa}`);
     else prospeccao = { usuario_id: p.id, pessoa: p.nome, valor: Number(b.prospeccao.valor) || null };
   }
   if (erros.length) return Response.json({ error: 'dados incompletos', erros }, { status: 400 });

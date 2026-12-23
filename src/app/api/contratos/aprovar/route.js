@@ -1,6 +1,6 @@
 // POST /api/contratos/aprovar  { contrato_id, titulo?, cobranca?, alocacao?, prospeccao?, percentual_retencao? }
 // Aprova um contrato lançado pelo Teco: usa o rascunho (ou os ajustes enviados pela tela), gera as
-// parcelas, grava alocação e prospecção, ativa o contrato e o cliente e conclui a pendência.
+// parcelas, grava alocação e captação, ativa o contrato e o cliente e conclui a pendência.
 // Só Administrador. A lógica fica em src/lib/aprovacaoContrato.js (a mesma usada pelo Teco).
 import { createClient } from '@supabase/supabase-js';
 import { exigirLogin } from '@/lib/authApi';

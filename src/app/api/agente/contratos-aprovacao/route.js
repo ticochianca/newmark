@@ -2,7 +2,7 @@
 //
 //   GET  /api/agente/contratos-aprovacao
 //        Contratos aguardando aprovação com TODOS os pontos para o Thiago conferir: cliente, CNPJ, e-mails,
-//        serviço, cobrança, prévia das parcelas, alocação, prospecção, retenção de ISS e avisos.
+//        serviço, cobrança, prévia das parcelas, alocação, captação, retenção de ISS e avisos.
 //
 //   POST /api/agente/contratos-aprovacao
 //        { contrato_id, confirmado_por: "Thiago", percentual_retencao?, ajustes? }
