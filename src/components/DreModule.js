@@ -25,10 +25,10 @@ const anoAtual = new Date().getFullYear();
 
 const PRESETS = {
   '12m': { label: 'Últimos 12 meses', de: () => mesAtual(-11), ate: () => mesAtual(0) },
-  ano: { label: String(anoAtual), de: () => `${anoAtual}-01`, ate: () => `${anoAtual}-12` },
-  anoAnt: { label: String(anoAtual - 1), de: () => `${anoAtual - 1}-01`, ate: () => `${anoAtual - 1}-12` },
   frente: { label: 'Próximos 12 meses', de: () => mesAtual(0), ate: () => mesAtual(11), projetar: true },
 };
+// Anos que dá para marcar (liga/desliga; vários de uma vez = do primeiro ao último marcado). 2025 é o primeiro com dados.
+const ANOS = Array.from({ length: anoAtual + 1 - 2025 + 1 }, (_, i) => 2025 + i);
 
 // carregar: só para prévia/testes; por padrão lê do Supabase com a sessão do usuário (RLS de admin)
 export default function DreModule({ carregar = () => carregarDadosDre(supabase) }) {
@@ -73,9 +73,22 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
     return () => { vivo = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [anos, setAnos] = useState(() => new Set());
   const escolherPreset = (p) => {
     setPreset(p);
+    setAnos(new Set());
     if (PRESETS[p]) { setDe(PRESETS[p].de()); setAte(PRESETS[p].ate()); if (PRESETS[p].projetar) setProjetar(true); }
+  };
+  const alternarAno = (a) => {
+    const n = new Set(anos);
+    if (n.has(a)) n.delete(a); else n.add(a);
+    if (!n.size) { escolherPreset('12m'); return; }
+    setAnos(n);
+    setPreset('');
+    const lista = [...n].sort();
+    setDe(`${lista[0]}-01`);
+    setAte(`${lista[lista.length - 1]}-12`);
+    if (lista[lista.length - 1] > anoAtual) setProjetar(true); // ano que ainda não começou só faz sentido com projeção
   };
 
   const projecao = useMemo(
@@ -212,15 +225,18 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
           <div className="dre-campo">
             <span className="dre-rot">Período</span>
             <div className="dre-segmento" role="group" aria-label="Período">
-              {Object.entries(PRESETS).map(([k, p]) => (
-                <button key={k} type="button" className={preset === k ? 'ativo' : ''} aria-pressed={preset === k} onClick={() => escolherPreset(k)}>{p.label}</button>
+              <button type="button" className={preset === '12m' ? 'ativo' : ''} aria-pressed={preset === '12m'} onClick={() => escolherPreset('12m')}>{PRESETS['12m'].label}</button>
+              {ANOS.map(a => (
+                <button key={a} type="button" className={anos.has(a) ? 'ativo' : ''} aria-pressed={anos.has(a)} onClick={() => alternarAno(a)}
+                  title={anos.has(a) ? 'Clique para tirar este ano' : 'Clique para incluir este ano (dá para marcar vários)'}>{a}</button>
               ))}
+              <button type="button" className={preset === 'frente' ? 'ativo' : ''} aria-pressed={preset === 'frente'} onClick={() => escolherPreset('frente')}>{PRESETS.frente.label}</button>
             </div>
           </div>
           <div className="dre-campo dre-datas">
-            <label className="dre-mes"><span className="sr-only">De</span><input type="month" className="form-control" aria-label="De" value={de} onChange={e => { setDe(e.target.value); setPreset(''); }} /></label>
+            <label className="dre-mes"><span className="sr-only">De</span><input type="month" className="form-control" aria-label="De" value={de} onChange={e => { setDe(e.target.value); setPreset(''); setAnos(new Set()); }} /></label>
             <span className="dre-ate">até</span>
-            <label className="dre-mes"><span className="sr-only">Até</span><input type="month" className="form-control" aria-label="Até" value={ate} onChange={e => { setAte(e.target.value); setPreset(''); }} /></label>
+            <label className="dre-mes"><span className="sr-only">Até</span><input type="month" className="form-control" aria-label="Até" value={ate} onChange={e => { setAte(e.target.value); setPreset(''); setAnos(new Set()); }} /></label>
           </div>
           <div className="dre-campo dre-fora" ref={filtroRef}>
             <span className="dre-rot">Desconsiderar</span>

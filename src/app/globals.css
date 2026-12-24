@@ -1199,3 +1199,42 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .dre-fora-abrir { background: none; border: 0; cursor: pointer; color: var(--primary); font-size: 12px; padding: 2px 0; white-space: nowrap; }
 .dre-fora-cont { font-weight: 400; color: var(--warning); font-size: 12px; }
 .cp-comp { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .cp-comp .form-control { width: 190px; }
+
+/* ── Fluxo de caixa (src/components/FluxoCaixaModule.js) ── */
+.fc { display: flex; flex-direction: column; gap: 16px; }
+.fc-ent { color: var(--success); }
+.fc-sai { color: var(--danger); }
+.fc-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.fc-resumo > div { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.fc-resumo span { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.fc-resumo b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.fc-resumo small { font-size: 12px; color: var(--text-muted); }
+.fc-resumo .fc-alerta { border-color: var(--danger); background: var(--danger-bg); }
+.fc-graficos { position: relative; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 0 4px; min-width: 0; overflow: hidden; }
+.fc-graficos svg { display: block; }
+.fc-graf-tit { font-size: 13px; font-weight: 700; color: var(--secondary); padding: 0 16px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.fc-legenda { font-weight: 500; color: var(--text-muted); display: inline-flex; gap: 6px; align-items: center; }
+.fc-sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-left: 6px; }
+.fc-sw.ent, .fc-bar.ent { background: var(--success); fill: var(--success); }
+.fc-sw.sai, .fc-bar.sai { background: var(--danger); fill: var(--danger); }
+.fc-grade { stroke: var(--border); stroke-width: 1; }
+.fc-zero { stroke: var(--border-strong); stroke-width: 1.5; }
+.fc-eixo { font-size: 11px; fill: var(--text-muted); font-variant-numeric: tabular-nums; }
+.fc-linha { fill: none; stroke: var(--secondary); stroke-width: 2; stroke-linejoin: round; }
+.fc-area { fill: var(--navy-soft); opacity: .7; }
+.fc-ponto { fill: var(--secondary); stroke: var(--bg-panel); stroke-width: 2; pointer-events: none; }
+.fc-ponto-min { fill: var(--warning); stroke: var(--bg-panel); stroke-width: 2; }
+.fc-ponto-min.neg { fill: var(--danger); }
+.fc-guia { stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.fc-sel { stroke: var(--signal); stroke-width: 2; pointer-events: none; }
+.fc-tooltip { position: absolute; top: 40px; width: 200px; background: var(--bg-panel); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 4px 16px rgba(20, 36, 49, .12); padding: 10px 12px; font-size: 13px; pointer-events: none; display: flex; flex-direction: column; gap: 3px; }
+.fc-tooltip > div { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.fc-tooltip .fc-tt-saldo { border-top: 1px solid var(--border); padding-top: 4px; margin-top: 2px; font-weight: 700; }
+.fc-tooltip small { color: var(--text-muted); }
+.fc-dia { background: var(--bg-panel); border: 1px solid var(--signal); border-radius: 8px; padding: 12px 14px; }
+.fc-dia-topo { display: flex; gap: 16px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.fc-dia-topo .close-modal { margin-left: auto; }
+.fc-tabela-topo { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
+.fc-tabela td { font-variant-numeric: tabular-nums; }
+.fc-linha-sel td { background: var(--navy-soft); }
+.fc-sw.min { background: var(--warning); border-radius: 50%; } .fc-sw.min.neg { background: var(--danger); }
