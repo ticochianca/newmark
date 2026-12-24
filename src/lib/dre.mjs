@@ -19,6 +19,31 @@ export const GRUPO_SEM_CATEGORIA = 'Sem categoria';
 export const GRUPO_NAO_CLASSIFICADAS = 'Saídas não classificadas (extrato)';
 // Categoria do plano que não é despesa: aparece abaixo do resultado ("Resultado após distribuição")
 export const GRUPO_DISTRIBUICAO = 'Distribuição de lucros';
+// Seções abaixo do "Resultado antes do Variável" (não entram nas despesas): cada uma por pessoa/favorecido.
+//   Resultado antes do Variável − Variável = Resultado Operacional
+//   − Rescisões − Antecipação de resultado − Distribuição de lucros = Resultado Líquido
+export const SECOES_ABAIXO = {
+  'Pessoal|Variável': 'variavel',
+  'Pessoal|Rescisão': 'rescisao',
+  'Pessoal|Antecipação de Resultado': 'antecipacao',
+};
+export const NOMES_SECAO = {
+  receita: 'Receitas', despesa: 'Despesas', variavel: '(−) Variável', rescisao: '(−) Rescisões',
+  antecipacao: '(−) Antecipação de resultado', distribuicao: '(−) Distribuição de lucros',
+};
+export const ORDEM_SECOES = ['receita', 'despesa', 'variavel', 'rescisao', 'antecipacao', 'distribuicao'];
+export function secaoDaCategoria(cat) {
+  if (!cat) return 'despesa';
+  if (cat.grupo === GRUPO_DISTRIBUICAO) return 'distribuicao';
+  return SECOES_ABAIXO[`${cat.grupo}|${cat.nome}`] || 'despesa';
+}
+// Nas seções abaixo do resultado a linha é a pessoa/favorecido (sem subcategoria)
+const linhaDespesa = (cat, favorecido) => {
+  const secao = secaoDaCategoria(cat);
+  if (secao !== 'despesa') { const quem = favorecido || cat.nome; return { secao, grupo: quem, sub: quem }; }
+  return { secao, grupo: cat ? cat.grupo : GRUPO_SEM_CATEGORIA, sub: cat ? cat.nome : (favorecido || 'Sem favorecido') };
+};
+
 // Parcelas que ainda vão entrar (Congelada = contrato pausado, fica fora)
 export const PARCELAS_A_RECEBER = ['Pendente', 'NF Emitida'];
 
@@ -133,7 +158,7 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
       const dataItem = caixa ? data : competenciaDespesa(data, cat, c.competencia);
       const ref = dataItem !== data ? `ref. ${rotuloPeriodo(dataItem.slice(0, 7))}, vence ${data.split('-').reverse().join('/')}` : null;
       out.push({
-        secao: cat?.grupo === GRUPO_DISTRIBUICAO ? 'distribuicao' : 'despesa', grupo: cat ? cat.grupo : GRUPO_SEM_CATEGORIA, sub: cat ? cat.nome : (c.favorecido || 'Sem favorecido'), data: dataItem, valor: it.valor,
+        ...linhaDespesa(cat, c.favorecido), data: dataItem, valor: it.valor,
         descricao: [c.favorecido, c.descricao, it.detalhe, extra.nota, ref].filter(Boolean).join(' — '), origem: extra.origem || 'conta', id: c.id, ...(extra.previsto ? { previsto: true } : {}),
       });
     }
@@ -196,8 +221,7 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
     if (!cr.data) continue;
     const cat = catPorId[cr.categoria_id];
     out.push({
-      secao: cat?.grupo === GRUPO_DISTRIBUICAO ? 'distribuicao' : 'despesa', grupo: cat ? cat.grupo : GRUPO_SEM_CATEGORIA, sub: cat ? cat.nome : (cr.pagador || 'Crédito'),
-      data: cr.data, valor: -(Number(cr.valor) || 0), descricao: ['Crédito', cr.pagador, cr.observacao].filter(Boolean).join(' — '), origem: 'credito',
+      ...linhaDespesa(cat, cr.pagador || 'Crédito'), data: cr.data, valor: -(Number(cr.valor) || 0), descricao: ['Crédito', cr.pagador, cr.observacao].filter(Boolean).join(' — '), origem: 'credito',
     });
   }
 
@@ -313,8 +337,10 @@ export function montarDre(lancamentos, { periodos, agrupar = 'mes', ordemGrupos 
     for (const g of grupos) {
       const lg = ls.filter(l => l.grupo === g);
       const gid = `${chave}|${g}`;
-      linhas.push({ id: gid, tipo: 'grupo', secao: chave, nome: g, nivel: 1, pai: chave, ...soma(lg), n: lg.length });
       const subs = [...new Set(lg.map(l => l.sub))];
+      const folha = subs.length === 1 && subs[0] === g; // linha sem subcategoria (seções por pessoa)
+      linhas.push({ id: gid, tipo: 'grupo', secao: chave, nome: g, nivel: 1, pai: chave, ...soma(lg), n: lg.length, ...(folha ? { folha: true } : {}) });
+      if (folha) continue;
       const ord = ordemSubs[g] || [];
       const totais = Object.fromEntries(subs.map(s => [s, lg.filter(l => l.sub === s).reduce((t, l) => t + l.valor, 0)]));
       subs.sort((a, b) => {
@@ -329,25 +355,32 @@ export function montarDre(lancamentos, { periodos, agrupar = 'mes', ordemGrupos 
     }
     return s;
   };
-  const rec = secao('receita', 'Receitas', [GRUPO_PARTIDO_FIXO, GRUPO_EXTRAS, GRUPO_RETENCOES]);
-  const desp = secao('despesa', 'Despesas', [...ordemGrupos, GRUPO_SEM_CATEGORIA, GRUPO_NAO_CLASSIFICADAS]);
-  const temPrev = (p, ...ss) => ss.some(x => x.previstos[p]);
-  const res = {
-    valores: Object.fromEntries(periodos.map(p => [p, arred(rec.valores[p] - desp.valores[p])])), total: arred(rec.total - desp.total),
-    previstos: Object.fromEntries(periodos.filter(p => temPrev(p, rec, desp)).map(p => [p, arred((rec.previstos[p] || 0) - (desp.previstos[p] || 0))])),
-    totalPrevisto: arred(rec.totalPrevisto - desp.totalPrevisto),
-  };
-  linhas.push({ id: 'resultado', tipo: 'resultado', nome: 'Resultado', nivel: 0, pai: null, ...res });
+  const rec = secao('receita', NOMES_SECAO.receita, [GRUPO_PARTIDO_FIXO, GRUPO_EXTRAS, GRUPO_RETENCOES]);
+  const desp = secao('despesa', NOMES_SECAO.despesa, [...ordemGrupos, GRUPO_SEM_CATEGORIA, GRUPO_NAO_CLASSIFICADAS]);
+  const vazio = { valores: Object.fromEntries(periodos.map(p => [p, 0])), total: 0, previstos: {}, totalPrevisto: 0 };
+  // resultado = base − seções (com a parte prevista de cada período)
+  const menos = (base, ...ss) => ({
+    valores: Object.fromEntries(periodos.map(p => [p, arred(ss.reduce((t, x) => t - x.valores[p], base.valores[p]))])),
+    total: arred(ss.reduce((t, x) => t - x.total, base.total)),
+    previstos: Object.fromEntries(periodos.filter(p => [base, ...ss].some(x => x.previstos[p])).map(p => [p, arred(ss.reduce((t, x) => t - (x.previstos[p] || 0), base.previstos[p] || 0))])),
+    totalPrevisto: arred(ss.reduce((t, x) => t - x.totalPrevisto, base.totalPrevisto)),
+  });
   const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
-  linhas.push({ id: 'margem', tipo: 'margem', nome: 'Margem', nivel: 0, pai: null, valores: Object.fromEntries(periodos.map(p => [p, pct(res.valores[p], rec.valores[p])])), total: pct(res.total, rec.total) });
-  // Distribuição de lucros: só aparece se houver no período
-  if (doPeriodo.some(l => l.secao === 'distribuicao')) {
-    const dist = secao('distribuicao', 'Distribuição de lucros', []);
-    linhas.push({ id: 'resultado_final', tipo: 'resultado', nome: 'Resultado após distribuição', nivel: 0, pai: null,
-      valores: Object.fromEntries(periodos.map(p => [p, arred(res.valores[p] - dist.valores[p])])), total: arred(res.total - dist.total),
-      previstos: Object.fromEntries(periodos.filter(p => temPrev(p, rec, desp, dist)).map(p => [p, arred((res.previstos[p] || 0) - (dist.previstos[p] || 0))])),
-      totalPrevisto: arred(res.totalPrevisto - dist.totalPrevisto) });
-  }
+  const margem = (id, nome, r) => linhas.push({ id, tipo: 'margem', nome, nivel: 0, pai: null, valores: Object.fromEntries(periodos.map(p => [p, pct(r.valores[p], rec.valores[p])])), total: pct(r.total, rec.total) });
+  const resultado = (id, nome, r) => linhas.push({ id, tipo: 'resultado', nome, nivel: 0, pai: null, ...r });
+  // seções abaixo do resultado: só aparecem se houver lançamento no período
+  const abaixo = (chave) => (doPeriodo.some(l => l.secao === chave) ? secao(chave, NOMES_SECAO[chave], []) : vazio);
+
+  const res = menos(rec, desp);
+  resultado('resultado', 'Resultado antes do Variável', res);
+  margem('margem', 'Margem', res);
+  const variavel = abaixo('variavel');
+  const operacional = menos(res, variavel);
+  resultado('resultado_operacional', 'Resultado Operacional', operacional);
+  const resc = abaixo('rescisao'), ant = abaixo('antecipacao'), dist = abaixo('distribuicao');
+  const liquido = menos(operacional, resc, ant, dist);
+  resultado('resultado_liquido', 'Resultado Líquido', liquido);
+  margem('margem_liquida', 'Margem líquida', liquido);
   return { periodos, linhas, receitaTotal: rec.total };
 }
 

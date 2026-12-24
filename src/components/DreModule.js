@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { carregarDadosDre } from '@/lib/dreDados';
 import { IconeRecarregar, IconeLapis } from '@/components/Icones';
 import { ModalCategorias } from '@/components/PlanoContasUI';
-import { lancamentosDre, montarDre, listarPeriodos, rotuloPeriodo, lancamentosDaCelula, csvDre, fimPeriodo, saldosPorPeriodo, periodoDe, separarDesconsiderados, categoriasDosLancamentos } from '@/lib/dre.mjs';
+import { NOMES_SECAO, ORDEM_SECOES, lancamentosDre, montarDre, listarPeriodos, rotuloPeriodo, lancamentosDaCelula, csvDre, fimPeriodo, saldosPorPeriodo, periodoDe, separarDesconsiderados, categoriasDosLancamentos } from '@/lib/dre.mjs';
 import { apiFetch } from '@/lib/apiFetch';
 import { hojeBrasil } from '@/lib/saldo.mjs';
 
@@ -158,7 +158,7 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
     const avo = l.pai.split('|')[0];
     return l.pai === avo || abertos.has(avo);
   };
-  const temFilhos = (l) => l.tipo === 'secao' || l.tipo === 'grupo';
+  const temFilhos = (l) => l.tipo === 'secao' || (l.tipo === 'grupo' && !l.folha);
   const alternar = (id) => setAbertos(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const expandirTudo = () => setAbertos(new Set(dre.linhas.filter(temFilhos).map(l => l.id)));
   const recolherTudo = () => setAbertos(new Set());
@@ -250,12 +250,12 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
                   {fora.size > 0 && <button type="button" className="dre-fora-limpar" onClick={() => setFora(new Set())}>Limpar</button>}
                 </div>
                 {categorias.length === 0 && <div className="dre-vazio">Nenhum lançamento no período.</div>}
-                {['receita', 'despesa', 'distribuicao'].map(sec => {
+                {ORDEM_SECOES.map(sec => {
                   const cs = categorias.filter(c => c.secao === sec);
                   if (!cs.length) return null;
                   return (
                     <div key={sec} className="dre-fora-secao">
-                      <div className="dre-fora-tit">{{ receita: 'Receitas', despesa: 'Despesas', distribuicao: 'Distribuição de lucros' }[sec]}</div>
+                      <div className="dre-fora-tit">{NOMES_SECAO[sec].replace('(−) ', '')}</div>
                       {cs.map(c => {
                         const kg = `${sec}|${c.grupo}`;
                         const inteira = fora.has(kg);

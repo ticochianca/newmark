@@ -75,13 +75,18 @@ export default function ContasPagarModule() {
   const [modalCat, setModalCat] = useState(null); // conta cujas categorias estão sendo editadas
   const [modalPlano, setModalPlano] = useState(false);
   const [decidindo, setDecidindo] = useState(null); // sugestão "Muito provável" em andamento (conta_id)
+  const [lotes, setLotes] = useState(null); // contas divididas em pagamentos; null = migration_contas_lote.sql ainda não rodou
+  const [lotesAbertos, setLotesAbertos] = useState(() => new Set());
+  const [modalLote, setModalLote] = useState(null); // { id?, titulo, categoria_id, vencimento, estimativa, partes: [{ id?, favorecido, favorecido_doc, valor, status }] }
 
   const carregar = useCallback(async () => {
-    const [{ data, error }, { data: recs }, pr] = await Promise.all([
+    const [{ data, error }, { data: recs }, pr, lts] = await Promise.all([
       supabase.from('contas_pagar').select('*').order('vencimento', { ascending: true }),
       supabase.from('contas_recorrentes').select('*').order('favorecido'),
       carregarPlanoERateios(),
+      supabase.from('contas_pagar_lotes').select('*'),
     ]);
+    setLotes(lts.error ? null : lts.data || []);
     setPlano(pr.plano);
     setRateios(pr.rateios);
     if (error) setFaltaMigracao(/does not exist|relation|schema cache/i.test(error.message));
@@ -222,6 +227,64 @@ export default function ContasPagarModule() {
     sg.descricao, sg.motivo_texto,
   ].filter(Boolean).join(' · ');
 
+  // ── Conta dividida em pagamentos (lote) ─────────────────────────────────
+  // Cada parte é uma conta a pagar normal (paga e concilia sozinha); o lote agrupa. Partes já pagas não mudam aqui.
+  const partesDoLote = (id) => contas.filter(c => c.lote_id === id && c.status !== 'Cancelado');
+  const abrirLote = (lote) => {
+    if (!lote) return setModalLote({ titulo: '', categoria_id: '', vencimento: '', estimativa: false, partes: [{ favorecido: '', favorecido_doc: '', valor: '' }, { favorecido: '', favorecido_doc: '', valor: '' }] });
+    const ps = partesDoLote(lote.id);
+    setModalLote({ id: lote.id, titulo: lote.titulo, categoria_id: lote.categoria_id || '', vencimento: lote.vencimento || ps[0]?.vencimento || '', observacao: lote.observacao || '',
+      estimativa: ps.some(c => c.valor_estimado),
+      partes: ps.map(c => ({ id: c.id, favorecido: c.favorecido, favorecido_doc: c.favorecido_doc || '', valor: String(c.valor_pago || c.valor).replace('.', ','), status: c.status, vencimento: c.vencimento })) });
+  };
+  const salvarLote = async (e) => {
+    e.preventDefault();
+    const m = modalLote;
+    const partes = m.partes.filter(p => p.id || p.favorecido.trim() || lerValor(p.valor) > 0);
+    if (!m.titulo.trim()) return alert('Informe o título (ex.: Distribuição de lucros — jan/27).');
+    if (!m.vencimento) return alert('Informe a data do pagamento.');
+    if (!partes.length) return alert('Inclua pelo menos uma pessoa.');
+    for (const p of partes) if (!p.favorecido.trim() || !(lerValor(p.valor) > 0)) return alert('Cada parte precisa de favorecido e valor.');
+    setSalvando(true);
+    const agora = new Date().toISOString();
+    let loteId = m.id;
+    const dadosLote = { titulo: m.titulo.trim(), vencimento: m.vencimento, observacao: (m.observacao || '').trim() || null, ...(m.id ? {} : { categoria_id: m.categoria_id || null }) };
+    const r = m.id ? await supabase.from('contas_pagar_lotes').update(dadosLote).eq('id', m.id) : await supabase.from('contas_pagar_lotes').insert(dadosLote).select('id').single();
+    if (r.error) { setSalvando(false); return alert('Erro ao salvar: ' + r.error.message); }
+    if (!m.id) loteId = r.data.id;
+    const categoria = m.id ? lotes.find(l => l.id === m.id)?.categoria_id : m.categoria_id;
+    const erros = [];
+    for (const p of partes) {
+      if (p.id && p.status !== 'Programado') continue; // já paga: fica como está
+      const campos = { favorecido: p.favorecido.trim(), favorecido_doc: digitos(p.favorecido_doc) || null, valor: lerValor(p.valor), vencimento: m.vencimento,
+        valor_estimado: !!m.estimativa, descricao: m.titulo.trim(), updated_at: agora };
+      const q = p.id
+        ? await supabase.from('contas_pagar').update(campos).eq('id', p.id)
+        : await supabase.from('contas_pagar').insert({ ...campos, forma: 'pix', origem: 'painel', lote_id: loteId, ...comCategoria(categoria) });
+      if (q.error) erros.push(`${p.favorecido}: ${q.error.message}`);
+    }
+    // partes tiradas da divisão (só as que ainda estavam a pagar) são canceladas
+    const ficam = new Set(partes.filter(p => p.id).map(p => p.id));
+    for (const c of (m.id ? partesDoLote(m.id) : [])) {
+      if (c.status === 'Programado' && !ficam.has(c.id)) {
+        const q = await supabase.from('contas_pagar').update({ status: 'Cancelado', updated_at: agora }).eq('id', c.id);
+        if (q.error) erros.push(`${c.favorecido}: ${q.error.message}`);
+      }
+    }
+    setSalvando(false);
+    if (erros.length) alert('Algumas partes não foram salvas:\n' + erros.join('\n'));
+    setModalLote(null);
+    carregar();
+  };
+  const cancelarLote = async (lote) => {
+    const abertas = partesDoLote(lote.id).filter(c => c.status === 'Programado');
+    if (!abertas.length) return;
+    if (!confirm(`Cancelar ${lote.titulo}? ${abertas.length} pagamento(s) a pagar serão cancelados (os já pagos ficam).`)) return;
+    const { error } = await supabase.from('contas_pagar').update({ status: 'Cancelado', updated_at: new Date().toISOString() }).in('id', abertas.map(c => c.id));
+    if (error) return alert('Erro: ' + error.message);
+    carregar();
+  };
+
   // ── Lista ───────────────────────────────────────────────────────────────
   const termo = busca.trim().toLowerCase();
   const visiveis = contas.filter(c => {
@@ -238,6 +301,111 @@ export default function ContasPagarModule() {
   const proximas = abertas.filter(c => c.vencimento >= hoje() && c.vencimento <= emDias(7));
   const aguardando = contas.filter(c => c.status === 'Pago');
   const soma = (l) => l.reduce((s, c) => s + Number(c.valor), 0);
+
+  const linhaConta = (c, parte = false) => {
+              const s = situacao(c);
+              const sg = sugestaoDe(c);
+              return (
+                <tr key={c.id} className={[sg ? 'row-provavel' : '', parte ? 'row-parte' : ''].filter(Boolean).join(' ') || undefined}>
+                  <td style={{ whiteSpace: 'nowrap' }}>{fmtData(c.vencimento)}</td>
+                  <td>
+                    <div style={{ fontWeight: 700, color: 'var(--secondary)' }}>{parte && <span className="parte-seta" aria-hidden="true">↳ </span>}{c.favorecido}</div>
+                    <div className="sub-text">
+                      {rateios?.[c.id]?.length ? (
+                        <span className={`tag ${Math.abs(rateios[c.id].reduce((t, r) => t + r.valor, 0) - totalDaConta(c)) >= 0.01 ? 'tag-warn' : 'tag-neutral'}`}
+                          title={rateios[c.id].map(r => `${catPorId(r.categoria_id)?.grupo} > ${catPorId(r.categoria_id)?.nome}: ${fmt(r.valor)}`).join('\n')
+                            + (Math.abs(rateios[c.id].reduce((t, r) => t + r.valor, 0) - totalDaConta(c)) >= 0.01 ? '\n⚠ a soma não fecha com o valor da conta' : '')}>
+                          Dividida em {rateios[c.id].length}
+                        </span>
+                      ) : catPorId(c.categoria_id) && <span style={{ color: 'var(--text-main)' }}><strong>{catPorId(c.categoria_id).grupo}</strong> &gt; {catPorId(c.categoria_id).nome}</span>}
+                      {(rateios?.[c.id]?.length || catPorId(c.categoria_id)) && (c.descricao || c.recorrencia_id) ? ' · ' : ''}
+                      {c.descricao}{c.recorrencia_id ? <>{c.descricao ? ' · ' : ''}<span className="tag tag-neutral">Recorrente</span></> : null}
+                      {c.origem === 'teco' && c.solicitado_por ? ` · enviado por ${c.solicitado_por}` : ''}
+                    </div>
+                  </td>
+                  <td className="money">
+                    <span className="cur">R$</span>{Number(c.valor_pago || c.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    {c.valor_estimado && <div><span className="tag tag-warn" title="Valor previsto pela recorrente; é atualizado quando a guia/boleto chegar">Estimativa</span></div>}
+                  </td>
+                  <td className="sub-text" style={{ color: 'var(--text-main)' }}>{FORMAS[c.forma] || c.forma}</td>
+                  <td>
+                    <span className={`state ${s.cls}`}>{s.txt}</span>
+                    {c.data_pagamento && <div className="sub-text">pago em {fmtData(c.data_pagamento)}{c.metodo_conciliacao === 'automatico' ? ' · conciliado automaticamente' : c.metodo_conciliacao === 'agente' ? ' · baixa pelo Teco' : ''}</div>}
+                    {sg && <div><span className="tag tag-info" title={linhaSugestao(sg)}>Muito provável</span></div>}
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    {c.documento_url && <a className="file-link" href={c.documento_url} target="_blank" rel="noopener noreferrer">Boleto</a>}
+                    {c.documento_url && c.comprovante_url && ' · '}
+                    {c.comprovante_url && <a className="file-link" href={c.comprovante_url} target="_blank" rel="noopener noreferrer">Comprovante</a>}
+                    {!c.documento_url && !c.comprovante_url && <span className="sub-text">—</span>}
+                  </td>
+                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    {sg && <>
+                      <button type="button" className="btn btn-primary" style={{ padding: '4px 10px', fontSize: '13px' }} disabled={decidindo === c.id} title={linhaSugestao(sg)} onClick={() => decidirSugestao(c, true)}>Confirmar</button>
+                      <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px', margin: '0 6px' }} disabled={decidindo === c.id} onClick={() => decidirSugestao(c, false)}>Não é</button>
+                    </>}
+                    {c.status === 'Programado' && !sg && <button type="button" className="btn btn-primary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirPagar(c)}>Pagar</button>}
+                    {c.status === 'Pago' && <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirPagar(c)}>Comprovante</button>}
+                    {plano && rateios && c.status !== 'Cancelado' && (
+                      <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px', marginLeft: '6px' }} title="Categoria ou divisão em várias categorias" onClick={() => setModalCat(c)}>Categorias</button>
+                    )}
+                    {['Programado', 'Pago'].includes(c.status) && (
+                      <button type="button" className="icon-btn" aria-label={`Editar conta de ${c.favorecido}`} title="Editar" onClick={() => abrirEditar(c)}><IconeLapis /></button>
+                    )}
+                    {c.status === 'Programado' && (
+                      <button type="button" className="icon-btn danger" aria-label={`Cancelar conta de ${c.favorecido}`} title="Cancelar" onClick={() => cancelarConta(c)}>×</button>
+                    )}
+                  </td>
+                </tr>
+              );
+  };
+  // Linhas da tabela: contas de um lote aparecem juntas, abaixo de uma linha-resumo (no lugar da primeira parte visível)
+  const linhasTabela = () => {
+    const out = [];
+    const feitos = new Set();
+    for (const c of visiveis) {
+      const lote = c.lote_id && lotes?.find(l => l.id === c.lote_id);
+      if (!lote) { out.push(linhaConta(c)); continue; }
+      if (feitos.has(lote.id)) continue;
+      feitos.add(lote.id);
+      const ps = partesDoLote(lote.id);
+      const mostradas = visiveis.filter(x => x.lote_id === lote.id);
+      const total = ps.reduce((t, x) => t + Number(x.valor_pago || x.valor), 0);
+      const pagas = ps.filter(x => x.status !== 'Programado').length;
+      const aberto = lotesAbertos.has(lote.id);
+      const cat = catPorId(lote.categoria_id);
+      const venc = lote.vencimento || ps[0]?.vencimento;
+      const vencida = ps.some(x => x.status === 'Programado' && x.vencimento < hoje());
+      out.push(
+        <tr key={`lote-${lote.id}`} className="row-lote">
+          <td style={{ whiteSpace: 'nowrap' }}>{fmtData(venc)}</td>
+          <td>
+            <button type="button" className="lote-toggle" aria-expanded={aberto} onClick={() => setLotesAbertos(s0 => { const n = new Set(s0); if (n.has(lote.id)) n.delete(lote.id); else n.add(lote.id); return n; })}>
+              <span aria-hidden="true">{aberto ? '▾' : '▸'}</span> {lote.titulo}
+            </button>
+            <div className="sub-text">
+              {cat && <span style={{ color: 'var(--text-main)' }}><strong>{cat.grupo}</strong> &gt; {cat.nome} · </span>}
+              {ps.length} pagamento{ps.length > 1 ? 's' : ''}: {ps.map(x => `${x.favorecido.split(' ')[0]} ${fmt(x.valor_pago || x.valor)}`).join(' · ')}
+            </div>
+          </td>
+          <td className="money">
+            <span className="cur">R$</span>{total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+            {ps.some(x => x.valor_estimado) && <div><span className="tag tag-warn" title="Valor previsto; edite a divisão quando souber o valor real">Estimativa</span></div>}
+          </td>
+          <td className="sub-text" style={{ color: 'var(--text-main)' }}>Dividida</td>
+          <td><span className={`state ${pagas === ps.length ? 'state-ok' : vencida ? 'state-late' : 'state-todo'}`}>{pagas === ps.length ? 'Tudo pago' : vencida ? 'Vencida' : 'A pagar'}</span>
+            <div className="sub-text">{pagas} de {ps.length} pago{pagas === 1 ? '' : 's'}</div></td>
+          <td><span className="sub-text">—</span></td>
+          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+            <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirLote(lote)}>Editar divisão</button>
+            {ps.some(x => x.status === 'Programado') && <button type="button" className="icon-btn danger" aria-label={`Cancelar ${lote.titulo}`} title="Cancelar o que falta pagar" onClick={() => cancelarLote(lote)}>×</button>}
+          </td>
+        </tr>
+      );
+      if (aberto) mostradas.forEach(x => out.push(linhaConta(x, true)));
+    }
+    return out;
+  };
 
   if (faltaMigracao) {
     return (
@@ -295,6 +463,7 @@ export default function ContasPagarModule() {
         <span className="spacer" />
         {plano && <button type="button" className="btn btn-secondary" onClick={() => setModalPlano(true)}>Plano de contas</button>}
         <button type="button" className="btn btn-secondary" onClick={() => setModalRec(true)}><IconeCalendario /> Recorrentes ({recorrentes.filter(r => r.ativo).length})</button>
+        {lotes && <button type="button" className="btn btn-secondary" onClick={() => abrirLote(null)} title="Uma conta paga em vários Pix (distribuição de lucros, variável…)"><IconeMais /> Conta dividida</button>}
         <button type="button" className="btn btn-primary" onClick={abrirNova}><IconeMais /> Nova conta</button>
       </div>
 
@@ -317,65 +486,62 @@ export default function ContasPagarModule() {
               <tr><td colSpan="7" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>Carregando…</td></tr>
             ) : visiveis.length === 0 ? (
               <tr><td colSpan="7" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-muted)' }}>Nenhuma conta aqui. Use “Nova conta” ou cadastre uma recorrente.</td></tr>
-            ) : visiveis.map(c => {
-              const s = situacao(c);
-              const sg = sugestaoDe(c);
-              return (
-                <tr key={c.id} className={sg ? 'row-provavel' : undefined}>
-                  <td style={{ whiteSpace: 'nowrap' }}>{fmtData(c.vencimento)}</td>
-                  <td>
-                    <div style={{ fontWeight: 700, color: 'var(--secondary)' }}>{c.favorecido}</div>
-                    <div className="sub-text">
-                      {rateios?.[c.id]?.length ? (
-                        <span className={`tag ${Math.abs(rateios[c.id].reduce((t, r) => t + r.valor, 0) - totalDaConta(c)) >= 0.01 ? 'tag-warn' : 'tag-neutral'}`}
-                          title={rateios[c.id].map(r => `${catPorId(r.categoria_id)?.grupo} > ${catPorId(r.categoria_id)?.nome}: ${fmt(r.valor)}`).join('\n')
-                            + (Math.abs(rateios[c.id].reduce((t, r) => t + r.valor, 0) - totalDaConta(c)) >= 0.01 ? '\n⚠ a soma não fecha com o valor da conta' : '')}>
-                          Dividida em {rateios[c.id].length}
-                        </span>
-                      ) : catPorId(c.categoria_id) && <span style={{ color: 'var(--text-main)' }}><strong>{catPorId(c.categoria_id).grupo}</strong> &gt; {catPorId(c.categoria_id).nome}</span>}
-                      {(rateios?.[c.id]?.length || catPorId(c.categoria_id)) && (c.descricao || c.recorrencia_id) ? ' · ' : ''}
-                      {c.descricao}{c.recorrencia_id ? <>{c.descricao ? ' · ' : ''}<span className="tag tag-neutral">Recorrente</span></> : null}
-                      {c.origem === 'teco' && c.solicitado_por ? ` · enviado por ${c.solicitado_por}` : ''}
-                    </div>
-                  </td>
-                  <td className="money">
-                    <span className="cur">R$</span>{Number(c.valor_pago || c.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                    {c.valor_estimado && <div><span className="tag tag-warn" title="Valor previsto pela recorrente; é atualizado quando a guia/boleto chegar">Estimativa</span></div>}
-                  </td>
-                  <td className="sub-text" style={{ color: 'var(--text-main)' }}>{FORMAS[c.forma] || c.forma}</td>
-                  <td>
-                    <span className={`state ${s.cls}`}>{s.txt}</span>
-                    {c.data_pagamento && <div className="sub-text">pago em {fmtData(c.data_pagamento)}{c.metodo_conciliacao === 'automatico' ? ' · conciliado automaticamente' : c.metodo_conciliacao === 'agente' ? ' · baixa pelo Teco' : ''}</div>}
-                    {sg && <div><span className="tag tag-info" title={linhaSugestao(sg)}>Muito provável</span></div>}
-                  </td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    {c.documento_url && <a className="file-link" href={c.documento_url} target="_blank" rel="noopener noreferrer">Boleto</a>}
-                    {c.documento_url && c.comprovante_url && ' · '}
-                    {c.comprovante_url && <a className="file-link" href={c.comprovante_url} target="_blank" rel="noopener noreferrer">Comprovante</a>}
-                    {!c.documento_url && !c.comprovante_url && <span className="sub-text">—</span>}
-                  </td>
-                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {sg && <>
-                      <button type="button" className="btn btn-primary" style={{ padding: '4px 10px', fontSize: '13px' }} disabled={decidindo === c.id} title={linhaSugestao(sg)} onClick={() => decidirSugestao(c, true)}>Confirmar</button>
-                      <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px', margin: '0 6px' }} disabled={decidindo === c.id} onClick={() => decidirSugestao(c, false)}>Não é</button>
-                    </>}
-                    {c.status === 'Programado' && !sg && <button type="button" className="btn btn-primary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirPagar(c)}>Pagar</button>}
-                    {c.status === 'Pago' && <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirPagar(c)}>Comprovante</button>}
-                    {plano && rateios && c.status !== 'Cancelado' && (
-                      <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px', marginLeft: '6px' }} title="Categoria ou divisão em várias categorias" onClick={() => setModalCat(c)}>Categorias</button>
-                    )}
-                    {['Programado', 'Pago'].includes(c.status) && (
-                      <button type="button" className="icon-btn" aria-label={`Editar conta de ${c.favorecido}`} title="Editar" onClick={() => abrirEditar(c)}><IconeLapis /></button>
-                    )}
-                    {c.status === 'Programado' && (
-                      <button type="button" className="icon-btn danger" aria-label={`Cancelar conta de ${c.favorecido}`} title="Cancelar" onClick={() => cancelarConta(c)}>×</button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
+            ) : linhasTabela()}
           </tbody>
         </table>
+      </div>
+
+      {/* ── Conta dividida em pagamentos (lote) ── */}
+      <div className={`modal-overlay ${modalLote ? 'active' : ''}`}>
+        {modalLote && (() => {
+          const m = modalLote;
+          const setParte = (i, campo, v) => setModalLote({ ...m, partes: m.partes.map((p, j) => (j === i ? { ...p, [campo]: v } : p)) });
+          const total = m.partes.reduce((t, p) => t + (lerValor(p.valor) || 0), 0);
+          return (
+            <div className="modal" style={{ width: '680px' }}>
+              <div className="modal-header"><h2>{m.id ? 'Editar divisão' : 'Nova conta dividida em pagamentos'}</h2><button type="button" className="close-modal" onClick={() => setModalLote(null)}>&times;</button></div>
+              <form onSubmit={salvarLote}>
+                <div className="modal-body">
+                  <p className="sub-text" style={{ marginBottom: '12px' }}>Uma conta paga em vários Pix, um por pessoa. Cada pagamento concilia com o próprio Pix no extrato.</p>
+                  <div className="form-row">
+                    <div className="form-group" style={{ flex: 2 }}><label>Título *</label><input className="form-control" value={m.titulo} onChange={e => setModalLote({ ...m, titulo: e.target.value })} placeholder="Ex.: Distribuição de lucros — jan/27" required /></div>
+                    <div className="form-group"><label>Data do pagamento *</label><input type="date" className="form-control" value={m.vencimento} onChange={e => setModalLote({ ...m, vencimento: e.target.value })} required /></div>
+                  </div>
+                  {!m.id && plano && <div className="form-group"><label>Categoria</label><SelectCategoria plano={plano} value={m.categoria_id} onChange={v => setModalLote({ ...m, categoria_id: v })} /></div>}
+                  <table className="lote-partes">
+                    <thead><tr><th>Favorecido</th><th>CPF/CNPJ</th><th style={{ textAlign: 'right' }}>Valor (R$)</th><th><span className="sr-only">Ações</span></th></tr></thead>
+                    <tbody>
+                      {m.partes.map((p, i) => {
+                        const travada = p.id && p.status !== 'Programado';
+                        return (
+                          <tr key={p.id || `n${i}`}>
+                            <td><input className="form-control" value={p.favorecido} disabled={travada} onChange={e => setParte(i, 'favorecido', e.target.value)} placeholder="Nome" /></td>
+                            <td><input className="form-control" value={p.favorecido_doc} disabled={travada} onChange={e => setParte(i, 'favorecido_doc', e.target.value)} placeholder="Ajuda a conciliar" /></td>
+                            <td><input className="form-control" style={{ textAlign: 'right' }} inputMode="decimal" value={p.valor} disabled={travada} onChange={e => setParte(i, 'valor', e.target.value)} /></td>
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              {travada ? <span className="tag tag-neutral" title="Já paga — não muda aqui">paga</span>
+                                : <button type="button" className="icon-btn danger" aria-label={`Tirar ${p.favorecido || 'esta parte'}`} title="Tirar da divisão" onClick={() => setModalLote({ ...m, partes: m.partes.filter((_, j) => j !== i) })}>×</button>}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot><tr>
+                      <td colSpan={2}><button type="button" className="btn btn-secondary btn-sm" onClick={() => setModalLote({ ...m, partes: [...m.partes, { favorecido: '', favorecido_doc: '', valor: '' }] })}><IconeMais /> Pessoa</button></td>
+                      <td style={{ textAlign: 'right', fontWeight: 700 }}>{fmt(total)}</td><td />
+                    </tr></tfoot>
+                  </table>
+                  <label className="check-label" style={{ marginTop: '12px' }}><input type="checkbox" checked={!!m.estimativa} onChange={e => setModalLote({ ...m, estimativa: e.target.checked })} /> Valores ainda são estimativa</label>
+                  <div className="form-group" style={{ marginTop: '12px' }}><label>Observação</label><input className="form-control" value={m.observacao || ''} onChange={e => setModalLote({ ...m, observacao: e.target.value })} /></div>
+                </div>
+                <div className="modal-footer">
+                  <button type="button" className="btn btn-secondary" onClick={() => setModalLote(null)}>Fechar</button>
+                  <button type="submit" className="btn btn-primary" disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar'}</button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
       </div>
 
       {/* ── Nova / editar conta ── */}

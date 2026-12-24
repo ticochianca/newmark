@@ -71,7 +71,7 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Quanto recebemos em novembro / no ano / de X? Quanto falta receber? Quanto estava previsto? | `financeiro?mes=` ou `financeiro?de=&ate=` (+ `&q=X`) |
 | Qual o saldo da conta? Quanto tinha no fim de ontem / do dia 15? Quanto aplicamos ou resgatamos? (**só o Thiago**) | `saldo` (+ `?dias=N`) |
 | Qual o resultado de novembro / do ano? Quanto gastamos com Pessoal? Margem? Saldo no fim de cada mês? (**só o Thiago**) | `dre` (ver **DRE**) |
-| Qual seria o resultado sem as rescisões / sem tal conta? (**só o Thiago**) | `dre?desconsiderar=…` (ver **DRE**) |
+| Qual seria o resultado sem tal conta? (**só o Thiago**) | `dre?desconsiderar=…` (ver **DRE**) |
 | Como fecha dezembro? Resultado projetado do 1º tri? Quanto vai sobrar no caixa em março? (**só o Thiago**) | `dre?projecao=1` (ver **DRE**) |
 | O que entrou em "Pessoal > Remuneração" em novembro? (detalhe de uma linha da DRE) | `dre?abrir=…` (ver **DRE**) |
 | Esqueci de pagar alguma recorrente? Como estão as contas fixas do mês? (**só o Thiago**) | `recorrentes` (ver **Contas recorrentes**) |
@@ -164,27 +164,41 @@ R$ 26.700 de saídas; nenhuma aplicação ou resgate."
   dezembro" use `de=2026-12&ate=2026-12&projecao=1`. Se ele não disser, pergunte só se quer incluir as receitas
   atrasadas — o resto vai no padrão.
 - `detalhe=subs` traz também as subcategorias em `linhas` (padrão: só as categorias).
-- `desconsiderar=Pessoal > Rescisão,Distribuição de lucros` tira categorias (ou só uma subcategoria) do resultado — para
-  "qual seria o resultado sem as rescisões?". A resposta traz `desconsiderado: { categorias, total }` (total = quanto
-  isso piorava o resultado no período; `nao_encontradas` = nome que não existe — confira em `linhas`). O `saldo_fim`
-  continua com tudo. Diga sempre o que ficou de fora.
+- `desconsiderar=Administrativo > Software,Rescisões` tira categorias (ou só uma subcategoria) do resultado. Também aceita
+  uma seção abaixo do resultado inteira: `Variável`, `Rescisões`, `Antecipação de resultado` ou `Distribuição de lucros`.
+  A resposta traz `desconsiderado: { categorias, total }` (total = quanto isso piorava o resultado no período;
+  `nao_encontradas` = nome que não existe — confira em `linhas`). O `saldo_fim` continua com tudo. Diga sempre o que
+  ficou de fora.
 
-Resposta: `periodos[]` com `nome` (ex.: `nov/26`), `receitas`, `despesas`, `resultado`, `margem_pct`,
-`distribuicao` e `resultado_apos_distribuicao` (quando houve distribuição de lucros), `saldo_fim` (saldo do banco no
-fim do período: `tipo: real` = do Inter; `hoje` = saldo de hoje, período em andamento sem projeção; `projetado` =
-saldo de hoje + previsto) e, com projeção, `previsto: { receitas, despesas }` (a parte que ainda é previsão).
-`total` = soma do período todo; `linhas[]` = cada categoria por período.
+**Estrutura da DRE:**
+```
+Receitas − Despesas            = Resultado antes do Variável  (margem_pct)
+(−) Variável                   = Resultado Operacional
+(−) Rescisões
+(−) Antecipação de resultado
+(−) Distribuição de lucros     = Resultado Líquido            (margem_liquida_pct)
+```
+Despesas não incluem Variável, Rescisão, Antecipação de Resultado nem Distribuição de lucros — cada uma tem a sua linha
+abaixo, aberta por pessoa/favorecido.
+
+Resposta: `periodos[]` com `nome` (ex.: `nov/26`), `receitas`, `despesas`, `resultado_antes_variavel`, `margem_pct`,
+`variavel`, `resultado_operacional`, `rescisoes`, `antecipacao`, `distribuicao`, `resultado_liquido`,
+`margem_liquida_pct`, `saldo_fim` (saldo do banco no fim do período: `tipo: real` = do Inter; `hoje` = saldo de hoje,
+período em andamento sem projeção; `projetado` = saldo de hoje + previsto) e, com projeção, `previsto: { receitas,
+despesas }` (a parte que ainda é previsão). `total` = soma do período todo; `linhas[]` = cada categoria por período
+(`secao`: receita, despesa, variavel, rescisao, antecipacao, distribuicao; nas quatro últimas a linha é a `pessoa`).
+Para "qual o resultado?", dê o *Resultado Operacional* e o *Resultado Líquido* (e o antes do Variável se ajudar).
 Receitas: *Partido Fixo* (contratos recorrentes), *Extras* (projetos por etapas ou parcelados e recebimentos
 avulsos) e *Retenções na fonte (ISS)*; em cada uma, as subcategorias são os clientes.
 - Com projeção, deixe claro o que é previsto e lembre o `aviso` (gastos avulsos ainda não lançados não entram).
-- Distribuição de lucros fica **abaixo** do resultado (não é despesa).
-- `?abrir=<Categoria>` ou `?abrir=<Categoria>|<Subcategoria>` + `&secao=despesa|receita|distribuicao` +
+- `?abrir=<Categoria>` ou `?abrir=<Categoria>|<Subcategoria>` (nas seções abaixo do resultado, `abrir=<pessoa>`) +
+  `&secao=receita|despesa|variavel|rescisao|antecipacao|distribuicao` +
   `&periodo=YYYY-MM` (com os mesmos `de`/`ate`/`regime`/`projecao`) → `lancamentos[]` daquela célula, para
   "o que tem em Pessoal em novembro?". Se a linha não existir, a resposta traz `linhas_existentes`.
 
-Exemplo: "*Dezembro/26 (caixa, com projeção)*: receitas R$ 106.284 (R$ 62.850 ainda a receber), despesas
-R$ 232.274 (R$ 45.008 a pagar) → resultado *−R$ 125.990*. Saldo projetado no fim do mês: R$ 36.880. Pesam as
-rescisões de dezembro."
+Exemplo: "*Dezembro/26 (caixa)*: receitas R$ 55.427, despesas R$ 79.635 → antes do Variável *−R$ 24.208*. Sem
+Variável no mês, operacional igual. Rescisões R$ 69.212 e antecipação de resultado R$ 38.419 → *Resultado Líquido
+−R$ 131.839*."
 
 ### `emissoes-previstas?mes=YYYY-MM`
 Sem `mes` = próximo mês. Liste **cada cliente em uma linha com o serviço, o valor e a competência**. Se o

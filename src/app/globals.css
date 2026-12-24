@@ -1238,3 +1238,14 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .fc-tabela td { font-variant-numeric: tabular-nums; }
 .fc-linha-sel td { background: var(--navy-soft); }
 .fc-sw.min { background: var(--warning); border-radius: 50%; } .fc-sw.min.neg { background: var(--danger); }
+
+/* ── Contas a pagar: conta dividida em pagamentos (lote) ── */
+.row-lote td { background: var(--bg-subtle); }
+.lote-toggle { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: var(--secondary); cursor: pointer; text-align: left; }
+.lote-toggle span { display: inline-block; width: 1em; color: var(--text-muted); }
+.row-parte td:first-child, .row-parte td:nth-child(2) { padding-left: 28px; }
+.parte-seta { color: var(--text-muted); font-weight: 400; }
+.lote-partes { width: 100%; border-collapse: collapse; }
+.lote-partes th { font-size: 12px; color: var(--text-muted); text-align: left; font-weight: 600; padding: 4px 6px; }
+.lote-partes td { padding: 4px 6px; vertical-align: middle; }
+.lote-partes tfoot td { padding-top: 8px; border-top: 1px solid var(--border); }

@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { carregarDadosDre } from '@/lib/dreDados';
 import { IconeRecarregar } from '@/components/Icones';
-import { lancamentosDre } from '@/lib/dre.mjs';
+import { lancamentosDre, NOMES_SECAO } from '@/lib/dre.mjs';
 import { fluxoDiario, somaDias } from '@/lib/fluxoCaixa.mjs';
 import { apiFetch } from '@/lib/apiFetch';
 import { hojeBrasil } from '@/lib/saldo.mjs';
@@ -268,7 +268,7 @@ export default function FluxoCaixaModule({ carregar = () => carregarDadosDre(sup
                   <tbody>
                     {diaSel.itens.map((l, i) => (
                       <tr key={i}>
-                        <td>{l.descricao || l.sub}<span className="dre-sub"> · {l.grupo}{l.sub && l.sub !== l.grupo ? ` › ${l.sub}` : ''}</span></td>
+                        <td>{l.descricao || l.sub}<span className="dre-sub"> · {['receita', 'despesa'].includes(l.secao) ? <>{l.grupo}{l.sub && l.sub !== l.grupo ? ` › ${l.sub}` : ''}</> : NOMES_SECAO[l.secao].replace('(−) ', '')}</span></td>
                         <td className={`dre-num ${l.secao === 'receita' ? 'fc-ent' : 'fc-sai'}`}>{l.secao === 'receita' ? '+' : '−'} {fmt(Math.abs(l.valor))}{l.valor < 0 ? ' (crédito)' : ''}</td>
                       </tr>
                     ))}

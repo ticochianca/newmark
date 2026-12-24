@@ -77,17 +77,33 @@ test('csv', () => {
   assert.match(csv, /\nReceitas;4750;4750\n/);
 });
 
-test('distribuição de lucros fica abaixo do resultado', () => {
-  const plano2 = [...plano, { id: 'd1', grupo: 'Distribuição de lucros', nome: 'Distribuição de lucros' }];
-  const contas = [...dados.contas, { id: 'c9', status: 'Conciliado', valor: 1000, data_pagamento: '2026-11-10', categoria_id: 'd1', favorecido: 'Sócio' }];
-  const dre = montarDre(lancamentosDre({ ...dados, contas, plano: plano2 }), { periodos: ['2026-10', '2026-11'] });
+test('estrutura: resultado antes do variável → variável → operacional → rescisões, antecipação, distribuição → líquido', () => {
+  const plano2 = [...plano,
+    { id: 'd1', grupo: 'Distribuição de lucros', nome: 'Distribuição de lucros' },
+    { id: 'v1', grupo: 'Pessoal', nome: 'Variável' },
+    { id: 'r1', grupo: 'Pessoal', nome: 'Rescisão' },
+    { id: 'a1', grupo: 'Pessoal', nome: 'Antecipação de Resultado' }];
+  const contas = [...dados.contas,
+    { id: 'c9', status: 'Conciliado', valor: 1000, data_pagamento: '2026-11-10', categoria_id: 'd1', favorecido: 'Sócio' },
+    { id: 'c10', status: 'Conciliado', valor: 300, data_pagamento: '2026-11-12', categoria_id: 'v1', favorecido: 'Renata' },
+    { id: 'c11', status: 'Conciliado', valor: 500, data_pagamento: '2026-11-13', favorecido: 'Caixa' }];
+  const rateios = [...(dados.rateios || []), { conta_id: 'c11', categoria_id: 'r1', valor: 200 }, { conta_id: 'c11', categoria_id: 'a1', valor: 300 }];
+  const dre = montarDre(lancamentosDre({ ...dados, contas, rateios, plano: plano2 }), { periodos: ['2026-10', '2026-11'] });
   const l = Object.fromEntries(dre.linhas.map(x => [x.id, x]));
-  assert.equal(l.resultado.total, 4674.5, 'distribuição não entra nas despesas');
+  assert.equal(l.resultado.total, 4674.5, 'variável, rescisão, antecipação e distribuição não entram nas despesas');
+  assert.equal(l.resultado.nome, 'Resultado antes do Variável');
+  assert.equal(l.variavel.total, 300);
+  assert.equal(l['variavel|Renata'].folha, true, 'seção por pessoa, sem subcategoria');
+  assert.equal(l.resultado_operacional.total, 4374.5);
+  assert.equal(l.rescisao.total, 200);
+  assert.equal(l.antecipacao.total, 300);
   assert.equal(l.distribuicao.total, 1000);
-  assert.deepEqual(l.resultado_final.valores, { '2026-10': 2750, '2026-11': 924.5 });
-  assert.deepEqual(dre.linhas.slice(-4).map(x => x.id), ['distribuicao', 'distribuicao|Distribuição de lucros', 'distribuicao|Distribuição de lucros|Distribuição de lucros', 'resultado_final']);
+  assert.deepEqual(l.resultado_liquido.valores, { '2026-10': 2750, '2026-11': 124.5 });
+  assert.deepEqual(dre.linhas.filter(x => x.tipo !== 'grupo' && x.tipo !== 'sub' && !['receita', 'despesa'].includes(x.secao)).map(x => x.id),
+    ['resultado', 'margem', 'variavel', 'resultado_operacional', 'rescisao', 'antecipacao', 'distribuicao', 'resultado_liquido', 'margem_liquida']);
   const sem = montarDre(lancamentosDre(dados), { periodos: ['2026-10'] });
-  assert.ok(!sem.linhas.some(x => x.id === 'resultado_final'));
+  assert.ok(!sem.linhas.some(x => x.id === 'distribuicao' || x.id === 'variavel'), 'seções vazias não aparecem');
+  assert.equal(sem.linhas.find(x => x.id === 'resultado_liquido').total, sem.linhas.find(x => x.id === 'resultado').total);
 });
 
 test('Pix devolvido anula a saída na DRE', () => {
