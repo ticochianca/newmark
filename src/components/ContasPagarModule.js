@@ -33,6 +33,7 @@ const MEIOS = { boleto: 'boleto', pix: 'Pix', debito: 'débito', transferencia: 
 const REC_VAZIA = { favorecido: '', favorecido_doc: '', descricao: '', valor: '', valor_variavel: false, dia_vencimento: '', forma: 'boleto', pix_chave: '', inicio: '', fim: '', ativo: true, categoria_id: '' };
 
 function situacao(c) {
+  if (c.ajuste) return { txt: 'Ajuste, sem pagamento', cls: 'state-ok' };
   if (c.status === 'Programado') return c.vencimento < hoje() ? { txt: 'Vencida', cls: 'state-late' } : { txt: 'A pagar', cls: 'state-todo' };
   if (c.status === 'Pago') return { txt: 'Paga, aguardando conciliação', cls: 'state-wait' };
   if (c.status === 'Conciliado') return { txt: 'Conciliada', cls: 'state-ok' };
@@ -235,16 +236,17 @@ export default function ContasPagarModule() {
     const ps = partesDoLote(lote.id);
     setModalLote({ id: lote.id, titulo: lote.titulo, categoria_id: lote.categoria_id || '', vencimento: lote.vencimento || ps[0]?.vencimento || '', observacao: lote.observacao || '',
       estimativa: ps.some(c => c.valor_estimado),
-      partes: ps.map(c => ({ id: c.id, favorecido: c.favorecido, favorecido_doc: c.favorecido_doc || '', valor: String(c.valor_pago || c.valor).replace('.', ','), status: c.status, vencimento: c.vencimento })) });
+      partes: ps.map(c => ({ id: c.id, favorecido: c.favorecido, favorecido_doc: c.favorecido_doc || '', valor: String(c.ajuste ? 0 : c.valor_pago || c.valor).replace('.', ','), status: c.status, ajuste: !!c.ajuste, vencimento: c.vencimento })) });
   };
   const salvarLote = async (e) => {
     e.preventDefault();
     const m = modalLote;
     const partes = m.partes.filter(p => p.id || p.favorecido.trim() || lerValor(p.valor) > 0);
+    const valorDe = (p) => (String(p.valor).trim() === '' ? NaN : lerValor(p.valor));
     if (!m.titulo.trim()) return alert('Informe o título (ex.: Distribuição de lucros — jan/27).');
     if (!m.vencimento) return alert('Informe a data do pagamento.');
     if (!partes.length) return alert('Inclua pelo menos uma pessoa.');
-    for (const p of partes) if (!p.favorecido.trim() || !(lerValor(p.valor) > 0)) return alert('Cada parte precisa de favorecido e valor.');
+    for (const p of partes) if (!p.favorecido.trim() || !(valorDe(p) >= 0)) return alert('Cada parte precisa de favorecido e valor (0 = ajuste sem pagamento).');
     setSalvando(true);
     const agora = new Date().toISOString();
     let loteId = m.id;
@@ -255,9 +257,13 @@ export default function ContasPagarModule() {
     const categoria = m.id ? lotes.find(l => l.id === m.id)?.categoria_id : m.categoria_id;
     const erros = [];
     for (const p of partes) {
-      if (p.id && p.status !== 'Programado') continue; // já paga: fica como está
-      const campos = { favorecido: p.favorecido.trim(), favorecido_doc: digitos(p.favorecido_doc) || null, valor: lerValor(p.valor), vencimento: m.vencimento,
-        valor_estimado: !!m.estimativa, descricao: m.titulo.trim(), updated_at: agora };
+      if (p.id && p.status !== 'Programado' && !p.ajuste) continue; // já paga: fica como está
+      // valor 0 = ajuste sem pagamento (só a divisão, ex.: distribuição abatida da antecipação); não espera Pix
+      const zero = valorDe(p) === 0;
+      const campos = { favorecido: p.favorecido.trim(), favorecido_doc: digitos(p.favorecido_doc) || null, valor: valorDe(p), vencimento: m.vencimento,
+        valor_estimado: zero ? false : !!m.estimativa, descricao: m.titulo.trim(), updated_at: agora,
+        ...(zero ? { ajuste: true, status: 'Conciliado', data_pagamento: m.vencimento, valor_pago: 0, metodo_conciliacao: 'manual' }
+          : p.ajuste ? { ajuste: false, status: 'Programado', data_pagamento: null, valor_pago: null, metodo_conciliacao: null } : {}) };
       const q = p.id
         ? await supabase.from('contas_pagar').update(campos).eq('id', p.id)
         : await supabase.from('contas_pagar').insert({ ...campos, forma: 'pix', origem: 'painel', lote_id: loteId, ...comCategoria(categoria) });
@@ -502,7 +508,7 @@ export default function ContasPagarModule() {
               <div className="modal-header"><h2>{m.id ? 'Editar divisão' : 'Nova conta dividida em pagamentos'}</h2><button type="button" className="close-modal" onClick={() => setModalLote(null)}>&times;</button></div>
               <form onSubmit={salvarLote}>
                 <div className="modal-body">
-                  <p className="sub-text" style={{ marginBottom: '12px' }}>Uma conta paga em vários Pix, um por pessoa. Cada pagamento concilia com o próprio Pix no extrato.</p>
+                  <p className="sub-text" style={{ marginBottom: '12px' }}>Uma conta paga em vários Pix, um por pessoa. Cada pagamento concilia com o próprio Pix no extrato. Valor 0 = ajuste sem pagamento (ex.: a parte toda abatida da antecipação) — depois divida em “Categorias”.</p>
                   <div className="form-row">
                     <div className="form-group" style={{ flex: 2 }}><label>Título *</label><input className="form-control" value={m.titulo} onChange={e => setModalLote({ ...m, titulo: e.target.value })} placeholder="Ex.: Distribuição de lucros — jan/27" required /></div>
                     <div className="form-group"><label>Data do pagamento *</label><input type="date" className="form-control" value={m.vencimento} onChange={e => setModalLote({ ...m, vencimento: e.target.value })} required /></div>
@@ -512,7 +518,7 @@ export default function ContasPagarModule() {
                     <thead><tr><th>Favorecido</th><th>CPF/CNPJ</th><th style={{ textAlign: 'right' }}>Valor (R$)</th><th><span className="sr-only">Ações</span></th></tr></thead>
                     <tbody>
                       {m.partes.map((p, i) => {
-                        const travada = p.id && p.status !== 'Programado';
+                        const travada = p.id && p.status !== 'Programado' && !p.ajuste;
                         return (
                           <tr key={p.id || `n${i}`}>
                             <td><input className="form-control" value={p.favorecido} disabled={travada} onChange={e => setParte(i, 'favorecido', e.target.value)} placeholder="Nome" /></td>

@@ -146,11 +146,11 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
     const pago = Number(c.valor_pago ?? c.valor) || 0;
     const devolvido = Number(c.valor_devolvido) || 0;      // Pix devolvido anula a saída (no todo ou em parte)
     const total = arred(pago - devolvido);
-    if (total <= 0) return;
+    if (total <= 0 && !partes[c.id]?.length) return; // ajuste sem pagamento (valor 0) entra pela divisão
     const fator = pago ? total / pago : 1;
     const detalheDev = devolvido > 0 ? `R$ ${devolvido.toFixed(2).replace('.', ',')} devolvido` : null;
     const itens = partes[c.id]?.length
-      ? partes[c.id].map(r => ({ cat: r.categoria_id, valor: Number(r.valor) * fator, detalhe: [r.descricao, detalheDev].filter(Boolean).join(' — ') }))
+      ? partes[c.id].map(r => ({ cat: r.categoria_id, valor: Number(r.valor) * fator, pessoa: r.pessoa, detalhe: [r.descricao, detalheDev].filter(Boolean).join(' — ') }))
       : [{ cat: c.categoria_id, valor: total, detalhe: detalheDev }];
     for (const it of itens) {
       const cat = catPorId[it.cat];
@@ -158,7 +158,7 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
       const dataItem = caixa ? data : competenciaDespesa(data, cat, c.competencia);
       const ref = dataItem !== data ? `ref. ${rotuloPeriodo(dataItem.slice(0, 7))}, vence ${data.split('-').reverse().join('/')}` : null;
       out.push({
-        ...linhaDespesa(cat, c.favorecido), data: dataItem, valor: it.valor,
+        ...linhaDespesa(cat, it.pessoa || c.favorecido), data: dataItem, valor: it.valor,
         descricao: [c.favorecido, c.descricao, it.detalhe, extra.nota, ref].filter(Boolean).join(' — '), origem: extra.origem || 'conta', id: c.id, ...(extra.previsto ? { previsto: true } : {}),
       });
     }

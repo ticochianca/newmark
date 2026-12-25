@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { IconeRecarregar, IconeSincronizar, IconeLapis } from '@/components/Icones';
 import { apiFetch } from '@/lib/apiFetch';
 import { SelectCategoria, ModalCategorias, ModalPlanoContas, carregarPlanoERateios, EditorRateio, linhaRateioVazia, faltaNoRateio, lerValor } from '@/components/PlanoContasUI';
-import { validarRateio } from '@/lib/contasPagar.mjs';
+import { validarRateio, validarAbatimento, carregarAntecipacoes } from '@/lib/contasPagar.mjs';
 import { filtrarExtrato, valorNoFiltro, resumoPorCategoria, ATALHOS, SEM_CATEGORIA } from '@/lib/extratoFiltros.mjs';
 
 // Extrato da conta no Banco Inter (entradas e saídas), do mais novo para o mais antigo.
@@ -152,10 +152,13 @@ export default function ExtratoModule() {
       // Dividida: confere o rateio antes de cadastrar; uma linha só preenchida vira categoria única
       let categoria = tratar.categoria_id || undefined;
       if (tratar.dividir) {
-        const preenchidas = tratar.linhas.filter(l => l.categoria_id || lerValor(l.valor) > 0);
+        const preenchidas = tratar.linhas.filter(l => l.categoria_id || lerValor(l.valor) !== 0);
         if (preenchidas.length <= 1) categoria = preenchidas[0]?.categoria_id || undefined;
         else {
           const r = validarRateio(preenchidas, item.valor, plano, lerValor);
+          if (!r.erros.length && r.itens.some(x => x.valor < 0)) {
+            r.erros.push(...validarAbatimento({ itens: r.itens, conta: { id: null, favorecido: tratar.favorecido }, ...(await carregarAntecipacoes(supabase, plano)), plano }));
+          }
           if (r.erros.length) return alert(r.erros.join('\n'));
           rateio = r.itens;
           categoria = undefined;
@@ -550,7 +553,7 @@ export default function ExtratoModule() {
                   )}
                   {plano && rateios && tratar.dividir && (
                     <div className="rateio-inline">
-                      <EditorRateio plano={plano} total={Number(tratar.item.valor)} linhas={tratar.linhas} setLinhas={fn => setTratar(tr => ({ ...tr, linhas: typeof fn === 'function' ? fn(tr.linhas) : fn }))} />
+                      <EditorRateio plano={plano} favorecido={tratar.favorecido} total={Number(tratar.item.valor)} linhas={tratar.linhas} setLinhas={fn => setTratar(tr => ({ ...tr, linhas: typeof fn === 'function' ? fn(tr.linhas) : fn }))} />
                     </div>
                   )}
                 </>

@@ -124,7 +124,7 @@ export async function carregarRateios(sb, contaIds) {
     const { error } = await sb.from('contas_pagar_rateio').select('id').limit(1);
     return error ? null : {};
   }
-  const { data, error } = await sb.from('contas_pagar_rateio').select('conta_id, categoria_id, valor, descricao').in('conta_id', contaIds);
+  const { data, error } = await sb.from('contas_pagar_rateio').select('*').in('conta_id', contaIds);
   if (error) return null;
   const mapa = {};
   data.forEach(r => (mapa[r.conta_id] ||= []).push({ ...r, valor: Number(r.valor) }));

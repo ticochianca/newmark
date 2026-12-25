@@ -226,14 +226,79 @@ export function validarRateio(itens, total, plano, lerValor = Number) {
   itens.forEach((it, i) => {
     const cat = resolverCategoria(plano, it.categoria_id || it.categoria);
     const valor = Math.round(lerValor(it.valor) * 100) / 100;
+    // negativo só para abater antecipação de resultado (o saldo da pessoa é conferido em validarAbatimento)
+    const valido = valor > 0 || (valor < 0 && ehAntecipacao(cat));
     if (!cat) erros.push(`item ${i + 1}: categoria "${it.categoria ?? it.categoria_id ?? ''}" não existe no plano de contas`);
-    if (!(valor > 0)) erros.push(`item ${i + 1}: valor inválido`);
-    if (!cat || !(valor > 0)) return;
-    out.push({ categoria_id: cat.id, valor, descricao: String(it.descricao || '').trim() || null });
+    else if (valor < 0 && !valido) erros.push(`item ${i + 1}: valor negativo só em Antecipação de Resultado (abatimento)`);
+    else if (!valido) erros.push(`item ${i + 1}: valor inválido`);
+    if (!cat || !valido) return;
+    const pessoa = String(it.pessoa || '').trim();
+    out.push({ categoria_id: cat.id, valor, descricao: String(it.descricao || '').trim() || null, ...(pessoa ? { pessoa } : {}) });
   });
   if (!erros.length) {
     const soma = Math.round(out.reduce((s, x) => s + x.valor, 0) * 100) / 100;
     if (Math.abs(soma - Number(total)) >= 0.01) erros.push(`a soma do rateio (${soma.toFixed(2)}) precisa fechar o total da conta (${Number(total).toFixed(2)})`);
   }
   return { itens: erros.length ? [] : out, erros };
+}
+
+// ---- Antecipação de resultado: saldo por pessoa e abatimento ----
+// A antecipação (Pessoal > Antecipação de Resultado) é devolvida abatendo da distribuição de lucros ou do variável:
+// uma linha negativa no rateio da conta da pessoa. O abatimento não pode passar do saldo dela (antecipado − já abatido).
+export const ehAntecipacao = (cat) => !!cat && cat.grupo === 'Pessoal' && /^antecipa[cç][aã]o de resultado$/i.test(cat.nome || '');
+// Mesma pessoa = mesmo primeiro nome (os favorecidos variam: "Renata Domingos De Lira" / "Renata Domingos De Lira Chianca")
+export const chavePessoa = (nome) => String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().split(/\s+/)[0].toLowerCase();
+
+// contas: [{ id, favorecido, status, valor, valor_pago, categoria_id }]; rateios: [{ conta_id, categoria_id, valor, pessoa? }]
+// → saldo (antecipado − abatido) da pessoa, sem contar a conta `exceto` (a que está sendo editada)
+export function saldoAntecipacao({ contas = [], rateios = [], plano = [], pessoa, exceto = null }) {
+  const ids = new Set(plano.filter(ehAntecipacao).map(c => c.id));
+  const chave = chavePessoa(pessoa);
+  const porId = Object.fromEntries(contas.map(c => [c.id, c]));
+  const comRateio = new Set(rateios.map(r => r.conta_id));
+  let saldo = 0;
+  for (const r of rateios) {
+    const c = porId[r.conta_id];
+    if (!ids.has(r.categoria_id) || !c || c.status === 'Cancelado' || c.id === exceto) continue;
+    if (chavePessoa(r.pessoa || c.favorecido) === chave) saldo += Number(r.valor);
+  }
+  for (const c of contas) {
+    if (!ids.has(c.categoria_id) || comRateio.has(c.id) || c.status === 'Cancelado' || c.id === exceto) continue;
+    if (chavePessoa(c.favorecido) === chave) saldo += Number(c.valor_pago ?? c.valor);
+  }
+  return Math.round(saldo * 100) / 100;
+}
+
+// itens: rateio já validado ({ categoria_id, valor, pessoa? }); conta: { id, favorecido } → erros (lista vazia = ok)
+export function validarAbatimento({ itens, conta, contas, rateios, plano, fmt = (v) => v.toFixed(2) }) {
+  const ids = new Set(plano.filter(ehAntecipacao).map(c => c.id));
+  const abatido = {};
+  for (const it of itens) {
+    if (!ids.has(it.categoria_id) || !(it.valor < 0)) continue;
+    const quem = it.pessoa || conta.favorecido;
+    const k = chavePessoa(quem);
+    abatido[k] = { quem, valor: (abatido[k]?.valor || 0) - it.valor };
+  }
+  const erros = [];
+  for (const { quem, valor } of Object.values(abatido)) {
+    // o que a própria conta antecipa para a pessoa (linha positiva) também conta no saldo
+    const daConta = itens.filter(it => ids.has(it.categoria_id) && it.valor > 0 && chavePessoa(it.pessoa || conta.favorecido) === chavePessoa(quem)).reduce((t, it) => t + it.valor, 0);
+    const saldo = Math.round((saldoAntecipacao({ contas, rateios, plano, pessoa: quem, exceto: conta.id }) + daConta) * 100) / 100;
+    if (valor > saldo + 0.005) erros.push(`abatimento de ${fmt(valor)} maior que o saldo de antecipação de ${quem.split(' ')[0]} (${fmt(Math.max(0, saldo))})`);
+  }
+  return erros;
+}
+
+// Busca o que precisa para o saldo de antecipação (cliente Supabase do navegador ou de serviço)
+export async function carregarAntecipacoes(sb, plano) {
+  const ids = plano.filter(ehAntecipacao).map(c => c.id);
+  if (!ids.length) return { contas: [], rateios: [] };
+  const [{ data: rats }, { data: diretas }] = await Promise.all([
+    sb.from('contas_pagar_rateio').select('*').in('categoria_id', ids),
+    sb.from('contas_pagar').select('id, favorecido, status, valor, valor_pago, categoria_id').in('categoria_id', ids),
+  ]);
+  const idsContas = [...new Set((rats || []).map(r => r.conta_id))];
+  const { data: dasLinhas } = idsContas.length ? await sb.from('contas_pagar').select('id, favorecido, status, valor, valor_pago, categoria_id').in('id', idsContas) : { data: [] };
+  const contas = [...(diretas || []), ...(dasLinhas || []).filter(c => !(diretas || []).some(d => d.id === c.id))];
+  return { contas, rateios: rats || [] };
 }

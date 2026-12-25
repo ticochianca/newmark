@@ -71,7 +71,7 @@ export async function GET(request) {
     historicoCategorias(supabaseAdmin),
   ]);
   const { data: rateios } = contas?.length
-    ? await supabaseAdmin.from('contas_pagar_rateio').select('conta_id, categoria_id, valor, descricao').in('conta_id', contas.map(c => c.id))
+    ? await supabaseAdmin.from('contas_pagar_rateio').select('*').in('conta_id', contas.map(c => c.id))
     : { data: [] };
   // Conciliações marcadas para revisão (ex.: estorno depois de conciliar); coluna de migration_conciliacao_agente.sql
   const { data: revisoes } = contas?.length

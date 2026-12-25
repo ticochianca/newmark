@@ -33,7 +33,7 @@
 import { supabaseAdmin, verificarChave, normalizar, lerValor } from '@/lib/agenteApi';
 import { lerPedido, validarArquivo, salvarArquivo } from '@/lib/pedidoArquivo';
 import { listarExtrato } from '@/lib/inter';
-import { normalizarSaida, dataDoE2e, possiveisDuplicadas, novaObservacao, digitos, paraCodigoBarras, acharEstimativa, mesmoNome, resolverCategoria, sugerirCategoria, validarRateio, totalDaConta } from '@/lib/contasPagar.mjs';
+import { normalizarSaida, dataDoE2e, possiveisDuplicadas, novaObservacao, digitos, paraCodigoBarras, acharEstimativa, mesmoNome, resolverCategoria, sugerirCategoria, validarRateio, totalDaConta, validarAbatimento, carregarAntecipacoes } from '@/lib/contasPagar.mjs';
 import { txidDoPixCopiaECola, e2eValido, txidValido } from '@/lib/conciliacaoAgente.mjs';
 import { conciliarContasPagar, gerarRecorrencias, tabelasProntas, carregarPlano, historicoCategorias, carregarRateios, salvarRateio } from '@/lib/contasPagarSync';
 
@@ -191,6 +191,7 @@ export async function POST(request) {
     else if (!plano || (await carregarRateios(supabaseAdmin, [])) === null) erros.push('rateio ainda não está ativo (falta rodar migration_rateio_contas.sql)');
     else if (valor > 0) {
       const r = validarRateio(rateioBruto, valor, plano, lerValor);
+      if (!r.erros.length && r.itens.some(x => x.valor < 0)) r.erros.push(...validarAbatimento({ itens: r.itens, conta: { id: null, favorecido: b.favorecido }, ...(await carregarAntecipacoes(supabaseAdmin, plano)), plano }));
       if (r.erros.length) erros.push(...r.erros); else rateio = r.itens;
     }
   }
@@ -323,9 +324,10 @@ export async function PATCH(request) {
       if (rateioBruto === null) return Response.json({ error: 'rateio deve ser uma lista JSON: [{"categoria":"…","valor":"…"}]' }, { status: 400 });
       if ((await carregarRateios(supabaseAdmin, [])) === null) return Response.json({ error: 'rateio ainda não está ativo (falta rodar migration_rateio_contas.sql)' }, { status: 503 });
       const r = validarRateio(rateioBruto, totalDaConta(conta), plano, lerValor);
+      if (!r.erros.length && r.itens.some(x => x.valor < 0)) r.erros.push(...validarAbatimento({ itens: r.itens, conta, ...(await carregarAntecipacoes(supabaseAdmin, plano)), plano }));
       if (r.erros.length) return Response.json({ error: 'rateio inválido', erros: r.erros }, { status: 400 });
       await salvarRateio(supabaseAdmin, conta.id, r.itens);
-      return Response.json({ categorizada: true, categoria: 'rateada', rateio: r.itens.map(x => ({ categoria: nomeCategoria(plano.find(p => p.id === x.categoria_id)), valor: x.valor, descricao: x.descricao })) });
+      return Response.json({ categorizada: true, categoria: 'rateada', rateio: r.itens.map(x => ({ categoria: nomeCategoria(plano.find(p => p.id === x.categoria_id)), valor: x.valor, descricao: x.descricao, ...(x.pessoa ? { pessoa: x.pessoa } : {}) })) });
     }
     const cat = resolverCategoria(plano, b.categoria);
     if (!cat) return Response.json({ error: `categoria "${b.categoria || ''}" não existe; use uma de: ${plano.map(nomeCategoria).join('; ')}` }, { status: 400 });
