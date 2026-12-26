@@ -1445,3 +1445,90 @@ button.arh-ex-pessoa { cursor: pointer; } button.arh-ex-pessoa:hover { backgroun
 .arh-ev-ex { padding-left: 8px; background: linear-gradient(var(--cor) 50%, var(--cor2) 50%) left / 3px 100% no-repeat, var(--bg-hover); }
 .arh-ev-ex.dobro { background-color: var(--warning-bg); } .arh-ev-ex.dobro small { color: var(--warning); font-weight: 700; }
 .ar-mz-atraso small { color: var(--text-muted); font-weight: 500; margin-left: 6px; }
+
+/* ── Registros: atas e políticas (src/components/RegistrosModule.js) ── */
+.reg-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+.reg-busca { width: 260px; max-width: 100%; padding: 7px 10px; }
+.reg-novo { margin-left: auto; }
+.reg-corpo { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+.reg-lista { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.reg-lista button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--border); background: none; font: inherit; color: var(--text-main); text-align: left; cursor: pointer; }
+.reg-lista button:last-child { border-bottom: 0; }
+.reg-lista button:hover { background: var(--bg-hover); }
+.reg-lista button.ativo { background: var(--navy-soft); color: var(--secondary); }
+.reg-lista button:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+.reg-lista b { font-size: 14px; overflow-wrap: anywhere; }
+.reg-lista-data { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.reg-lista-info { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--text-muted); }
+.reg-lista-info:empty { display: none; }
+.reg-vazio { padding: 14px; }
+.reg-detalhe { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 10px; padding: 22px 26px; min-width: 0; overflow-wrap: anywhere; }
+.reg-detalhe > header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 14px; }
+.reg-detalhe h2 { font-size: 20px; font-weight: 800; color: var(--secondary); }
+.reg-meta { color: var(--text-muted); font-size: 13px; margin-top: 3px; }
+.reg-acoes { display: flex; gap: 8px; }
+.reg-texto, .reg-bloco > ul { max-width: 72ch; font-size: 15px; line-height: 1.6; }
+.reg-texto > * + * { margin-top: 10px; }
+.reg-texto h3 { font-size: 17px; color: var(--secondary); margin-top: 20px; }
+.reg-texto h4 { font-size: 15px; color: var(--secondary); margin-top: 16px; }
+.reg-texto > :first-child { margin-top: 0; }
+.reg-texto ul, .reg-texto ol, .reg-bloco > ul { padding-left: 22px; }
+.reg-texto li + li, .reg-bloco > ul li + li { margin-top: 4px; }
+.reg-bloco { margin-top: 22px; }
+.reg-bloco > h3 { font-size: 15px; font-weight: 800; color: var(--secondary); padding-bottom: 6px; margin-bottom: 10px; border-bottom: 1px solid var(--border); }
+.reg-passos label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 0; font-size: 15px; }
+.reg-passos .feito .reg-passo-txt { text-decoration: line-through; color: var(--text-muted); }
+.reg-passo-info { font-size: 13px; color: var(--text-muted); text-align: right; }
+.reg-atrasado { color: var(--danger); font-weight: 700; }
+.reg-rodape { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-muted); }
+.reg-form { display: flex; flex-direction: column; gap: 14px; margin-top: 16px; }
+.reg-form label:not(.reg-check) { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.reg-form textarea { resize: vertical; line-height: 1.5; }
+.reg-form fieldset { border: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.reg-form legend { font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 5px; }
+.reg-form-linha { display: flex; flex-wrap: wrap; gap: 14px; }
+.reg-cresce { flex: 1 1 260px; }
+.reg-passo-form { display: grid; grid-template-columns: minmax(0, 1fr) 150px 150px auto; gap: 8px; width: 100%; }
+.reg-form-acoes { display: flex; justify-content: flex-end; gap: 8px; }
+.reg-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-main); }
+.reg-aviso { font-size: 13px; color: var(--secondary); background: var(--navy-soft); border-radius: 8px; padding: 9px 12px; }
+.reg-hist { list-style: none; }
+.reg-hist > li { padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.reg-hist > li:last-child { border-bottom: 0; }
+.reg-hist-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 4px; }
+.reg-hist-acoes { display: flex; gap: 16px; }
+.reg-hist-acoes .ar-link { margin-top: 6px; }
+.reg-dif { margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; font-size: 13px; line-height: 1.5; }
+.reg-dif > div { padding: 5px 10px 5px 28px; position: relative; }
+.reg-dif > div > span[aria-hidden] { position: absolute; left: 11px; font-weight: 800; }
+.reg-dif .entrou { background: var(--success-bg); }
+.reg-dif .saiu { background: var(--danger-bg); }
+.reg-dif > p { padding: 8px 10px; }
+.reg-link { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); font-weight: 600; cursor: pointer; text-align: left; }
+.reg-link:hover { text-decoration: underline; }
+.reg-link.forte { font-size: 16px; font-weight: 800; color: var(--secondary); }
+.reg-linha { max-width: 860px; }
+.reg-linha section + section { margin-top: 26px; }
+.reg-linha h2 { font-size: 16px; font-weight: 800; color: var(--secondary); margin-bottom: 10px; }
+.reg-linha h2::first-letter { text-transform: uppercase; }
+.reg-linha ol { list-style: none; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 10px; }
+.reg-linha ol > li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 14px; padding: 14px 18px; overflow-wrap: anywhere; }
+.reg-linha ol > li + li { border-top: 1px solid var(--border); }
+.reg-linha time { font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums; padding-top: 18px; }
+.reg-linha li > div > * { display: block; }
+.reg-linha li p { margin-top: 4px; font-size: 14px; }
+.reg-linha li p .reg-link { display: inline; }
+.reg-linha li ul { list-style: disc; padding-left: 18px; margin-top: 4px; font-size: 14px; }
+.reg-linha .reg-tipo { font-size: 12px; font-weight: 700; color: var(--info); }
+.reg-linha .politica .reg-tipo { color: var(--success); }
+.reg-antigo { margin-top: 10px; padding: 14px 16px; border-radius: 8px; background: var(--bg-subtle); border: 1px solid var(--border); }
+@media (max-width: 900px) {
+  .reg-corpo { grid-template-columns: minmax(0, 1fr); }
+  .reg-lista { max-height: 300px; overflow-y: auto; }
+  .reg-detalhe { padding: 16px; }
+  .reg-novo { margin-left: 0; }
+  .reg-passos label { grid-template-columns: auto minmax(0, 1fr); }
+  .reg-passo-info { grid-column: 2; text-align: left; }
+  .reg-passo-form { grid-template-columns: minmax(0, 1fr) auto; }
+  .reg-passo-form input:first-child { grid-column: 1 / -1; }
+}

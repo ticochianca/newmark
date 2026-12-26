@@ -1,6 +1,6 @@
 ---
 name: newmark-painel
-description: Consulta o painel da Newmark, lança pendências (tarefas) e cadastra propostas fechadas, aprova e encerra contratos (com o ok do Thiago), lança reembolsos e marca como pagos, programa contas a pagar (do WhatsApp e do e-mail) e registra comprovantes — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de captação e pendências de cadastro. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF ou pessoas da Newmark.
+description: Consulta o painel da Newmark, lança pendências (tarefas) e cadastra propostas fechadas, aprova e encerra contratos (com o ok do Thiago), lança reembolsos e marca como pagos, programa contas a pagar (do WhatsApp e do e-mail), registra comprovantes, registra atas de reunião e mantém as políticas da empresa — clientes, contratos/serviços, valores e reajustes, recebimentos e faturamento, parcelas vencidas, NFs/boletos/e-mails de cobrança, alocação de pessoas, reembolsos e comissões de captação, pendências de cadastro, o que foi decidido em reuniões e o que dizem as políticas. Use sempre que alguém perguntar qualquer coisa sobre clientes, dinheiro, cobrança, NF, pessoas, reuniões ou políticas da Newmark.
 ---
 
 # Painel Newmark
@@ -101,6 +101,10 @@ curl -s -H "Authorization: Bearer $NEWMARK_API_KEY" "https://newmark-app.vercel.
 | Cadastrar cliente novo, sem contrato | `GET cnpj` → `POST clientes` (ver **Cadastrar cliente novo**) |
 | Trocar apelido ou e-mail de cobrança de cliente existente | `PATCH clientes` (ver **Atualizar apelido ou e-mail**) |
 | Aprovar contrato que está aguardando aprovação | `GET/POST contratos-aprovacao` (ver **Aprovar contrato**) |
+| O que foi decidido na reunião de X? Quais próximos passos estão em aberto? | `GET atas` (+ `?q=`, `?de=&ate=`) (ver **Atas de reunião**) |
+| "Registra essa ata", resumo / áudio / anotações de uma reunião | `POST atas` (ver **Atas de reunião**) |
+| O que diz a política de X? O que mudou nela e quando? | `GET politicas?q=X` → `GET politicas?id=` (ver **Políticas**) |
+| Criar ou alterar uma política (**só com o "ok" do Thiago**) | `POST` / `PATCH politicas` (ver **Políticas**) |
 | Ligar NF + boleto do Inter já existentes a uma parcela | `GET/POST vincular-documentos` (ver **Vincular NF + boleto**) |
 
 ## Rotas
@@ -812,6 +816,72 @@ curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: a
 
 **Consultar:** `GET pendencias` (padrão: abertas; `?status=concluida|cancelada|todas`, `?q=cliente`, `?mes=YYYY-MM`).
 
+## Atas de reunião (menu Registros)
+
+Rota `atas`. Qualquer pessoa da Newmark pode pedir para registrar uma ata, mandando anotações, resumo, áudio ou transcrição.
+
+**1. Organize** o que a pessoa mandou, sem inventar nada:
+- `titulo` e `data_reuniao` (`YYYY-MM-DD`) são **obrigatórios**. Se a data não foi dita, pergunte; não presuma que foi hoje.
+- `participantes`, `resumo` (curto), `decisoes` (o que ficou decidido), `pontos_abertos` (o que ficou sem decisão),
+  `proximos_passos` (`texto`, `responsavel`, `prazo`) e `observacoes` (o que não couber nos outros). Mande só o que existir.
+  Sem responsável ou prazo dito, deixe vazio. Na dúvida entre decisão e ponto em aberto, pergunte.
+
+**2. Mostre o resumo e confirme**, dizendo quem vai poder ver: "Registro essa ata? Vai ficar visível para *todos* os
+usuários do painel (ou só para *administradores*)". Se a reunião tratou de salário, distribuição de lucros, saldo ou
+desempenho de alguém, sugira `administradores`. Só grave depois do sim.
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: application/json" \
+  "https://newmark-app.vercel.app/api/agente/atas" \
+  -d '{"titulo":"Planejamento do 1º trimestre","data_reuniao":"2027-01-05","participantes":["Ana","Beto"],
+       "resumo":"Prioridades do trimestre.","decisoes":["Contratar um estagiário"],"pontos_abertos":["Orçamento do evento"],
+       "proximos_passos":[{"texto":"Abrir a vaga","responsavel":"Ana","prazo":"2027-01-15"}],
+       "visibilidade":"todos","confirmado_por":"Ana"}'
+```
+- `duplicada: true` → já existe ata com esse título nessa data; se for para corrigir, use o PATCH.
+- **Corrigir:** `PATCH atas?id=<id>` com `confirmado_por` e só os campos que mudam. Cada campo mandado **substitui** o
+  anterior inteiro: para acrescentar uma decisão, mande a lista completa com a nova. Confirme antes.
+- **Passo concluído** ("já abri a vaga"): `PATCH atas?id=<id>` com `{"concluir_passo":1,"confirmado_por":"Ana"}`
+  (`posicao` vem no GET).
+- **Consultar:** `GET atas?q=<texto>`, `?de=&ate=` ou `?id=`. Próximo passo em aberto = `feito: false`.
+- Não existe exclusão por aqui: quem exclui é o administrador, no painel.
+
+## Políticas (menu Registros)
+
+Rota `politicas`. Cada política tem um texto vigente. Uma versão nova **sobrescreve** a anterior, e o painel guarda sozinho o
+histórico (texto antigo, o que mudou, quem e quando). **Criar ou alterar, só com o "ok" do Thiago** (`confirmado_por`);
+se outra pessoa pedir, leve o pedido a ele no privado.
+
+**Consultar:** `GET politicas?q=<assunto>` acha a política e `GET politicas?id=<id>` traz `conteudo` e `historico`
+(`&versao=N` traz também o texto de uma versão antiga). Responda só com o que está no texto, citando a versão e desde quando
+vale. Se a política não trata do assunto, diga isso.
+
+**Alterar:**
+1. `GET politicas?id=<id>` e guarde `versao` e `conteudo`.
+2. Faça a mudança pedida **no texto inteiro**, sem reescrever nem resumir o resto.
+3. `PATCH politicas?id=<id>` com `"previa":true`, `conteudo` (texto **completo**) e `versao_atual`. A resposta traz `mudancas`
+   (`entrou` e `saiu`). Se saiu algo que não foi pedido, corrija o texto e repita.
+4. Mostre ao Thiago o que sai e o que entra, e a data em que passa a valer (`vigente_desde`; padrão: hoje). Peça o "ok".
+5. Depois do "ok", o mesmo PATCH sem `previa`, com `alteracao` (uma frase clara do que mudou) e `confirmado_por`:
+
+```bash
+curl -s -X PATCH -H "Authorization: Bearer $NEWMARK_API_KEY" -H "Content-Type: application/json" \
+  "https://newmark-app.vercel.app/api/agente/politicas?id=<id>" \
+  -d '{"versao_atual":2,"conteudo":"<texto completo já alterado>","alteracao":"Prazo do reembolso passou de 10 para 15 dias",
+       "vigente_desde":"2027-01-01","ata_id":"<id da ata, se foi decidido em reunião>","confirmado_por":"Thiago"}'
+```
+- Mudança decidida em reunião já registrada: mande `ata_id` (pegue em `GET atas`). A linha do tempo do painel liga as duas.
+- Erro 409: a política mudou depois que você leu. Consulte de novo e refaça a mudança sobre o texto novo.
+- Erro 422: o texto ficou bem menor, em geral porque foi só um trecho. Mande o texto inteiro; `"texto_menor":true` só se o
+  Thiago quis mesmo encurtar.
+
+**Criar:** `POST politicas` com `titulo`, `conteudo`, `visibilidade` (`todos` ou `administradores`), `vigente_desde` e
+`confirmado_por`. Antes, consulte `GET politicas` para não duplicar. No texto, `#` no início da linha faz um título, `-` faz
+lista e `**texto**` deixa em negrito.
+
+**Registros restritos** (`visibilidade: administradores`, atas e políticas): só aparecem com `restritas=1`, que você só usa quando
+o **Thiago** pergunta **no privado**. Para outra pessoa ou em grupo, nunca use nem comente que existem.
+
 ## Pagamentos: sempre diga até quando está atualizado
 Em qualquer resposta sobre pagamentos (vencidas, recebido, X pagou?), avise até quando os pagamentos estão
 lançados, usando a rota `vencidas`:
@@ -824,7 +894,8 @@ Explique que algum cliente pode já ter pago e o pagamento ainda não ter sido l
   clientes existentes, **vínculos de NF + boleto já existentes** (com confirmação do Thiago), **propostas fechadas para
   aprovação** (cliente novo + contrato aguardando aprovação), **aprovação e encerramento de contratos** (só depois
   do "ok" do Thiago), **reembolsos pedidos pela própria pessoa**, **reembolsos/comissões pagos** e **contas a pagar e
-  comprovantes** (só com o "ok" do Thiago).
+  comprovantes** (só com o "ok" do Thiago), **atas de reunião** (com a confirmação de quem pediu) e **políticas** (só com o
+  "ok" do Thiago).
   Não emite NF, não cobra clientes, não registra pagamentos de clientes e não altera parcelas, contratos ou clientes
   existentes fora desses fluxos. Se pedirem isso, ofereça
   lançar uma pendência para o Thiago fazer no painel.

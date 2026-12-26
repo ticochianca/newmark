@@ -15,6 +15,7 @@ import ReembolsosModule from '@/components/ReembolsosModule';
 import SiteModule from '@/components/SiteModule';
 import ExtratoModule from '@/components/ExtratoModule';
 import DreModule from '@/components/DreModule';
+import RegistrosModule from '@/components/RegistrosModule';
 import FluxoCaixaModule from '@/components/FluxoCaixaModule';
 import InvestimentosModule from '@/components/InvestimentosModule';
 import AnaliseRecebimentosModule from '@/components/AnaliseRecebimentosModule';
@@ -23,7 +24,7 @@ import ContasPagarModule from '@/components/ContasPagarModule';
 // Nome exibido no topo de cada tela (a chave interna da aba não tem acentos)
 const TITULOS_ABA = {
   dashboard: 'Dashboard', clientes: 'Clientes', contratos: 'Contratos', parcelas: 'Parcelas',
-  alocacoes: 'Alocações', emissoes: 'Emissões', extrato: 'Extrato', contas_pagar: 'Contas a pagar', dre: 'DRE', fluxo: 'Fluxo de caixa', investimentos: 'Investimentos', recebimentos: 'Recebimentos', agenda: 'Agenda',
+  alocacoes: 'Alocações', emissoes: 'Emissões', extrato: 'Extrato', contas_pagar: 'Contas a pagar', dre: 'DRE', fluxo: 'Fluxo de caixa', investimentos: 'Investimentos', recebimentos: 'Recebimentos', agenda: 'Agenda', registros: 'Registros',
   site: 'Site', usuarios: 'Usuários', reembolsos: 'Reembolsos',
 };
 
@@ -171,6 +172,7 @@ export default function Home() {
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'fluxo' ? 'active' : ''}`} aria-current={activeTab === 'fluxo' ? 'page' : undefined} onClick={() => setActiveTab('fluxo')}>Fluxo de caixa</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'investimentos' ? 'active' : ''}`} aria-current={activeTab === 'investimentos' ? 'page' : undefined} onClick={() => setActiveTab('investimentos')}>Investimentos</button>}
           {canSee('agenda')     && <button type="button" className={`nav-item ${activeTab === 'agenda'     ? 'active' : ''}`} aria-current={activeTab === 'agenda' ? 'page' : undefined} onClick={() => setActiveTab('agenda')}>Agenda</button>}
+          {currentProfile && canSee('registros') && <button type="button" className={`nav-item ${activeTab === 'registros' ? 'active' : ''}`} aria-current={activeTab === 'registros' ? 'page' : undefined} onClick={() => setActiveTab('registros')}>Registros</button>}
           {canSee('site')       && (
             <button type="button" className={`nav-item ${activeTab === 'site' ? 'active' : ''}`}
               aria-current={activeTab === 'site' ? 'page' : undefined}
@@ -253,6 +255,7 @@ export default function Home() {
         {activeTab === 'fluxo'      && isAdmin && <FluxoCaixaModule />}
         {activeTab === 'investimentos' && isAdmin && <InvestimentosModule />}
         {activeTab === 'agenda'     && <AgendaModule     permissao={perm('agenda')}     userId={currentProfile?.id} />}
+        {activeTab === 'registros'  && currentProfile && canSee('registros') && <RegistrosModule permissao={perm('registros')} admin={isAdmin} />}
         {activeTab === 'site'       && <SiteModule       permissao={perm('site')} />}
         {activeTab === 'usuarios'   && <UsuariosModule   />}
         {activeTab === 'reembolsos' && <ReembolsosModule permissao={perm('reembolsos')} userId={currentProfile?.id} />}
