@@ -306,3 +306,18 @@ test('receitas do extrato entram com grupo e cliente próprios', async () => {
   const l = lancamentosDre({ avulsos: [{ data: '2025-03-10', valor: 5600, pagador: 'Document Car S/a', grupo: 'Partido Fixo', sub: 'Document Car' }], regime: 'caixa' });
   assert.deepEqual([l[0].grupo, l[0].sub, l[0].valor], ['Partido Fixo', 'Document Car', 5600]);
 });
+
+test('regime variável: receita pelo caixa, despesa pela competência', async () => {
+  const { lancamentosDre } = await import('../src/lib/dre.mjs');
+  const plano = [{ id: 'c1', grupo: 'Pessoal', nome: 'Remuneração' }];
+  const dados = {
+    parcelas: [{ id: 1, valor: 1000, status: 'Paga', data_pagamento: '2026-03-05', data_vencimento: '2026-03-05', contratos: { cobranca_mesmo_mes: false } }],
+    contas: [{ id: 'a', status: 'Pago', valor: 500, vencimento: '2026-03-05', data_pagamento: '2026-03-05', categoria_id: 'c1' }],
+    plano,
+  };
+  const v = lancamentosDre({ ...dados, regime: 'variavel' });
+  assert.equal(v.find(l => l.secao === 'receita').data, '2026-03-05');            // caixa
+  assert.equal(v.find(l => l.secao === 'despesa').data.slice(0, 7), '2026-02');   // remuneração paga até dia 10 → mês anterior
+  const c = lancamentosDre({ ...dados, regime: 'competencia' });
+  assert.equal(c.find(l => l.secao === 'receita').data.slice(0, 7), '2026-02');
+});

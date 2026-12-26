@@ -214,7 +214,7 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
           <div className="dre-campo">
             <span className="dre-rot">Regime</span>
             <div className="dre-segmento" role="group" aria-label="Regime">
-              {[['caixa', 'Caixa'], ['competencia', 'Competência']].map(([v, r]) => (
+              {[['caixa', 'Caixa'], ['competencia', 'Competência'], ['variavel', 'Variável']].map(([v, r]) => (
                 <button key={v} type="button" className={regime === v ? 'ativo' : ''} aria-pressed={regime === v} onClick={() => setRegime(v)}>{r}</button>
               ))}
             </div>
@@ -309,6 +309,12 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
         </div>
       </div>
 
+      {regime === 'variavel' && (
+        <div className="dre-regime-aviso" role="note">
+          <b>Regime Variável:</b> a receita é pelo caixa (data em que o dinheiro entrou) e as despesas pela competência (mês a que se referem).
+        </div>
+      )}
+
       {projetar && (
         <div className="dre-proj-criterios">
           <span className="dre-proj-tag">Projeção</span>
@@ -333,12 +339,16 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
       )}
 
       <p className="dre-nota">
-        {regime === 'caixa'
+        {regime === 'variavel'
+          ? 'Variável: receitas pela data de pagamento das parcelas (e recebimentos avulsos); despesas no mês a que se referem, com as mesmas regras da competência (Remuneração e Equipe (PJ) pagas até o dia 10 no mês anterior; DAS e encargos no mês anterior; Variável no último mês do trimestre anterior; distribuição no último mês do semestre anterior).'
+          : regime === 'caixa'
           ? 'Regime de caixa: receitas pela data de pagamento das parcelas (e recebimentos avulsos); despesas pelas contas pagas/conciliadas, na data do pagamento.'
           : 'Competência: receitas no mês de referência do serviço; despesas no mês a que se referem — o mês informado na conta ou, sem ele, o vencimento, com estas regras: Remuneração e Equipe (PJ) pagas até o dia 10 contam no mês anterior; DAS e encargos (FGTS, INSS, IRRF), sempre no mês anterior; Variável (trimestral), no último mês do trimestre anterior; distribuição de lucros (semestral), no último mês do semestre anterior.'}
         {projetar && (regime === 'caixa'
           ? ' Projeção: o que vence daqui em diante entra no vencimento; atrasados (se incluídos) entram hoje.'
-          : ' Projeção: o que ainda não foi pago/recebido entra no mês de referência.')}
+          : regime === 'variavel'
+            ? ' Projeção: parcelas a receber no vencimento (atrasadas, se incluídas, hoje); contas a pagar no mês de referência.'
+            : ' Projeção: o que ainda não foi pago/recebido entra no mês de referência.')}
         {' '}2025 foi montado a partir do extrato do Inter, com classificação automática (parte presumida — veja a observação de cada lançamento); antes de 2025 não há despesas.
       </p>
 

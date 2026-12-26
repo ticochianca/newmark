@@ -1289,3 +1289,4 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .fc-resumo small.fc-det { display: block; }
 .dre-saldo-inv td, .dre-saldo-inv .dre-col-nome { font-weight: 500; border-top: 0; }
 .dre-saldo-total td, .dre-saldo-total .dre-col-nome { border-top: 1px solid var(--border-strong); }
+.dre-regime-aviso { margin: 10px 0 0; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--navy-soft); color: var(--secondary); font-size: 14px; }

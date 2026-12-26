@@ -4,6 +4,7 @@
 // Regime de caixa: data em que o dinheiro entrou/saiu (parcela paga, conta paga, saída do extrato).
 // Regime de competência: mês de referência da parcela (vencimento original, ajustado por "cobrança no mesmo mês") e
 // vencimento da conta a pagar.
+// Regime Variável (base do cálculo do variável): receitas pelo caixa e despesas pela competência.
 //
 // Projeção (opcional): soma o que ainda vai acontecer, marcado como previsto — parcelas a receber, contas programadas
 // e meses de recorrentes que ainda não têm conta gerada. No caixa, o que já venceu e não foi pago/recebido (se
@@ -107,21 +108,23 @@ export function competenciaParcela(p) {
 export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano = [], avulsos = [], creditos = [], naoClassificadas = [], regime = 'caixa',
   projecao = null, recorrentes = [], recorrenciasExistentes = [] }) {
   const out = [];
-  const caixa = regime === 'caixa';
+  // 'variavel' = receitas pelo caixa, despesas pela competência
+  const caixaRec = regime === 'caixa' || regime === 'variavel';
+  const caixa = regime === 'caixa'; // despesas
   const hoje = projecao?.hoje;
   const cliente = (p) => p.contratos?.clientes?.apelido || p.contratos?.clientes?.nome || 'Sem cliente';
   // data de um item previsto; null = fica fora (atrasado sem querer os atrasados)
-  const dataPrevista = (venc, comp, incluirAtrasados) => {
+  const dataPrevista = (venc, comp, incluirAtrasados, peloCaixa = caixa) => {
     if (!venc) return null;
-    if (venc < hoje) return incluirAtrasados ? (caixa ? hoje : comp) : null;
-    return caixa ? venc : comp;
+    if (venc < hoje) return incluirAtrasados ? (peloCaixa ? hoje : comp) : null;
+    return peloCaixa ? venc : comp;
   };
 
   for (const p of parcelas) {
     let data, previsto = false;
-    if (p.status === 'Paga') data = caixa ? p.data_pagamento : competenciaParcela(p);
+    if (p.status === 'Paga') data = caixaRec ? p.data_pagamento : competenciaParcela(p);
     else if (projecao && projecao.receitas !== 'nenhuma' && PARCELAS_A_RECEBER.includes(p.status)) {
-      data = dataPrevista(p.data_vencimento, competenciaParcela(p), projecao.receitas === 'com_atrasadas');
+      data = dataPrevista(p.data_vencimento, competenciaParcela(p), projecao.receitas === 'com_atrasadas', caixaRec);
       previsto = true;
     }
     if (!data) continue;

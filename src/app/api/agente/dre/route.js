@@ -1,6 +1,6 @@
 // DRE para o Teco (só o Thiago, no privado) — a mesma conta da tela DRE.
 //
-//   GET /api/agente/dre[?de=YYYY-MM&ate=YYYY-MM][&regime=caixa|competencia][&agrupar=mes|trimestre|semestre|ano]
+//   GET /api/agente/dre[?de=YYYY-MM&ate=YYYY-MM][&regime=caixa|competencia|variavel][&agrupar=mes|trimestre|semestre|ano]
 //     [&desconsiderar=Grupo|Grupo>Sub,…] (tira categorias do resultado; o saldo bancário continua com tudo)
 //        [&projecao=1&receitas=futuras|com_atrasadas|nenhuma&despesas=futuras|com_vencidas|nenhuma&recorrentes=1|0]
 //        [&detalhe=grupos|subs]
@@ -30,7 +30,7 @@ export async function GET(request) {
   const de = /^\d{4}-\d{2}$/.test(sp.get('de') || '') ? sp.get('de') : somaMes(mesHoje, -11);
   const ate = /^\d{4}-\d{2}$/.test(sp.get('ate') || '') ? sp.get('ate') : mesHoje;
   if (de > ate) return Response.json({ error: '"de" é depois de "ate".' }, { status: 400 });
-  const regime = um(sp.get('regime'), ['caixa', 'competencia'], 'caixa');
+  const regime = um(sp.get('regime'), ['caixa', 'competencia', 'variavel'], 'caixa');
   const agrupar = um(sp.get('agrupar'), ['mes', 'trimestre', 'semestre', 'ano'], 'mes');
   const projecao = ['1', 'true', 'sim'].includes(sp.get('projecao')) ? {
     hoje, ate,
