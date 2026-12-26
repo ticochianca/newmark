@@ -119,3 +119,28 @@ test('matriz: clientes × períodos, totais, atrasos e marcas de entrada/saída'
   assert.equal(hotel.marcas['2026-T3'].entrada.parcial, true);      // entrou em ago/26
   assert.equal(mz.fixo.atrasos['2026-T4'], 1000);                   // nov e dez de Hotel vencidos e em aberto
 });
+
+test('história: o saldo e os eventos fecham com a diferença; troca de atendente não é saída', async () => {
+  const { historia } = await import('../src/lib/analiseRecebimentos.mjs');
+  const F = contrato('f', 'Fox', 'partido_fixo', [at('Erika', 100, null, '2026-03-31'), at('Jadde', 100, '2026-04-01')]);
+  const G = contrato('g', 'Golf', 'partido_fixo', [at('Erika', 100)]);
+  const H = contrato('h', 'Hotel', 'partido_fixo', [at('Jadde', 100)]);
+  const mesesDe = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => `2026-${String(a + i).padStart(2, '0')}`);
+  let id = 900;
+  const ps = [
+    parc(id++, F, '2025-11-10', 1000), parc(id++, F, '2025-12-10', 1000), ...mesesDe(1, 12).map(m => parc(id++, F, `${m}-10`, 1000)),
+    parc(id++, G, '2025-11-10', 400), parc(id++, G, '2025-12-10', 400), ...mesesDe(1, 5).map(m => parc(id++, G, `${m}-10`, 400)),
+    ...mesesDe(9, 12).map(m => parc(id++, H, `${m}-10`, 700)),
+  ];
+  const h = historia(itensReceita({ parcelas: ps }), { de: '2026-01', ate: '2026-12', hoje: '2026-12-26' });
+  assert.deepEqual([h.base, h.fim], ['2025-12', '2026-12']);
+  for (const t of h.trilhas) {
+    const soma = (l) => Math.round(l.reduce((s, x) => s + x.valor, 0) * 100) / 100;
+    assert.equal(soma(t.saldo), Math.round((t.depois - t.antes) * 100) / 100, `saldo ${t.pessoa}`);
+    assert.equal(soma(t.eventos), Math.round((t.depois - t.antes) * 100) / 100, `eventos ${t.pessoa}`);
+  }
+  const de = (p) => h.trilhas.find(t => t.pessoa === p);
+  assert.deepEqual(de(null).saldo.map(x => [x.cliente, x.tipo, x.valor]), [['Hotel', 'entrou', 700], ['Golf', 'saiu', -400]]);
+  assert.deepEqual(de('Erika').saldo.map(x => [x.cliente, x.tipo, x.valor, x.com?.[0]]), [['Fox', 'passou', -1000, 'Jadde'], ['Golf', 'saiu', -400, undefined]]);
+  assert.deepEqual(de('Jadde').saldo.map(x => [x.cliente, x.tipo, x.meses[0]]), [['Fox', 'recebeu', '2026-04'], ['Hotel', 'entrou', '2026-09']]);
+});

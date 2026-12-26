@@ -9,6 +9,7 @@ import { analisar, serie, motivos, matrizClientes, periodoAnterior, periodoSegui
 import { periodoDe, rotuloPeriodo, fimPeriodo, listarPeriodos } from '@/lib/dre.mjs';
 import { hojeBrasil } from '@/lib/saldo.mjs';
 import { getPersonColor } from '@/lib/personColors';
+import AnaliseHistoria from '@/components/AnaliseHistoria';
 import { IconeRecarregar } from '@/components/Icones';
 
 const fmt = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -331,9 +332,9 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
   const [periodo, setPeriodo] = useState(() => inicial.periodo || periodoAnterior(hoje.slice(0, 7)));
   const [comparar, setComparar] = useState('anterior');
   const [pessoa, setPessoa] = useState(inicial.pessoa || null);
-  const [modo, setModo] = useState(inicial.modo || 'comparar'); // 'comparar' | 'linha'
+  const [modo, setModo] = useState(inicial.modo || 'historia'); // 'historia' | 'comparar' | 'linha'
   const anoHoje = Number(hoje.slice(0, 4));
-  const [intervalo, setIntervalo] = useState(inicial.intervalo || 'dois'); // 'dois' | 'AAAA'
+  const [intervalo, setIntervalo] = useState(inicial.intervalo || String(anoHoje)); // 'dois' | 'AAAA'
   const [abaEscolhida, setAbaEscolhida] = useState(null); // { chave, id }; sem escolha = a do maior motivo
   const tabelaRef = useRef(null);
 
@@ -361,6 +362,8 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
   const mz = useMemo(() => (itens && modo === 'linha' ? matrizClientes(itens, { periodos: periodosLinha, regime, agrupar: agruparLinha, hoje, pessoa }) : null), [itens, modo, periodosLinha, regime, agruparLinha, hoje, pessoa]);
   const serieLinha = useMemo(() => (itens && modo === 'linha' ? serie(itens, { periodos: periodosLinha, regime, agrupar: agruparLinha, hoje, pessoa }) : []), [itens, modo, periodosLinha, regime, agruparLinha, hoje, pessoa]);
   const abrirPeriodo = (p) => { setAgrupar(agruparLinha); setPeriodo(p); setComparar('anterior'); setModo('comparar'); window.scrollTo?.({ top: 0, behavior: 'smooth' }); };
+
+  const abrirMes = (m) => { setAgrupar('mes'); setPeriodo(m); setComparar('anterior'); setModo('comparar'); window.scrollTo?.({ top: 0, behavior: 'smooth' }); };
 
   const mudarAgrupar = (g) => {
     const mes = (fimPeriodo(periodo) > hoje ? hoje : fimPeriodo(periodo)).slice(0, 7);
@@ -396,7 +399,7 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
           <div className="dre-campo">
             <span className="dre-rot">Modo</span>
             <div className="dre-segmento" role="group" aria-label="Modo">
-              {[['comparar', 'Comparar 2 períodos'], ['linha', 'Linha do tempo']].map(([v, r]) => (
+              {[['historia', 'O que aconteceu'], ['comparar', 'Comparar 2 períodos'], ['linha', 'Tabela por cliente']].map(([v, r]) => (
                 <button key={v} type="button" className={modo === v ? 'ativo' : ''} aria-pressed={modo === v} onClick={() => setModo(v)}>{r}</button>
               ))}
             </div>
@@ -409,7 +412,7 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
               ))}
             </div>
           </div>
-          <div className="dre-campo">
+          {modo !== 'historia' && <div className="dre-campo">
             <span className="dre-rot">Período</span>
             <div className="dre-segmento" role="group" aria-label="Agrupar por">
               {AGRUPAR.filter(([v]) => modo === 'comparar' || v !== 'ano').map(([v, r]) => {
@@ -417,8 +420,8 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
                 return <button key={v} type="button" className={at ? 'ativo' : ''} aria-pressed={at} onClick={() => mudarAgrupar(v)}>{r}</button>;
               })}
             </div>
-          </div>
-          {modo === 'linha' && (
+          </div>}
+          {modo !== 'comparar' && (
             <div className="dre-campo">
               <span className="dre-rot">Intervalo</span>
               <div className="dre-segmento" role="group" aria-label="Intervalo">
@@ -467,15 +470,19 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
         )}
       </div>
 
-      <p className="dre-nota">
+      {modo !== 'historia' && <p className="dre-nota">
         {regime === 'caixa'
           ? 'Recebido (caixa): parcelas pela data em que foram pagas, mais recebimentos avulsos. A ponte separa o que mudou no valor dos contratos do efeito dos atrasos (o que venceu e não entrou, e o que entrou de vencimentos anteriores).'
           : 'Faturado (competência): parcelas no mês do serviço (mesma regra da DRE), pagas ou não. Fixo = contratos de partido fixo; Extras = projetos por etapas, mensais e avulsos.'}
         {pessoa && ` Mostrando só a carteira de ${primeiroNome(pessoa)}: cada cliente entra pelo % de alocação dela no período.`}
-      </p>
+      </p>}
 
       {erro && <div className="dre-erro">Não foi possível carregar: {erro}</div>}
       {!a && !erro && <div className="dre-vazio">Carregando…</div>}
+
+      {itens && modo === 'historia' && (
+        <AnaliseHistoria itens={itens} regime={regime} de={`${anoDe}-01`} ate={`${anoAte}-12`} hoje={hoje} pessoa={pessoa} onPessoa={setPessoa} onMes={abrirMes} />
+      )}
 
       {a && modo === 'linha' && mz && (
         <>

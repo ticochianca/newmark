@@ -419,3 +419,99 @@ export function matrizClientes(itens, { periodos, regime = 'competencia', agrupa
   return { periodos, total: Object.fromEntries(periodos.map(p => [p, arred(fixo.total[p] + extra.total[p])])), fixo, extra };
 }
 function periodoAnteriorMes(m) { const [a, b] = m.split('-').map(Number); return b === 1 ? `${a - 1}-12` : `${a}-${String(b - 1).padStart(2, '0')}`; }
+
+// ── História: o fixo por mês, quem mexeu nele e a carteira de cada pessoa ───
+// Trabalha sempre com o valor MENSAL do fixo pela competência (o que o contrato vale naquele mês), porque é ele que
+// muda quando um cliente entra, sai, reajusta ou troca de atendente.
+// 2025 vem do extrato (data do pagamento): mês pago em dobro ou pulado é nivelado pela mediana de 3 meses.
+const FIM_EXTRATO = '2025-12';
+const mediana3 = (a, b, c) => [a, b, c].sort((x, y) => x - y)[1];
+const mesSeguinte = (m) => { const [a, b] = m.split('-').map(Number); return b === 12 ? `${a + 1}-01` : `${a}-${String(b + 1).padStart(2, '0')}`; };
+export function mesesEntre(de, ate) { const out = []; for (let m = de; m <= ate; m = mesSeguinte(m)) out.push(m); return out; }
+
+function niveisFixo(itens, meses) {
+  const cli = {};
+  for (const it of itens) {
+    if (it.tipo !== 'fixo') continue;
+    const c = (cli[chaveCliente(it)] ||= { nomes: {}, bruto: {}, peso: {} });
+    const m = it.comp.slice(0, 7);
+    c.nomes[it.cliente] = (c.nomes[it.cliente] || 0) + 1;
+    c.bruto[m] = (c.bruto[m] || 0) + it.valor;
+    const w = (c.peso[m] ||= {});
+    let resto = 100;
+    for (const a of it.aloc) { w[a.pessoa] = (w[a.pessoa] || 0) + it.valor * a.pct; resto -= a.pct; }
+    if (resto > 0.01) w[SEM_ATENDENTE] = (w[SEM_ATENDENTE] || 0) + it.valor * resto;
+  }
+  return Object.entries(cli).map(([chave, c]) => {
+    const b = (m) => c.bruto[m] || 0;
+    const valor = {}, parte = {};
+    let ultima = null;
+    for (const m of meses) {
+      const ant = periodoAnterior(m), seg = periodoSeguinte(m);
+      const v = m > FIM_EXTRATO ? b(m) : m === INICIO_DADOS ? mediana3(b(m), b(seg), b(periodoSeguinte(seg))) : mediana3(b(ant), b(m), b(seg));
+      valor[m] = arred(v);
+      const soma = Object.values(c.peso[m] || {}).reduce((t, x) => t + x, 0);
+      // mês sem lançamento (nivelado): vale a divisão do mês mais próximo
+      if (soma > 0) ultima = Object.fromEntries(Object.entries(c.peso[m]).map(([p, x]) => [p, x / soma]));
+      parte[m] = ultima || { [SEM_ATENDENTE]: 1 };
+    }
+    return { chave, cliente: Object.entries(c.nomes).sort((x, y) => y[1] - x[1])[0][0], valor, parte };
+  });
+}
+
+// O que mudou num cliente entre dois meses, na visão de uma pessoa (null = escritório todo).
+// tipos: entrou | saiu | valor (reajuste/desconto) | recebeu | passou (troca de atendente; `com` = as outras pessoas)
+function mudancas(c, de, ate, pessoa) {
+  const v0 = c.valor[de] || 0, v1 = c.valor[ate] || 0;
+  const w = (m) => (pessoa ? c.parte[m]?.[pessoa] || 0 : 1);
+  const base = { chave: c.chave, cliente: c.cliente };
+  const out = [];
+  if (v0 <= ZERO && v1 <= ZERO) return out;
+  if (v0 <= ZERO) out.push({ ...base, tipo: 'entrou', valor: v1 * w(ate) });
+  else if (v1 <= ZERO) out.push({ ...base, tipo: 'saiu', valor: -v0 * w(de) });
+  else {
+    out.push({ ...base, tipo: 'valor', valor: (v1 - v0) * w(de) });
+    const dif = v1 * (w(ate) - w(de));
+    if (pessoa) {
+      const com = [...new Set([...Object.keys(c.parte[de]), ...Object.keys(c.parte[ate])])].filter(p => p !== pessoa)
+        .map(p => [p, (c.parte[ate][p] || 0) - (c.parte[de][p] || 0)]).filter(([, d]) => d * dif < 0 && Math.abs(d) > 0.005)
+        .sort((x, y) => Math.abs(y[1]) - Math.abs(x[1])).map(([p]) => p);
+      out.push({ ...base, tipo: dif > 0 ? 'recebeu' : 'passou', valor: dif, com });
+    }
+  }
+  return out.map(x => ({ ...x, valor: arred(x.valor) })).filter(x => Math.abs(x.valor) >= 1);
+}
+
+// → { base, fim, meses, trilhas: [{ pessoa (null = total), antes, depois, meses: { m: valor }, porPessoa (só no total),
+//     eventos: [{ mes, tipo, cliente, valor, com }], saldo: [mudanças líquidas de base a fim], passagem: [clientes que
+//     entraram e saíram no caminho] }] } — depois − antes = soma do saldo = soma dos eventos até `fim`.
+export function historia(itens, { de, ate, hoje }) {
+  const antesDe = periodoAnterior(de);
+  const base = de <= INICIO_DADOS ? de : antesDe;
+  const mesHoje = hoje.slice(0, 7);
+  const fim = de > mesHoje || ate < mesHoje ? ate : mesHoje;
+  const meses = mesesEntre(de, ate);
+  const todos = mesesEntre(base, ate);
+  const clientes = niveisFixo(itens, todos);
+  const pessoas = [...new Set(clientes.flatMap(c => todos.filter(m => c.valor[m] > ZERO).flatMap(m => Object.keys(c.parte[m]))))]
+    .sort((a, b) => (a === SEM_ATENDENTE) - (b === SEM_ATENDENTE) || a.localeCompare(b));
+  const doMes = (m, pessoa) => arred(clientes.reduce((t, c) => t + c.valor[m] * (pessoa ? c.parte[m][pessoa] || 0 : 1), 0));
+  const trilha = (pessoa) => {
+    const eventos = todos.slice(1).flatMap((m, i) => clientes.flatMap(c => mudancas(c, todos[i], m, pessoa)).map(e => ({ ...e, mes: m, futuro: m > mesHoje })));
+    eventos.sort((a, b) => a.mes.localeCompare(b.mes) || Math.abs(b.valor) - Math.abs(a.valor));
+    const saldo = clientes.flatMap(c => mudancas(c, base, fim, pessoa)).map(s => {
+      const doCliente = eventos.filter(e => e.chave === s.chave && e.mes <= fim);
+      const mesmos = doCliente.filter(e => e.tipo === s.tipo);
+      const es = mesmos.length ? mesmos : doCliente;
+      return { ...s, meses: [...new Set(es.map(e => e.mes))], futuro: fim > mesHoje };
+    }).sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor));
+    const passagem = clientes.filter(c => !(c.valor[base] > ZERO) && !(c.valor[fim] > ZERO))
+      .map(c => ({ cliente: c.cliente, meses: todos.filter(m => m <= fim && c.valor[m] * (pessoa ? c.parte[m][pessoa] || 0 : 1) > ZERO) })).filter(c => c.meses.length);
+    return {
+      pessoa, antes: doMes(base, pessoa), depois: doMes(fim, pessoa),
+      meses: Object.fromEntries(meses.map(m => [m, doMes(m, pessoa)])), eventos, saldo, passagem,
+      ...(pessoa ? {} : { porPessoa: Object.fromEntries(pessoas.map(p => [p, Object.fromEntries(meses.map(m => [m, doMes(m, p)]))])) }),
+    };
+  };
+  return { base, fim, meses, pessoas, trilhas: [null, ...pessoas].map(trilha) };
+}
