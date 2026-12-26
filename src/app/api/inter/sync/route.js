@@ -13,6 +13,7 @@
 //  - já lançado manualmente (parcela paga, mesmo valor, data próxima) → só registra que foi Pix;
 //  - pagador é cliente mas nenhuma parcela compatível → vira pendência; pagador não é cliente → ignorado.
 import { createClient } from '@supabase/supabase-js';
+import { exigirLogin } from '@/lib/authApi';
 import { listarCobrancas, listarCreditosExtrato, listarExtrato, codigoParcela } from '@/lib/inter';
 import { registrarMovimentosInvestimento } from '@/lib/investimentosDados';
 import { conciliarContasPagar, sinalizarEstornos } from '@/lib/contasPagarSync';
@@ -34,8 +35,7 @@ async function autorizado(request) {
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!token) return false;
   if (process.env.CRON_SECRET && token === process.env.CRON_SECRET) return true;
-  const { data, error } = await supabaseAdmin.auth.getUser(token);
-  return !error && !!data?.user;
+  return !(await exigirLogin(request, { areas: ['emissoes'], nivel: 'alterar' }));
 }
 
 // Valor esperado do boleto: valor da parcela menos a retenção (mesma regra da planilha do Inter)

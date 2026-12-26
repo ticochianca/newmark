@@ -10,11 +10,13 @@
 //             saldo_fim: { valor, tipo: real|hoje|projetado } | null, previsto?: { receitas, despesas } }], total, linhas }
 //   GET /api/agente/dre?abrir=<Grupo>[|<Sub>]&secao=receita|despesa|variavel|rescisao|antecipacao|distribuicao&periodo=YYYY-MM
 //       → lançamentos de uma célula (ex.: abrir=Pessoal|Remuneração&secao=despesa&periodo=2026-12)
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave } from '@/lib/agenteApi';
 import { carregarDadosDre } from '@/lib/dreDados';
 import { ORDEM_SECOES, NOMES_SECAO, SECOES_ABAIXO, lancamentosDre, montarDre, listarPeriodos, rotuloPeriodo, lancamentosDaCelula, fimPeriodo, saldosPorPeriodo, separarDesconsiderados, periodoDe } from '@/lib/dre.mjs';
 import { saldosNoFimDe } from '@/lib/saldoBanco';
 import { hojeBrasil } from '@/lib/saldo.mjs';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 export const maxDuration = 60;
 
@@ -24,6 +26,8 @@ const um = (v, ok, padrao) => (ok.includes(v) ? v : padrao);
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora } = await acessoDaConsulta(request, 'admin');
+  if (fora) return fora;
   const sp = new URL(request.url).searchParams;
   const hoje = hojeBrasil();
   const mesHoje = hoje.slice(0, 7);

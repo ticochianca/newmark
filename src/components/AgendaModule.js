@@ -42,6 +42,8 @@ export default function AgendaModule({ permissao = 'ver_tudo', userId = null }) 
   const [clientes, setClientes] = useState([]);
   const [alocados, setAlocados] = useState(new Set());
   const [eventos, setEventos] = useState([]);
+  // "Vê todas" enxerga a agenda dos outros, mas só edita a própria
+  const podeEditar = permissao === 'alterar' || (!!viewId && viewId === myId);
   const [week, setWeek] = useState(() => weekStart(new Date()));
   const [loading, setLoading] = useState(true);
   const scrollRef = useRef(null);
@@ -189,6 +191,7 @@ export default function AgendaModule({ permissao = 'ver_tudo', userId = null }) 
 
   async function handleToggleConfirmado(e, ev) {
     e.stopPropagation();
+    if (!podeEditar) return;
     const novo = !ev.confirmado;
     // atualiza local imediatamente
     setEventos(prev => prev.map(x => x.id === ev.id ? { ...x, confirmado: novo } : x));
@@ -197,7 +200,7 @@ export default function AgendaModule({ permissao = 'ver_tudo', userId = null }) 
 
   // Clique na coluna do dia → calcula horário pelo Y
   function handleColClick(e, dayStr) {
-    if (e.target.closest('[data-ev]')) return;
+    if (!podeEditar || e.target.closest('[data-ev]')) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const y = e.clientY - rect.top;
     const slotIdx = Math.max(0, Math.min(SLOTS - 2, Math.floor(y / SLOT_H)));
@@ -269,10 +272,11 @@ export default function AgendaModule({ permissao = 'ver_tudo', userId = null }) 
           {days[6].toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })}
         </span>
 
-        <button className="btn btn-primary" style={{ marginLeft: 'auto', padding: '6px 14px' }}
+        <span style={{ marginLeft: 'auto', fontSize: '12.5px', color: 'var(--text-muted)' }}>{!podeEditar && viewId ? 'Só leitura' : ''}</span>
+        {podeEditar && <button className="btn btn-primary" style={{ padding: '6px 14px' }}
           onClick={() => openNew(todayStr, '09:00')}>
           + Novo
-        </button>
+        </button>}
         <button className="btn btn-secondary" style={{ padding: '6px 10px', fontSize: '13px' }}
           onClick={handleGetIcalLink}
           title="Sincronizar com iPhone / Outlook" aria-label="Sincronizar agenda com iPhone ou Outlook">
@@ -386,7 +390,7 @@ export default function AgendaModule({ permissao = 'ver_tudo', userId = null }) 
                       <div
                         key={ev.id}
                         data-ev="1"
-                        onClick={e => { e.stopPropagation(); openEdit(ev); }}
+                        onClick={e => { e.stopPropagation(); if (podeEditar) openEdit(ev); }}
                         title={`${ev.hora_inicio.slice(0,5)}–${ev.hora_fim.slice(0,5)}${label ? ' · ' + label : ''}`}
                         style={{
                           position: 'absolute',

@@ -1,10 +1,16 @@
 // GET /api/agente/cliente?q=<apelido ou razão social>
 // Valor (ticket) e desde quando, alocação atual, próximos vencimentos e parcelas vencidas do cliente.
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, hojeISO, normalizar, competencia, STATUS_FECHADOS } from '@/lib/agenteApi';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora, pessoa: quem, grupo } = await acessoDaConsulta(request, 'clientes');
+  if (fora) return fora;
+  // Pagamentos e vencimentos só vão para quem recebe "Cobranças e recebimentos"
+  const semCobranca = !!(await acessoDaConsulta(request, 'cobrancas')).negado;
 
   const q = normalizar(new URL(request.url).searchParams.get('q'));
   if (!q) return Response.json({ error: 'informe ?q= com o apelido ou a razão social do cliente' }, { status: 400 });
@@ -107,5 +113,6 @@ export async function GET(request) {
     };
   });
 
-  return Response.json({ hoje, encontrados: resultado.length, clientes: resultado });
+  if (semCobranca) resultado.forEach(c => { delete c.ultimos_pagamentos; delete c.parcelas_vencidas; delete c.proximos_vencimentos; });
+  return Response.json({ hoje, encontrados: resultado.length, ...(semCobranca ? { aviso: `pagamentos e vencimentos não estão liberados para ${grupo ? 'toda a equipe; no grupo não comente' : quem}` } : {}), clientes: resultado });
 }

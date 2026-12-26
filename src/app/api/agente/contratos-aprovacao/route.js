@@ -7,13 +7,17 @@
 //   POST /api/agente/contratos-aprovacao
 //        { contrato_id, confirmado_por: "Thiago", percentual_retencao?, ajustes? }
 //        Aprova com a mesma lógica do botão do painel (src/lib/aprovacaoContrato.js).
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, nomeCliente } from '@/lib/agenteApi';
 import { aprovarContrato } from '@/lib/aprovacaoContrato';
 import { gerarParcelas, validarCobranca, camposContrato, normalizarCobranca } from '@/lib/contratoParcelas';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora } = await acessoDaConsulta(request, 'clientes');
+  if (fora) return fora;
 
   const { data, error } = await supabaseAdmin.from('contratos')
     .select('id, titulo, rascunho, created_at, clientes(apelido, nome, cnpj, email_cobranca, cidade, estado)')

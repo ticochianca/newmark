@@ -2,14 +2,18 @@
 // Saldo da conta corrente no Inter agora (disponível, bloqueado, limite), o saldo no fim de cada dia com movimento
 // nos últimos `dias` (com entradas e saídas do dia) e as aplicações/resgates de investimento no período.
 // A posição dos investimentos o Inter não informa: vem da estimativa do painel (saldo informado + CDI; lib/investimentosDados).
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { verificarChave, supabaseAdmin } from '@/lib/agenteApi';
 import { carregarInvestimentos } from '@/lib/investimentosDados';
 import { listarExtrato, consultarSaldo } from '@/lib/inter';
 import { saldosDiarios, movimentosInvestimento, hojeBrasil } from '@/lib/saldo.mjs';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora } = await acessoDaConsulta(request, 'admin');
+  if (fora) return fora;
 
   const dias = Math.min(90, Math.max(1, Number(new URL(request.url).searchParams.get('dias')) || 7));
   const hoje = hojeBrasil();

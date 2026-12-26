@@ -660,7 +660,7 @@ function ContatosTab({ podeAlterar }) {
 
   const openView = async (item) => {
     setViewing(item);
-    if (!item.lida) {
+    if (!item.lida && podeAlterar) {
       await supabase.from('site_contatos').update({ lida: true }).eq('id', item.id);
       fetchItems();
     }

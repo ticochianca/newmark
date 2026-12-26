@@ -10,14 +10,18 @@
 //        - nada mais a receber → contrato "Finalizado" e arquivado;
 //        - ainda há parcelas a receber → fica ativo com previsão de conclusão (arquivar depois, no painel).
 //        Regra em src/lib/encerramentoContrato.mjs.
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, normalizar, nomeCliente } from '@/lib/agenteApi';
 import { avaliarEncerramento, temDocumento } from '@/lib/encerramentoContrato.mjs';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 const FECHADAS = ['Paga', 'Cancelada', 'Congelada'];
 
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora } = await acessoDaConsulta(request, 'clientes');
+  if (fora) return fora;
   const termo = normalizar(new URL(request.url).searchParams.get('q'));
   if (!termo) return Response.json({ error: 'informe ?q= com o cliente' }, { status: 400 });
 

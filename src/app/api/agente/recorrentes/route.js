@@ -14,10 +14,12 @@
 //        { acao: "pago_junto", recorrencia_id, mes, conta_id, confirmado_por }   ← conta_id: o lançamento onde foi pago
 //        { acao: "valor", recorrencia_id, mes, valor, padrao?: true, confirmado_por } ← padrao: vale daqui em diante
 //        { acao: "desfazer", recorrencia_id, mes, confirmado_por }               ← desfaz sem_pagamento / pago_junto
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, lerValor } from '@/lib/agenteApi';
 import { carregarMapa, linhasDoMapa } from '@/lib/recorrentesDados';
 import { candidatosPagoJunto, rotuloMes } from '@/lib/recorrentesMapa.mjs';
 import { salvarValorMes, dispensarMes, vincularPagoJunto, desfazerMes, descLancamento, ESTADOS_ABERTOS, ESTADOS_DESFAZIVEIS } from '@/lib/recorrentesAcoes';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 const celulaJson = (c) => {
   if (c.estado === 'fora') return { estado: 'fora' };
@@ -34,6 +36,8 @@ const lancJson = (c) => ({ conta_id: c.id, favorecido: c.favorecido, descricao: 
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora } = await acessoDaConsulta(request, 'admin');
+  if (fora) return fora;
   const sp = new URL(request.url).searchParams;
   try {
     if (sp.get('candidatos')) {

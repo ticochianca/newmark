@@ -30,11 +30,13 @@
 //   reenviar com forcar: true só se o Thiago disser que é outro pagamento.
 //         { id, acao: "categorizar", categoria, confirmado_por, recorrencia?: true }  ← recorrencia: vale para os próximos meses
 //         { id, acao: "categorizar", rateio: [{ categoria, valor, descricao? }], confirmado_por }  ← divide em várias categorias
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, normalizar, lerValor } from '@/lib/agenteApi';
 import { lerPedido, validarArquivo, salvarArquivo } from '@/lib/pedidoArquivo';
 import { listarExtrato } from '@/lib/inter';
 import { normalizarSaida, dataDoE2e, possiveisDuplicadas, novaObservacao, digitos, paraCodigoBarras, acharEstimativa, mesmoNome, resolverCategoria, sugerirCategoria, validarRateio, totalDaConta, validarAbatimento, carregarAntecipacoes } from '@/lib/contasPagar.mjs';
 import { txidDoPixCopiaECola, e2eValido, txidValido } from '@/lib/conciliacaoAgente.mjs';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 import { conciliarContasPagar, gerarRecorrencias, tabelasProntas, carregarPlano, historicoCategorias, carregarRateios, salvarRateio } from '@/lib/contasPagarSync';
 
 const FORMAS = ['boleto', 'pix', 'debito', 'transferencia', 'outro'];
@@ -124,6 +126,9 @@ export async function GET(request) {
     }
     return Response.json({ sugestao, categorias: plano.map(nomeCategoria) });
   }
+  // Tirando o plano de contas, consultar contas a pagar é só para o administrador (?para=)
+  const { negado: fora } = await acessoDaConsulta(request, 'admin');
+  if (fora) return fora;
 
   // Comprovante: quais contas em aberto podem ser essa?
   if (sp.get('valor')) {

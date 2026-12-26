@@ -5,8 +5,9 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { registrosApi } from '@/lib/registrosDados';
 import { montarAta, compararTextos, blocosDoTexto, partesNegrito, normalizarTexto, linhaDoTempo } from '@/lib/registros.mjs';
+import { linkRegistro } from '@/lib/linkDireto.mjs';
 import { hojeBrasil } from '@/lib/saldo.mjs';
-import { IconeLapis, IconeMais, IconeLixeira } from '@/components/Icones';
+import { IconeLapis, IconeMais, IconeLixeira, IconeCopiar } from '@/components/Icones';
 
 const dataBr = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('/') : '');
 const momento = (d) => (d ? new Date(d).toLocaleString('pt-BR', { timeZone: 'America/Recife', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
@@ -226,14 +227,24 @@ function LinhaDoTempo({ atas, versoes, busca, onAbrir }) {
 
 const textoAta = (r) => normalizarTexto([r.titulo, dataBr(r.data_reuniao), r.resumo, r.observacoes, ...r.participantes, ...r.decisoes, ...r.pontos_abertos, ...r.proximos_passos.flatMap(p => [p.texto, p.responsavel])].join(' '));
 
-export default function RegistrosModule({ permissao = 'ver_tudo', admin = false, api = registrosApi, inicial = {} }) {
+function CopiarLink({ tipo, id }) {
+  const [estado, setEstado] = useState('');
+  const copiar = async () => {
+    const link = linkRegistro(window.location.origin, tipo, id);
+    try { await navigator.clipboard.writeText(link); setEstado('Link copiado'); setTimeout(() => setEstado(''), 2500); } catch { window.prompt('Copie o link:', link); }
+  };
+  return <button type="button" className="btn btn-secondary btn-sm" onClick={copiar} title="Só abre para quem tem login no painel"><IconeCopiar /> <span aria-live="polite">{estado || 'Copiar link'}</span></button>;
+}
+
+const SEM_REGISTRO = {}; // referência fixa
+export default function RegistrosModule({ permissao = 'ver_tudo', admin = false, api = registrosApi, inicial = SEM_REGISTRO }) {
   const podeEditar = admin || permissao === 'alterar';
   const [aba, setAba] = useState(inicial.aba || 'linha'); // 'linha' | 'atas' | 'politicas'
   const [dados, setDados] = useState(null); // { atas, politicas, versoes }
   const [erro, setErro] = useState('');
   const [busca, setBusca] = useState('');
   const [arquivadas, setArquivadas] = useState(false);
-  const [sel, setSel] = useState({ atas: null, politicas: null });
+  const [sel, setSel] = useState({ atas: null, politicas: null, ...(inicial.id ? { [inicial.aba]: inicial.id } : {}) });
   const [editando, setEditando] = useState(null); // null | 'novo' | id
   const [salvando, setSalvando] = useState(false);
   const detalhe = useRef(null);
@@ -241,10 +252,17 @@ export default function RegistrosModule({ permissao = 'ver_tudo', admin = false,
   useEffect(() => {
     let vivo = true;
     Promise.all([api.atas(), api.politicas(), api.versoes()])
-      .then(([atas, politicas, versoes]) => { if (vivo) setDados({ atas, politicas, versoes }); })
+      .then(([atas, politicas, versoes]) => {
+        if (!vivo) return;
+        setDados({ atas, politicas, versoes });
+        if (!inicial.id) return; // aberto por link direto
+        const r = { atas, politicas }[inicial.aba].find(x => x.id === inicial.id);
+        if (!r) setErro('O registro deste link não existe mais ou é restrito aos administradores.');
+        else if (r.arquivada) setArquivadas(true);
+      })
       .catch(e => { if (vivo) setErro(e.message || String(e)); });
     return () => { vivo = false; };
-  }, [api]);
+  }, [api, inicial]);
 
   const lista = useMemo(() => {
     const t = normalizarTexto(busca);
@@ -349,13 +367,14 @@ export default function RegistrosModule({ permissao = 'ver_tudo', admin = false,
                     <h2>{atual.titulo}</h2>
                     <p className="reg-meta">{aba === 'atas' ? `Reunião de ${dataBr(atual.data_reuniao)}` : `Versão ${atual.versao}, vale a partir de ${dataBr(atual.vigente_desde)}`}{atual.restrito && ' · só administradores'}{atual.arquivada && ' · arquivada'}</p>
                   </div>
-                  {podeEditar && (
-                    <div className="reg-acoes">
+                  <div className="reg-acoes">
+                    <CopiarLink key={atual.id} tipo={aba === 'atas' ? 'ata' : 'politica'} id={atual.id} />
+                    {podeEditar && <>
                       {!atual.arquivada && <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setErro(''); setEditando(atual.id); }}><IconeLapis /> {aba === 'atas' ? 'Editar' : 'Atualizar'}</button>}
                       {aba === 'politicas' && <button type="button" className="btn btn-secondary btn-sm" disabled={salvando} onClick={() => gravar({ arquivada: !atual.arquivada }, atual)}>{atual.arquivada ? 'Reativar' : 'Arquivar'}</button>}
                       {aba === 'atas' && admin && <button type="button" className="btn btn-secondary btn-sm" aria-label="Excluir ata" title="Excluir ata" onClick={() => excluir(atual)}><IconeLixeira /></button>}
-                    </div>
-                  )}
+                    </>}
+                  </div>
                 </header>
                 {aba === 'atas'
                   ? <VerAta ata={atual} versoes={dados.versoes.filter(v => v.ata_id === atual.id)} onAbrir={irPara} podeEditar={podeEditar && !salvando} onPasso={(i) => gravar({ proximos_passos: atual.proximos_passos.map((p, x) => (x === i ? { ...p, feito: !p.feito } : p)) }, atual)} />

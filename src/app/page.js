@@ -16,10 +16,12 @@ import SiteModule from '@/components/SiteModule';
 import ExtratoModule from '@/components/ExtratoModule';
 import DreModule from '@/components/DreModule';
 import RegistrosModule from '@/components/RegistrosModule';
+import { registroDoLink, rotaLogin } from '@/lib/linkDireto.mjs';
 import FluxoCaixaModule from '@/components/FluxoCaixaModule';
 import InvestimentosModule from '@/components/InvestimentosModule';
 import AnaliseRecebimentosModule from '@/components/AnaliseRecebimentosModule';
 import ContasPagarModule from '@/components/ContasPagarModule';
+import { nivelPainel, ABAS_ADMIN } from '@/lib/permissoes.mjs';
 
 // Nome exibido no topo de cada tela (a chave interna da aba não tem acentos)
 const TITULOS_ABA = {
@@ -33,6 +35,7 @@ export default function Home() {
   const [currentProfile, setCurrentProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [registroLink, setRegistroLink] = useState(null); // ata ou política aberta por link direto
   const [menuAberto, setMenuAberto] = useState(false); // menu lateral no celular
   const router = useRouter();
 
@@ -105,14 +108,16 @@ export default function Home() {
   useEffect(() => {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (!session) {
-        router.push('/login');
+        router.push(rotaLogin(window.location.search));
       } else {
         setSession(session);
         const { data: profile } = await supabase.from('profiles').select('*').eq('id', session.user.id).single();
         setCurrentProfile(profile);
         // Link direto para uma tela (ex.: ?aba=contas_pagar, usado pelos links do conector MCP)
         const aba = new URLSearchParams(window.location.search).get('aba');
-        if (['contas_pagar', 'dre', 'fluxo', 'investimentos', 'recebimentos', 'emissoes', 'reembolsos', 'extrato', 'parcelas', 'contratos', 'clientes'].includes(aba)) setActiveTab(aba);
+        if (['contas_pagar', 'dre', 'fluxo', 'investimentos', 'recebimentos', 'emissoes', 'reembolsos', 'extrato', 'parcelas', 'contratos', 'clientes', 'registros'].includes(aba)) setActiveTab(aba);
+        const registro = registroDoLink(window.location.search); // ?ata= ou ?politica= (mandado pelo Teco ou copiado da tela)
+        if (registro) { setRegistroLink(registro); setActiveTab('registros'); }
         setLoading(false);
         fetchReembolsosBadge();
         fetchSiteContatosBadge();
@@ -124,7 +129,7 @@ export default function Home() {
     } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session);
       if (!session) {
-        router.push('/login');
+        router.push(rotaLogin(window.location.search));
       }
     });
 
@@ -140,12 +145,10 @@ export default function Home() {
   };
 
   const isAdmin = currentProfile?.perfil === 'Administrador';
-  const perm = (mod) => {
-    if (isAdmin) return 'alterar';
-    // Extrato bancário é sensível: sem permissão definida, fica fechado
-    return currentProfile?.permissoes?.[mod] ?? (mod === 'extrato' ? 'sem_acesso' : 'ver_tudo');
-  };
+  // Níveis e padrões em src/lib/permissoes.mjs (tela Usuários); o banco aplica os mesmos (migration_permissoes.sql)
+  const perm = (mod) => nivelPainel(currentProfile, mod);
   const canSee = (mod) => perm(mod) !== 'sem_acesso';
+  const abaLiberada = ABAS_ADMIN.includes(activeTab) ? isAdmin : canSee(activeTab);
 
   if (loading) {
     return <div style={{display: 'flex', height: '100vh', alignItems: 'center', justifyContent: 'center'}}>Carregando plataforma...</div>;
@@ -168,11 +171,11 @@ export default function Home() {
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'extrato'    ? 'active' : ''}`} aria-current={activeTab === 'extrato' ? 'page' : undefined} onClick={() => setActiveTab('extrato')}>Extrato</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'contas_pagar' ? 'active' : ''}`} aria-current={activeTab === 'contas_pagar' ? 'page' : undefined} onClick={() => setActiveTab('contas_pagar')}>Contas a pagar</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'dre' ? 'active' : ''}`} aria-current={activeTab === 'dre' ? 'page' : undefined} onClick={() => setActiveTab('dre')}>DRE</button>}
-          {currentProfile       && <button type="button" className={`nav-item ${activeTab === 'recebimentos' ? 'active' : ''}`} aria-current={activeTab === 'recebimentos' ? 'page' : undefined} onClick={() => setActiveTab('recebimentos')}>Recebimentos</button>}
+          {canSee('recebimentos') && <button type="button" className={`nav-item ${activeTab === 'recebimentos' ? 'active' : ''}`} aria-current={activeTab === 'recebimentos' ? 'page' : undefined} onClick={() => setActiveTab('recebimentos')}>Recebimentos</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'fluxo' ? 'active' : ''}`} aria-current={activeTab === 'fluxo' ? 'page' : undefined} onClick={() => setActiveTab('fluxo')}>Fluxo de caixa</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'investimentos' ? 'active' : ''}`} aria-current={activeTab === 'investimentos' ? 'page' : undefined} onClick={() => setActiveTab('investimentos')}>Investimentos</button>}
           {canSee('agenda')     && <button type="button" className={`nav-item ${activeTab === 'agenda'     ? 'active' : ''}`} aria-current={activeTab === 'agenda' ? 'page' : undefined} onClick={() => setActiveTab('agenda')}>Agenda</button>}
-          {currentProfile && canSee('registros') && <button type="button" className={`nav-item ${activeTab === 'registros' ? 'active' : ''}`} aria-current={activeTab === 'registros' ? 'page' : undefined} onClick={() => setActiveTab('registros')}>Registros</button>}
+          {canSee('registros') && <button type="button" className={`nav-item ${activeTab === 'registros' ? 'active' : ''}`} aria-current={activeTab === 'registros' ? 'page' : undefined} onClick={() => setActiveTab('registros')}>Registros</button>}
           {canSee('site')       && (
             <button type="button" className={`nav-item ${activeTab === 'site' ? 'active' : ''}`}
               aria-current={activeTab === 'site' ? 'page' : undefined}
@@ -184,7 +187,7 @@ export default function Home() {
               )}
             </button>
           )}
-          {canSee('usuarios')   && <button type="button" className={`nav-item ${activeTab === 'usuarios'   ? 'active' : ''}`} aria-current={activeTab === 'usuarios' ? 'page' : undefined} onClick={() => setActiveTab('usuarios')}>Usuários</button>}
+          {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'usuarios'   ? 'active' : ''}`} aria-current={activeTab === 'usuarios' ? 'page' : undefined} onClick={() => setActiveTab('usuarios')}>Usuários</button>}
           {canSee('reembolsos') && (
             <button type="button" className={`nav-item ${activeTab === 'reembolsos' ? 'active' : ''}`}
               aria-current={activeTab === 'reembolsos' ? 'page' : undefined}
@@ -242,23 +245,24 @@ export default function Home() {
           </div>
         </header>
 
-        {activeTab === 'dashboard'  && <DashboardModule  permissao={perm('dashboard')}  userId={currentProfile?.id} />}
-        {activeTab === 'clientes'   && <ClientesModule   permissao={perm('clientes')}   userId={currentProfile?.id} />}
-        {activeTab === 'contratos'  && <ContratosModule  permissao={perm('contratos')}  userId={currentProfile?.id} />}
-        {activeTab === 'parcelas'   && <ParcelasModule   permissao={perm('parcelas')}   userId={currentProfile?.id} />}
-        {activeTab === 'alocacoes'  && <AlocacoesModule  permissao={perm('alocacoes')}  userId={currentProfile?.id} />}
-        {activeTab === 'emissoes'   && <EmissoesModule   permissao={perm('emissoes')}   userId={currentProfile?.id} />}
-        {activeTab === 'extrato'    && isAdmin && <ExtratoModule />}
-        {activeTab === 'contas_pagar' && isAdmin && <ContasPagarModule />}
-        {activeTab === 'dre'        && isAdmin && <DreModule />}
-        {activeTab === 'recebimentos' && currentProfile && <AnaliseRecebimentosModule />}
-        {activeTab === 'fluxo'      && isAdmin && <FluxoCaixaModule />}
-        {activeTab === 'investimentos' && isAdmin && <InvestimentosModule />}
-        {activeTab === 'agenda'     && <AgendaModule     permissao={perm('agenda')}     userId={currentProfile?.id} />}
-        {activeTab === 'registros'  && currentProfile && canSee('registros') && <RegistrosModule permissao={perm('registros')} admin={isAdmin} />}
-        {activeTab === 'site'       && <SiteModule       permissao={perm('site')} />}
-        {activeTab === 'usuarios'   && <UsuariosModule   />}
-        {activeTab === 'reembolsos' && <ReembolsosModule permissao={perm('reembolsos')} userId={currentProfile?.id} />}
+        {activeTab === 'dashboard'  && abaLiberada && <DashboardModule  permissao={perm('dashboard')}  userId={currentProfile?.id} />}
+        {activeTab === 'clientes'   && abaLiberada && <ClientesModule   permissao={perm('clientes')}   userId={currentProfile?.id} />}
+        {activeTab === 'contratos'  && abaLiberada && <ContratosModule  permissao={perm('contratos')}  userId={currentProfile?.id} />}
+        {activeTab === 'parcelas'   && abaLiberada && <ParcelasModule   permissao={perm('parcelas')}   userId={currentProfile?.id} />}
+        {activeTab === 'alocacoes'  && abaLiberada && <AlocacoesModule  permissao={perm('alocacoes')}  userId={currentProfile?.id} />}
+        {activeTab === 'emissoes'   && abaLiberada && <EmissoesModule   permissao={perm('emissoes')}   userId={currentProfile?.id} />}
+        {activeTab === 'extrato'    && abaLiberada && <ExtratoModule />}
+        {activeTab === 'contas_pagar' && abaLiberada && <ContasPagarModule />}
+        {activeTab === 'dre'        && abaLiberada && <DreModule />}
+        {activeTab === 'recebimentos' && abaLiberada && <AnaliseRecebimentosModule />}
+        {activeTab === 'fluxo'      && abaLiberada && <FluxoCaixaModule />}
+        {activeTab === 'investimentos' && abaLiberada && <InvestimentosModule />}
+        {activeTab === 'agenda'     && abaLiberada && <AgendaModule     permissao={perm('agenda')}     userId={currentProfile?.id} />}
+        {activeTab === 'registros'  && abaLiberada && <RegistrosModule permissao={perm('registros')} admin={isAdmin} inicial={registroLink || undefined} />}
+        {currentProfile && !abaLiberada && <div className="content-area active"><div className="dre-vazio">Você não tem acesso a {TITULOS_ABA[activeTab]}. Fale com o administrador.</div></div>}
+        {activeTab === 'site'       && abaLiberada && <SiteModule       permissao={perm('site')} />}
+        {activeTab === 'usuarios'   && abaLiberada && <UsuariosModule   />}
+        {activeTab === 'reembolsos' && abaLiberada && <ReembolsosModule permissao={perm('reembolsos')} userId={currentProfile?.id} />}
       </main>
 
       {/* ── Modal Minha Conta ──────────────────────────────────────────────── */}

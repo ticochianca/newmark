@@ -1,10 +1,14 @@
 // GET /api/agente/emissoes-previstas?mes=YYYY-MM  (padrão: próximo mês)
 // Parcelas em aberto com vencimento no mês — mesmo critério da tela de Emissões.
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, competencia, STATUS_FECHADOS } from '@/lib/agenteApi';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora } = await acessoDaConsulta(request, 'cobrancas');
+  if (fora) return fora;
 
   let mes = new URL(request.url).searchParams.get('mes');
   if (!mes) {

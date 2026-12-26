@@ -1,11 +1,15 @@
 // GET /api/agente/vencidas
 // Parcelas em aberto com vencimento passado, agrupadas por cliente, e quando os pagamentos
 // foram lançados pela última vez no painel (para a resposta deixar claro até quando está atualizado).
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, hojeISO, competencia, STATUS_FECHADOS } from '@/lib/agenteApi';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora } = await acessoDaConsulta(request, 'cobrancas');
+  if (fora) return fora;
 
   const hoje = hojeISO();
 

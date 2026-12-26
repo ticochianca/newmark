@@ -5,7 +5,9 @@
 //         Não duplica: se já existir pendência aberta igual (mesmo título + cliente + mês), devolve a existente.
 //   PATCH /api/agente/pendencias?id=<uuid>   { acao: 'concluir'|'cancelar', confirmado_por }
 //         Só deve ser chamado depois que o Thiago confirmar (regra do SKILL.md).
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, normalizar, nomeCliente } from '@/lib/agenteApi';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 const TIPOS = ['emitir_nf', 'cadastrar_cliente', 'cobranca', 'outro'];
 const SEL = 'id, titulo, tipo, cliente_id, cliente_nome, mes_referencia, prazo, valor, detalhes, status, origem, solicitado_por, grupo, concluida_em, concluida_por, created_at, clientes(apelido, nome)';
@@ -31,6 +33,8 @@ const formatar = (p) => ({
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora } = await acessoDaConsulta(request, 'pendencias');
+  if (fora) return fora;
 
   const sp = new URL(request.url).searchParams;
   const status = sp.get('status') || 'aberta';

@@ -2,13 +2,17 @@
 // Quanto foi recebido, quanto estava previsto e quanto falta receber no período.
 // Mesmos critérios do Dashboard: recebido por data_pagamento; a receber por data_vencimento
 // (em aberto = não Paga/Congelada); previsto = recebido + a receber.
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, lerPeriodo, competencia, nomeCliente, casaCliente, normalizar, hojeISO } from '@/lib/agenteApi';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 const SEL = 'valor, status, data_vencimento, data_original, data_pagamento, data_antecipacao, forma_pagamento, contratos(titulo, cobranca_mesmo_mes, clientes(apelido, nome))';
 
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora } = await acessoDaConsulta(request, 'cobrancas');
+  if (fora) return fora;
 
   const sp = new URL(request.url).searchParams;
   const periodo = lerPeriodo(sp);

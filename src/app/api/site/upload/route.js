@@ -7,7 +7,7 @@ const supabaseAdmin = createClient(
 );
 
 export async function POST(request) {
-  const negado = await exigirLogin(request);
+  const negado = await exigirLogin(request, { areas: ['site'], nivel: 'alterar' });
   if (negado) return negado;
 
   try {

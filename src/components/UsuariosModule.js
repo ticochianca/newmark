@@ -1,321 +1,312 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+// Usuários: quem entra no painel, o que cada pessoa pode fazer nele e o que o Teco pode contar para ela.
+// Áreas, níveis e padrões vêm de src/lib/permissoes.mjs, os mesmos usados pelo servidor, pelo Teco e pelo banco.
+import { Fragment, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiFetch';
+import { IconeLapis } from '@/components/Icones';
+import { AREAS_PAINEL, AREAS_TECO, SO_ADMIN_PAINEL, SO_ADMIN_TECO, ehAdmin, nivelPainel, nivelTeco, juntarPermissoes } from '@/lib/permissoes.mjs';
 
-const MODULOS_PERM = [
-  { key: 'dashboard',  label: 'Dashboard',  niveis: ['sem_acesso', 'ver_tudo', 'alterar'] },
-  { key: 'clientes',   label: 'Clientes',   niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
-  { key: 'contratos',  label: 'Contratos',  niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
-  { key: 'parcelas',   label: 'Parcelas',   niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
-  { key: 'alocacoes',  label: 'Alocações',  niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
-  { key: 'emissoes',   label: 'Emissões',   niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
-  { key: 'agenda',     label: 'Agenda',     niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
-  { key: 'reembolsos', label: 'Reembolsos', niveis: ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'] },
-  { key: 'registros',  label: 'Registros',  niveis: ['sem_acesso', 'ver_tudo', 'alterar'] },
-  { key: 'site',       label: 'Site',       niveis: ['sem_acesso', 'ver_tudo', 'alterar'] },
-  { key: 'usuarios',   label: 'Usuários',   niveis: ['sem_acesso', 'alterar'] },
+const PARTES = [
+  { key: 'painel', titulo: 'No painel', sub: 'O que a pessoa vê e muda quando entra com o login dela', areas: AREAS_PAINEL, nivel: nivelPainel, soAdmin: SO_ADMIN_PAINEL },
+  { key: 'teco', titulo: 'Pelo Teco', sub: 'No grupo, ele só conta o que está liberado para toda a equipe', areas: AREAS_TECO, nivel: nivelTeco, soAdmin: SO_ADMIN_TECO },
 ];
+const primeiroNome = (nome) => (nome || '').split(' ')[0];
 
-const NIVEL_LABELS = {
-  sem_acesso:  'Sem acesso',
-  ver_proprio: 'Ver próprio',
-  ver_tudo:    'Ver tudo',
-  alterar:     'Alterar',
+const bancoReal = {
+  async listar() {
+    const [{ data, error }, { data: sessao }] = await Promise.all([
+      supabase.from('profiles').select('id, nome, perfil, ativo, permissoes, created_at').order('created_at', { ascending: true }),
+      supabase.auth.getUser(),
+    ]);
+    if (error) throw new Error(error.message);
+    return { usuarios: data, meuId: sessao?.user?.id };
+  },
+  // Junta com o que está salvo agora, para não desfazer algo mudado em outra janela
+  async salvarPermissoes(id, mudancas) {
+    const { data: atual, error: e1 } = await supabase.from('profiles').select('permissoes').eq('id', id).single();
+    if (e1) throw new Error(e1.message);
+    return this.salvarCadastro(id, { permissoes: juntarPermissoes(atual.permissoes, mudancas) });
+  },
+  async salvarCadastro(id, dados) {
+    const { data, error } = await supabase.from('profiles').update(dados).eq('id', id).select('id');
+    if (error) throw new Error(error.message);
+    if (!data.length) throw new Error('só um administrador pode mudar isso');
+  },
+  async criar(dados) {
+    const res = await apiFetch('/api/usuarios', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dados) });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error);
+  },
 };
 
-const NIVEL_COLORS = {
-  sem_acesso:  { bg: 'rgba(239,68,68,0.08)',   color: '#dc2626' },
-  ver_proprio: { bg: 'rgba(245,158,11,0.1)',   color: '#d97706' },
-  ver_tudo:    { bg: 'rgba(59,130,246,0.1)',   color: '#2563eb' },
-  alterar:     { bg: 'rgba(16,185,129,0.1)',   color: '#059669' },
-};
-
-export default function UsuariosModule() {
+export default function UsuariosModule({ banco = bancoReal }) {
   const [usuarios, setUsuarios] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [editingId, setEditingId] = useState(null);
+  const [meuId, setMeuId] = useState(null);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState('');
+  const [aviso, setAviso] = useState('');
+  const [foco, setFoco] = useState('');            // '' = toda a equipe; id = uma pessoa
+  const [mudancas, setMudancas] = useState({});    // { [id]: { painel: { area: nivel }, teco: { area: nivel } } }
+  const [salvando, setSalvando] = useState(false);
+  const [cadastro, setCadastro] = useState(null);  // modal: { id?, nome, email, senha, perfil, ativo }
+  const [cadastroSalvando, setCadastroSalvando] = useState(false);
+  const [cadastroErro, setCadastroErro] = useState('');
 
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [createForm, setCreateForm] = useState({ nome: '', email: '', senha: '', perfil: 'Colaborador' });
-  const [isCreating, setIsCreating] = useState(false);
-
-  const [editNome, setEditNome] = useState('');
-  const [editPerfil, setEditPerfil] = useState('');
-  const [editAtivo, setEditAtivo] = useState(true);
-
-  const [permModal, setPermModal] = useState(null);
-  const [permForm, setPermForm] = useState({});
-  const [permSaving, setPermSaving] = useState(false);
-  const [copiarDeId, setCopiarDeId] = useState('');
-
-  const fetchUsuarios = async () => {
-    setLoading(true);
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .order('created_at', { ascending: true });
-    if (!error) setUsuarios(data);
-    setLoading(false);
-  };
-
-  useEffect(() => { fetchUsuarios(); }, []);
-
-  const handleEditClick = (user) => {
-    setEditingId(user.id);
-    setEditNome(user.nome);
-    setEditPerfil(user.perfil);
-    setEditAtivo(user.ativo);
-  };
-
-  const handleSaveEdit = async (id) => {
-    const { error } = await supabase.from('profiles').update({ nome: editNome, perfil: editPerfil, ativo: editAtivo }).eq('id', id);
-    if (error) { alert('Erro ao atualizar usuário: ' + error.message); return; }
-    setEditingId(null);
-    fetchUsuarios();
-  };
-
-  const handleCreateSubmit = async (e) => {
-    e.preventDefault();
-    setIsCreating(true);
+  const carregar = async () => {
     try {
-      const res = await apiFetch('/api/usuarios', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(createForm) });
-      const data = await res.json();
-      if (!res.ok) { alert('Erro ao criar usuário: ' + data.error); }
-      else {
-        setIsCreateModalOpen(false);
-        setCreateForm({ nome: '', email: '', senha: '', perfil: 'Colaborador' });
-        fetchUsuarios();
+      const r = await banco.listar();
+      setUsuarios(r.usuarios);
+      setMeuId(r.meuId);
+      setErro('');
+    } catch (e) {
+      setErro('Não foi possível carregar os usuários: ' + e.message);
+    }
+    setCarregando(false);
+  };
+  // eslint-disable-next-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps
+  useEffect(() => { carregar(); }, []);
+
+  const ativos = usuarios.filter(u => u.ativo !== false).sort((a, b) => ehAdmin(b) - ehAdmin(a));
+  const bloqueados = usuarios.filter(u => u.ativo === false);
+  const pessoa = ativos.find(u => u.id === foco);
+
+  const salvo = (parte, u, area) => parte.nivel(u, area.key);
+  const atual = (parte, u, area) => mudancas[u.id]?.[parte.key]?.[area.key] ?? salvo(parte, u, area);
+  const mudou = (parte, u, area) => atual(parte, u, area) !== salvo(parte, u, area);
+
+  const mudar = (parte, u, area, nivel) => {
+    setAviso('');
+    setMudancas(prev => {
+      const daParte = { ...(prev[u.id]?.[parte.key] || {}) };
+      if (nivel === salvo(parte, u, area)) delete daParte[area.key]; else daParte[area.key] = nivel;
+      return { ...prev, [u.id]: { ...prev[u.id], [parte.key]: daParte } };
+    });
+  };
+  const copiarDe = (origem, destino) => PARTES.forEach(parte => parte.areas.forEach(area => mudar(parte, destino, area, atual(parte, origem, area))));
+
+  const lista = ativos.flatMap(u => PARTES.flatMap(parte => parte.areas.filter(a => mudou(parte, u, a)).map(area => ({ u, parte, area }))));
+
+  const salvar = async () => {
+    setSalvando(true);
+    setErro('');
+    const nomes = [];
+    try {
+      for (const u of ativos.filter(x => lista.some(l => l.u.id === x.id))) {
+        await banco.salvarPermissoes(u.id, mudancas[u.id]);
+        nomes.push(primeiroNome(u.nome));
+        setMudancas(prev => ({ ...prev, [u.id]: undefined }));
       }
-    } catch (err) { alert('Erro inesperado: ' + err.message); }
-    finally { setIsCreating(false); }
+      setAviso(`Permissões de ${nomes.join(', ')} salvas. No painel, valem quando a pessoa recarregar a página; no Teco, já na próxima pergunta.`);
+    } catch (e) {
+      setErro(`${nomes.length ? `Salvei ${nomes.join(', ')}, mas parei em seguida. ` : ''}Não foi possível salvar: ${e.message}`);
+    }
+    await carregar();
+    setSalvando(false);
   };
 
-  const openPermModal = (user) => {
-    setPermModal(user);
-    setPermForm(user.permissoes || {});
-    setCopiarDeId('');
+  const salvarCadastro = async (e) => {
+    e.preventDefault();
+    const { id, nome, email, senha, perfil, ativo } = cadastro;
+    const antes = usuarios.find(u => u.id === id);
+    if (perfil === 'Administrador' && !ehAdmin(antes) && !confirm(`${nome} vai ver e mudar tudo, inclusive DRE, extrato, saldo e contas a pagar. Confirma?`)) return;
+    setCadastroSalvando(true);
+    setCadastroErro('');
+    try {
+      if (id) await banco.salvarCadastro(id, id === meuId ? { nome } : { nome, perfil, ativo });
+      else await banco.criar({ nome, email, senha, perfil });
+      setCadastro(null);
+      await carregar();
+    } catch (err) {
+      setCadastroErro(err.message);
+    }
+    setCadastroSalvando(false);
   };
 
-  const handleCopiarDe = () => {
-    const fonte = usuarios.find(u => u.id === copiarDeId);
-    if (fonte?.permissoes) setPermForm(fonte.permissoes);
-  };
-
-  const handleSavePermissoes = async () => {
-    setPermSaving(true);
-    const { error } = await supabase.from('profiles').update({ permissoes: permForm }).eq('id', permModal.id);
-    if (error) { alert('Erro ao salvar permissões: ' + error.message); setPermSaving(false); return; }
-    setUsuarios(prev => prev.map(u => u.id === permModal.id ? { ...u, permissoes: permForm } : u));
-    setPermModal(null);
-    setPermSaving(false);
-  };
-
-  const setPerm = (key, value) => setPermForm(f => ({ ...f, [key]: value }));
-  const getPerm = (key) => permForm[key] ?? MODULOS_PERM.find(m => m.key === key)?.padrao ?? 'ver_tudo';
+  const editar = (u) => { setCadastroErro(''); setCadastro({ id: u.id, nome: u.nome, perfil: u.perfil, ativo: u.ativo !== false }); };
+  const campo = (nome) => ({ value: cadastro[nome], onChange: e => setCadastro({ ...cadastro, [nome]: e.target.value }) });
 
   return (
     <section className="content-area active">
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '24px', alignItems: 'center' }}>
-        <div>
-          <h2 style={{ color: 'var(--secondary)', fontSize: '18px', marginBottom: '4px' }}>Gestão de Equipe</h2>
-          <p style={{ fontSize: '14px', color: 'var(--text-muted)' }}>Gerencie o acesso e as permissões dos membros da sua equipe.</p>
+      <div className="toolbar">
+        <div className="seg" role="group" aria-label="Ver permissões de">
+          <button type="button" aria-pressed={!pessoa} onClick={() => setFoco('')}>Toda a equipe</button>
+          {ativos.filter(u => !ehAdmin(u)).map(u => (
+            <button type="button" key={u.id} aria-pressed={foco === u.id} onClick={() => setFoco(u.id)}>{primeiroNome(u.nome)}</button>
+          ))}
         </div>
-        <button className="btn btn-primary" onClick={() => setIsCreateModalOpen(true)}>Novo Usuário</button>
+        <span className="spacer" />
+        <button className="btn btn-primary" onClick={() => { setCadastroErro(''); setCadastro({ nome: '', email: '', senha: '', perfil: 'Colaborador' }); }}>Novo usuário</button>
       </div>
 
-      <div className="table-container">
-        <table>
-          <thead>
-            <tr>
-              <th>Nome</th>
-              <th>Perfil</th>
-              <th>Status</th>
-              <th>Ações</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr><td colSpan="4" style={{ textAlign: 'center' }}>Carregando...</td></tr>
-            ) : usuarios.length === 0 ? (
-              <tr><td colSpan="4" style={{ textAlign: 'center', padding: '32px' }}>Nenhum perfil encontrado.</td></tr>
-            ) : usuarios.map(u => (
-              <tr key={u.id}>
-                {editingId === u.id ? (
-                  <>
-                    <td><input type="text" className="form-control" value={editNome} onChange={e => setEditNome(e.target.value)} /></td>
-                    <td>
-                      <select className="form-control" value={editPerfil} onChange={e => setEditPerfil(e.target.value)}>
-                        <option value="Administrador">Administrador</option>
-                        <option value="Colaborador">Colaborador</option>
-                      </select>
-                    </td>
-                    <td>
-                      <select className="form-control" value={editAtivo ? 'sim' : 'nao'} onChange={e => setEditAtivo(e.target.value === 'sim')}>
-                        <option value="sim">Ativo</option>
-                        <option value="nao">Bloqueado</option>
-                      </select>
-                    </td>
-                    <td style={{ display: 'flex', gap: '6px' }}>
-                      <button className="btn btn-primary" style={{ padding: '6px 12px', fontSize: '12px' }} onClick={() => handleSaveEdit(u.id)}>Salvar</button>
-                      <button className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '12px' }} onClick={() => setEditingId(null)}>Cancelar</button>
-                    </td>
-                  </>
-                ) : (
-                  <>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <div className="avatar" style={{ width: '32px', height: '32px', fontSize: '14px' }}>{u.nome?.charAt(0).toUpperCase()}</div>
-                        <strong>{u.nome}</strong>
-                      </div>
-                    </td>
-                    <td>
-                      <span className={`badge ${u.perfil === 'Administrador' ? 'badge-info' : 'badge-neutral'}`}>{u.perfil}</span>
-                    </td>
-                    <td>
-                      <span className={`badge ${u.ativo ? 'badge-success' : 'badge-danger'}`}>
-                        {u.ativo ? 'Ativo' : 'Bloqueado'}
-                      </span>
-                    </td>
-                    <td style={{ display: 'flex', gap: '6px' }}>
-                      <button className="btn btn-secondary" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => handleEditClick(u)}>Editar</button>
-                      {u.perfil !== 'Administrador' && (
-                        <button className="btn btn-secondary" style={{ padding: '6px 10px', fontSize: '12px' }} onClick={() => openPermModal(u)}>Permissões</button>
-                      )}
-                    </td>
-                  </>
-                )}
+      <div className="perm-legenda" aria-hidden="true">
+        {[['alterar', 'Altera'], ['ver_tudo', 'Vê tudo'], ['ver_proprio', 'Só o que é da pessoa'], ['sem_acesso', 'Sem acesso']].map(([n, t]) => <span key={n}><i className={`perm-cor perm-${n}`} />{t}</span>)}
+      </div>
+
+      {erro && <div className="dre-erro" role="alert">{erro}</div>}
+      {aviso && <div className="perm-aviso" role="status">{aviso}</div>}
+
+      {carregando ? <div className="dre-vazio">Carregando…</div> : pessoa ? (
+        <PorPessoa pessoa={pessoa} outros={ativos.filter(u => !ehAdmin(u) && u.id !== pessoa.id)} atual={atual} mudou={mudou} mudar={mudar} copiarDe={copiarDe} editar={editar} />
+      ) : (
+        <div className="table-container perm-quadro">
+          <table className="perm-tabela">
+            <thead>
+              <tr>
+                <th scope="col" className="perm-area">Área</th>
+                {ativos.map(u => (
+                  <th scope="col" key={u.id}>
+                    <div className="perm-pessoa">
+                      <span className="avatar">{u.nome?.charAt(0).toUpperCase()}</span>
+                      <span><strong>{primeiroNome(u.nome)}</strong><small>{ehAdmin(u) ? 'Administrador' : 'Colaborador'}</small></span>
+                      <button type="button" className="icon-btn" aria-label={`Editar cadastro de ${u.nome}`} title="Nome, perfil e bloqueio" onClick={() => editar(u)}><IconeLapis /></button>
+                    </div>
+                  </th>
+                ))}
               </tr>
+            </thead>
+            {PARTES.map(parte => (
+              <tbody key={parte.key}>
+                <tr className="perm-parte"><th scope="rowgroup" colSpan={ativos.length + 1}><span>{parte.titulo}<small>{parte.sub}</small></span></th></tr>
+                {parte.areas.map((area, i) => (
+                  <Fragment key={area.key}>
+                    {area.grupo && area.grupo !== parte.areas[i - 1]?.grupo && <tr className="perm-grupo"><th scope="rowgroup" colSpan={ativos.length + 1}><span>{area.grupo}</span></th></tr>}
+                    <tr>
+                      <th scope="row" className="perm-area">{area.nome}<small>{area.inclui}</small></th>
+                      {ativos.map(u => {
+                        const nivel = atual(parte, u, area);
+                        if (ehAdmin(u)) return <td key={u.id}><span className="perm-fixo">Tudo</span></td>;
+                        return (
+                          <td key={u.id}>
+                            <select
+                              className={`perm-select perm-${nivel}${mudou(parte, u, area) ? ' perm-mudou' : ''}`}
+                              aria-label={`${parte.titulo}, ${area.nome}, ${u.nome}`} title={area.opcoes[nivel].explica}
+                              value={nivel} onChange={e => mudar(parte, u, area, e.target.value)}
+                            >
+                              {Object.entries(area.opcoes).map(([n, o]) => <option key={n} value={n}>{o.rotulo}</option>)}
+                            </select>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </Fragment>
+                ))}
+                <tr className="perm-trava">
+                  <th scope="row" className="perm-area">Só administrador<small>{parte.soAdmin.join(', ')}</small></th>
+                  {ativos.map(u => <td key={u.id}>{ehAdmin(u) ? <span className="perm-fixo">Tudo</span> : <span className="perm-fechado">Fechado</span>}</td>)}
+                </tr>
+              </tbody>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </table>
+        </div>
+      )}
 
-      {/* Modal Permissões */}
-      {permModal && (
-        <div className="modal-overlay active" onClick={() => setPermModal(null)}>
-          <div className="modal" style={{ maxWidth: '520px' }} onClick={e => e.stopPropagation()}>
+      {bloqueados.length > 0 && !pessoa && (
+        <div className="perm-bloqueados">
+          <strong>Bloqueados</strong> (não entram no painel e o Teco não responde):
+          {bloqueados.map(u => <button type="button" key={u.id} className="btn btn-secondary" onClick={() => editar(u)}>{u.nome}</button>)}
+        </div>
+      )}
+
+      {lista.length > 0 && (
+        <div className="perm-barra" role="region" aria-label="Mudanças a salvar">
+          <div>
+            <strong>{lista.length === 1 ? '1 mudança a salvar' : `${lista.length} mudanças a salvar`}</strong>
+            <ul>
+              {lista.map(({ u, parte, area }) => (
+                <li key={u.id + parte.key + area.key}>
+                  {primeiroNome(u.nome)}, {parte.key === 'teco' ? 'Teco: ' : ''}{area.nome}: {area.opcoes[salvo(parte, u, area)].rotulo} → <b>{area.opcoes[atual(parte, u, area)].rotulo}</b>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <button className="btn btn-secondary" disabled={salvando} onClick={() => setMudancas({})}>Descartar</button>
+          <button className="btn btn-primary" disabled={salvando} onClick={salvar}>{salvando ? 'Salvando…' : 'Salvar'}</button>
+        </div>
+      )}
+
+      {cadastro && (
+        <div className="modal-overlay active">
+          <div className="modal" style={{ maxWidth: '450px' }} role="dialog" aria-modal="true" aria-label={cadastro.id ? 'Editar usuário' : 'Novo usuário'}>
             <div className="modal-header">
-              <h2>Permissões — {permModal.nome}</h2>
-              <button className="close-modal" onClick={() => setPermModal(null)}>&times;</button>
+              <h2>{cadastro.id ? 'Editar usuário' : 'Novo usuário'}</h2>
+              <button className="close-modal" aria-label="Fechar" onClick={() => setCadastro(null)}>&times;</button>
             </div>
-            <div className="modal-body" style={{ padding: '0' }}>
-              {/* Copiar de outro usuário */}
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', padding: '12px 20px', borderBottom: '1px solid var(--border)', background: '#f8fafc' }}>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>Copiar de:</span>
-                <select
-                  className="form-control"
-                  style={{ fontSize: '12px', padding: '4px 8px' }}
-                  value={copiarDeId}
-                  onChange={e => setCopiarDeId(e.target.value)}
-                >
-                  <option value="">— selecionar usuário —</option>
-                  {usuarios
-                    .filter(u => u.id !== permModal.id && u.perfil !== 'Administrador' && u.permissoes && Object.keys(u.permissoes).length > 0)
-                    .map(u => <option key={u.id} value={u.id}>{u.nome}</option>)
-                  }
-                </select>
-                <button
-                  className="btn btn-secondary"
-                  style={{ fontSize: '12px', padding: '4px 12px', whiteSpace: 'nowrap' }}
-                  disabled={!copiarDeId}
-                  onClick={handleCopiarDe}
-                >
-                  Copiar
-                </button>
-              </div>
-
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead>
-                  <tr>
-                    <th style={{ padding: '10px 20px', textAlign: 'left', fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', background: '#f8fafc', borderBottom: '1px solid var(--border)' }}>Módulo</th>
-                    <th style={{ padding: '10px 20px', textAlign: 'left', fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', background: '#f8fafc', borderBottom: '1px solid var(--border)' }}>Acesso</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {MODULOS_PERM.map((mod, i) => {
-                    const val = getPerm(mod.key);
-                    const sc = NIVEL_COLORS[val] || NIVEL_COLORS.ver_tudo;
-                    return (
-                      <tr key={mod.key} style={{ borderBottom: i < MODULOS_PERM.length - 1 ? '1px solid var(--border)' : 'none' }}>
-                        <td style={{ padding: '10px 20px', fontWeight: 500, fontSize: '13px' }}>{mod.label}</td>
-                        <td style={{ padding: '8px 20px' }}>
-                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                            {mod.niveis.map(nivel => {
-                              const active = val === nivel;
-                              const nc = NIVEL_COLORS[nivel];
-                              return (
-                                <button
-                                  key={nivel}
-                                  onClick={() => setPerm(mod.key, nivel)}
-                                  style={{
-                                    padding: '3px 10px', borderRadius: '10px', fontSize: '11px', fontWeight: 600, cursor: 'pointer', border: 'none',
-                                    background: active ? nc.bg : 'var(--bg-dark)',
-                                    color: active ? nc.color : 'var(--text-muted)',
-                                    outline: active ? `1.5px solid ${nc.color}` : '1px solid transparent',
-                                  }}
-                                >
-                                  {NIVEL_LABELS[nivel]}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div className="modal-body">
+              <form id="form-usuario" onSubmit={salvarCadastro}>
+                <div className="form-group"><label htmlFor="u-nome">Nome completo</label><input id="u-nome" className="form-control" required {...campo('nome')} /></div>
+                {!cadastro.id && <>
+                  <div className="form-group"><label htmlFor="u-email">E-mail</label><input id="u-email" type="email" className="form-control" required {...campo('email')} /></div>
+                  <div className="form-group"><label htmlFor="u-senha">Senha inicial</label><input id="u-senha" type="password" autoComplete="new-password" className="form-control" required minLength={6} {...campo('senha')} /></div>
+                </>}
+                <div className="form-group">
+                  <label htmlFor="u-perfil">Perfil</label>
+                  <select id="u-perfil" className="form-control" disabled={cadastro.id === meuId} {...campo('perfil')}>
+                    <option value="Colaborador">Colaborador (você escolhe o que pode)</option>
+                    <option value="Administrador">Administrador (pode tudo)</option>
+                  </select>
+                </div>
+                {cadastro.id && (
+                  <div className="form-group">
+                    <label htmlFor="u-ativo">Acesso</label>
+                    <select id="u-ativo" className="form-control" disabled={cadastro.id === meuId} value={cadastro.ativo ? 'sim' : 'nao'} onChange={e => setCadastro({ ...cadastro, ativo: e.target.value === 'sim' })}>
+                      <option value="sim">Ativo</option>
+                      <option value="nao">Bloqueado (não entra no painel nem usa o Teco)</option>
+                    </select>
+                  </div>
+                )}
+                {cadastro.id === meuId && <p className="sub-text">Você não pode bloquear nem mudar o perfil do seu próprio usuário.</p>}
+              </form>
+              {cadastroErro && <div className="dre-erro" role="alert">{cadastroErro}</div>}
             </div>
             <div className="modal-footer">
-              <button className="btn btn-secondary" onClick={() => setPermModal(null)}>Cancelar</button>
-              <button className="btn btn-primary" onClick={handleSavePermissoes} disabled={permSaving}>
-                {permSaving ? 'Salvando...' : 'Salvar Permissões'}
-              </button>
+              <button className="btn btn-secondary" type="button" disabled={cadastroSalvando} onClick={() => setCadastro(null)}>Cancelar</button>
+              <button type="submit" form="form-usuario" className="btn btn-primary" disabled={cadastroSalvando}>{cadastroSalvando ? 'Salvando…' : cadastro.id ? 'Salvar' : 'Criar usuário'}</button>
             </div>
           </div>
         </div>
       )}
-
-      {/* Modal Criar Usuário */}
-      <div className={`modal-overlay ${isCreateModalOpen ? 'active' : ''}`}>
-        <div className="modal" style={{ maxWidth: '450px' }}>
-          <div className="modal-header">
-            <h2>Novo Usuário</h2>
-            <button className="close-modal" onClick={() => setIsCreateModalOpen(false)}>&times;</button>
-          </div>
-          <div className="modal-body">
-            <form id="form-create-user" onSubmit={handleCreateSubmit}>
-              <div className="form-group">
-                <label>Nome Completo</label>
-                <input type="text" className="form-control" value={createForm.nome} onChange={e => setCreateForm({ ...createForm, nome: e.target.value })} required />
-              </div>
-              <div className="form-group">
-                <label>E-mail</label>
-                <input type="email" className="form-control" value={createForm.email} onChange={e => setCreateForm({ ...createForm, email: e.target.value })} required />
-              </div>
-              <div className="form-group">
-                <label>Senha Inicial</label>
-                <input type="password" className="form-control" value={createForm.senha} onChange={e => setCreateForm({ ...createForm, senha: e.target.value })} required minLength={6} />
-              </div>
-              <div className="form-group">
-                <label>Perfil</label>
-                <select className="form-control" value={createForm.perfil} onChange={e => setCreateForm({ ...createForm, perfil: e.target.value })}>
-                  <option value="Administrador">Administrador</option>
-                  <option value="Colaborador">Colaborador</option>
-                </select>
-              </div>
-            </form>
-          </div>
-          <div className="modal-footer">
-            <button className="btn btn-secondary" type="button" onClick={() => setIsCreateModalOpen(false)} disabled={isCreating}>Cancelar</button>
-            <button type="submit" form="form-create-user" className="btn btn-primary" disabled={isCreating}>
-              {isCreating ? 'Criando...' : 'Criar Usuário'}
-            </button>
-          </div>
-        </div>
-      </div>
     </section>
+  );
+}
+
+// Uma pessoa só: todas as opções à vista, com o que cada uma significa
+function PorPessoa({ pessoa, outros, atual, mudou, mudar, copiarDe, editar }) {
+  return (
+    <>
+      <div className="perm-cabeca">
+        <span className="avatar">{pessoa.nome?.charAt(0).toUpperCase()}</span>
+        <h2>{pessoa.nome}</h2>
+        <button type="button" className="btn btn-secondary" onClick={() => editar(pessoa)}>Editar cadastro</button>
+        {outros.length > 0 && (
+          <select className="form-control" aria-label={`Deixar ${pessoa.nome} igual a outra pessoa`} value="" onChange={e => copiarDe(outros.find(o => o.id === e.target.value), pessoa)}>
+            <option value="" disabled>Deixar igual a…</option>
+            {outros.map(o => <option key={o.id} value={o.id}>{o.nome}</option>)}
+          </select>
+        )}
+      </div>
+      <div className="perm-duas">
+        {PARTES.map(parte => (
+          <div className="perm-cartao" key={parte.key}>
+            <h3>{parte.titulo}<small>{parte.sub}</small></h3>
+            {parte.areas.map(area => {
+              const nivel = atual(parte, pessoa, area);
+              return (
+                <div className={`perm-linha${mudou(parte, pessoa, area) ? ' perm-linha-mudou' : ''}`} key={area.key}>
+                  <div className="perm-linha-nome">{area.nome}<small>{area.opcoes[nivel].explica}</small></div>
+                  <div className="perm-opcoes" role="group" aria-label={`${parte.titulo}, ${area.nome}`}>
+                    {Object.entries(area.opcoes).map(([n, o]) => (
+                      <button type="button" key={n} title={o.explica} aria-pressed={n === nivel} className={n === nivel ? `perm-${n}` : ''} onClick={() => mudar(parte, pessoa, area, n)}>{o.rotulo}</button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+            <div className="perm-linha perm-linha-trava"><div className="perm-linha-nome">Só administrador<small>{parte.soAdmin.join(', ')}</small></div><span className="perm-fechado">Fechado</span></div>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }

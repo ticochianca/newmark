@@ -60,7 +60,7 @@ function parseDateBR(str) {
 }
 
 export async function POST(request) {
-  const negado = await exigirLogin(request);
+  const negado = await exigirLogin(request, { areas: ['emissoes'], nivel: 'alterar' });
   if (negado) return negado;
 
   try {

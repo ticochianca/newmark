@@ -11,14 +11,18 @@
 //        - mesmo pedido repetido → 200 { ja_vinculado: true }, sem regravar;
 //        - grava só os documentos na parcela e o vínculo no boleto; NÃO altera status/data de pagamento,
 //          NÃO emite NF nem boleto; registra quem pediu e quem confirmou em vinculos_documentos.
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, normalizar, nomeCliente } from '@/lib/agenteApi';
 import { avaliarVinculo } from '@/lib/vinculoDocumentos.mjs';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 const soDigitos = (s) => String(s || '').replace(/\D/g, '');
 
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora } = await acessoDaConsulta(request, 'cobrancas');
+  if (fora) return fora;
   const termo = normalizar(new URL(request.url).searchParams.get('q'));
   if (!termo) return Response.json({ error: 'informe ?q= com o cliente' }, { status: 400 });
 

@@ -5,7 +5,8 @@ import { supabase } from '@/lib/supabase';
 import { getPersonColor } from '@/lib/personColors';
 import { IconeImprimir, IconeMensagem } from '@/components/Icones';
 
-export default function ParcelasModule() {
+export default function ParcelasModule({ permissao = 'ver_tudo' }) {
+  const podeAlterar = permissao === 'alterar';
   const currentYear = new Date().getFullYear();
   const [anoSelecionado, setAnoSelecionado] = useState(currentYear);
   const [parcelasAgrupadas, setParcelasAgrupadas] = useState([]);
@@ -921,10 +922,10 @@ export default function ParcelasModule() {
                         </td>
                         <td style={{ padding: '12px 16px', textAlign: 'right', fontWeight: 600 }}>R$ {Number(p.valor).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</td>
                         <td style={{ padding: '12px 16px', textAlign: 'center' }}>
-                          <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
+                          {podeAlterar && <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
                             <button className="btn btn-primary" style={{ padding: '4px 8px', fontSize: '11px' }} onClick={() => openModal(p, 'pagar')}>Pagar</button>
                             <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '11px' }} onClick={() => openModal(p)}>Editar</button>
-                          </div>
+                          </div>}
                         </td>
                       </tr>
                     );
@@ -1241,12 +1242,12 @@ export default function ParcelasModule() {
                           <TagPix p={p} />
                         </td>
                         <td style={{ padding: '12px 16px', textAlign: 'center' }}>
-                          <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
+                          {podeAlterar && <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
                             {p.status !== 'Paga' && (
                               <button className="btn btn-primary" style={{ padding: '4px 8px', fontSize: '11px' }} onClick={() => openModal(p, 'pagar')}>Pagar</button>
                             )}
                             <button className="btn btn-secondary" style={{ padding: '4px 8px', fontSize: '11px' }} onClick={() => openModal(p)}>Editar</button>
-                          </div>
+                          </div>}
                         </td>
                       </tr>
                     );
@@ -1371,11 +1372,11 @@ export default function ParcelasModule() {
                                         borderRadius: '4px', 
                                         padding: '4px',
                                         opacity: 0.8,
-                                        cursor: 'pointer',
+                                        cursor: podeAlterar ? 'pointer' : 'default',
                                         position: 'relative',
                                         zIndex: 1
                                       }}
-                                      onClick={() => openModal(p)}
+                                      onClick={() => { if (podeAlterar) openModal(p); }}
                                     >
                                       <div style={{fontStyle: 'italic', color: color, fontSize: '12px'}}>
                                         <span style={{textDecoration: 'line-through'}}>{p.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
@@ -1404,16 +1405,16 @@ export default function ParcelasModule() {
                                       backgroundColor: style.bg,
                                       borderRadius: '4px',
                                       padding: '4px',
-                                      cursor: 'pointer',
+                                      cursor: podeAlterar ? 'pointer' : 'default',
                                       opacity: isCongelada ? 0.55 : 1,
                                       boxShadow: isCongelada ? 'none' : '0 1px 2px rgba(0,0,0,0.05)',
                                       position: 'relative',
                                       zIndex: hoveredParcela === p.id ? 10 : 1
                                     }}
-                                    onClick={() => openModal(p)}
+                                    onClick={() => { if (podeAlterar) openModal(p); }}
                                   >
                                     {/* Popover de Ações Rápidas */}
-                                    {hoveredParcela === p.id && (
+                                    {podeAlterar && hoveredParcela === p.id && (
                                       <div 
                                         style={{
                                           position: 'absolute',

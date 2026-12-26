@@ -7,7 +7,7 @@ import { carregarItensReceita } from '@/lib/analiseRecebimentosDados';
 export const maxDuration = 60;
 
 export async function GET(request) {
-  const negado = await exigirLogin(request);
+  const negado = await exigirLogin(request, { areas: ['recebimentos'] });
   if (negado) return negado;
   try {
     return Response.json(await carregarItensReceita(supabaseAdmin));

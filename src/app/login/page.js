@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useRouter } from 'next/navigation';
+import { destinoAposLogin } from '@/lib/linkDireto.mjs';
 
 export default function Login() {
   const [mode, setMode] = useState('login'); // 'login' | 'forgot'
@@ -22,9 +23,8 @@ export default function Login() {
     if (error) {
       setMessage({ type: 'error', text: 'E-mail ou senha incorretos.' });
     } else {
-      // Volta para a autorização do conector MCP, se o login veio de lá (só esse destino é aceito)
-      const next = new URLSearchParams(window.location.search).get('next') || '';
-      router.push(next.startsWith('/oauth/authorize?') ? next : '/');
+      // Volta para onde a pessoa estava indo (autorização do conector MCP ou link direto do painel)
+      router.push(destinoAposLogin(new URLSearchParams(window.location.search).get('next')));
     }
     setLoading(false);
   };

@@ -4,7 +4,8 @@ import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { getPersonColor } from '@/lib/personColors';
 
-export default function AlocacoesModule() {
+export default function AlocacoesModule({ permissao = 'ver_tudo' }) {
+  const podeAlterar = permissao === 'alterar';
   const currentYear = new Date().getFullYear();
   const [anoSelecionado, setAnoSelecionado] = useState(currentYear);
   const [alocacoesAgrupadas, setAlocacoesAgrupadas] = useState([]);
@@ -263,14 +264,14 @@ export default function AlocacoesModule() {
                         <strong style={{color: 'var(--secondary)', display: 'block'}}>{group.contrato?.clientes?.apelido || group.contrato?.clientes?.nome}</strong>
                         <span style={{fontSize: '12px', color: 'var(--text-muted)'}}>{group.contrato?.titulo}</span>
                       </div>
-                      <button
+                      {podeAlterar && <button
                         className="btn btn-primary"
                         style={{padding: '4px 7px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center'}}
                         onClick={() => openAllocModal(group.contrato)}
                         title="Gerenciar alocação"
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-                      </button>
+                      </button>}
                     </div>
                   </td>
                   {[1,2,3,4,5,6,7,8,9,10,11,12].map(month => {

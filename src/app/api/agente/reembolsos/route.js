@@ -15,12 +15,14 @@
 //         { id (reembolso) | comissao_id (comissão de captação por parcela) | contrato_id (comissão única do contrato),
 //           data_pagamento: "YYYY-MM-DD", confirmado_por, observacao?,
 //           conta_id? (o pagamento já lançado — liga e põe a conta em Reembolsos/Captação), ajustar_categoria?: false }
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, nomeCliente, normalizar, resolverPessoa, lerValor } from '@/lib/agenteApi';
 import { lerPedido, validarArquivo, salvarArquivo } from '@/lib/pedidoArquivo';
 import { carregarComissoes } from '@/lib/prospeccaoDados';
 import { candidatosPagamento, textoRelacao } from '@/lib/reembolsoPagamento.mjs';
 import { carregarVinculos, ligarPagamento } from '@/lib/reembolsoAcoes';
 import { hojeBrasil } from '@/lib/saldo.mjs';
+import { acessoDaConsulta, acessoTeco } from '@/lib/tecoAcesso';
 
 // Item (reembolso / comissão por parcela / comissão do contrato) no formato da busca de pagamentos
 async function itemPorIds(b) {
@@ -69,9 +71,12 @@ const br = (iso) => iso ? String(iso).slice(0, 10).split('-').reverse().join('/'
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora, pessoa: quem, admin, nivel } = await acessoDaConsulta(request, 'reembolsos');
+  if (fora) return fora;
 
   const sp = new URL(request.url).searchParams;
   if (sp.get('pagamentos')) {
+    if (!admin) return Response.json({ error: 'ver os pagamentos da conta é só para o administrador', acesso_negado: true }, { status: 403 });
     const item = await itemPorIds({ id: sp.get('id'), comissao_id: sp.get('comissao_id'), contrato_id: sp.get('contrato_id') });
     if (!item) return Response.json({ error: 'item não encontrado (informe id, comissao_id ou contrato_id)' }, { status: 404 });
     const cands = await buscarPagamentos(item);
@@ -80,7 +85,8 @@ export async function GET(request) {
       pagamentos: cands.map(x => ({ conta_id: x.conta.id, data: x.data, valor: Number(x.conta.valor_pago ?? x.conta.valor), favorecido: x.conta.favorecido, descricao: x.conta.descricao, relacao: x.relacao, relacao_texto: textoRelacao[x.relacao], ...(x.ja_ligada ? { ja_ligada: x.ja_ligada } : {}) })),
     });
   }
-  const pessoa = normalizar(sp.get('pessoa'));
+  const soProprio = nivel === 'ver_proprio';
+  const pessoa = normalizar(soProprio ? quem : sp.get('pessoa'));
   const status = sp.get('status') || 'Pendente';
 
   const rem = await supabaseAdmin.from('reembolsos').select('id, descricao, valor, status, usuario_nome, created_at, data_pagamento, observacao, documento_url');
@@ -114,7 +120,7 @@ export async function GET(request) {
       observacao: c.observacao,
     })),
   ]
-    .filter(i => !pessoa || normalizar(i.pessoa).includes(pessoa))
+    .filter(i => !pessoa || (soProprio ? i.pessoa === quem : normalizar(i.pessoa).includes(pessoa)))
     .filter(i => status === 'todos' || i.status === status)
     .sort((a, b) => String(a.solicitado_em || '').localeCompare(String(b.solicitado_em || '')));
 
@@ -123,6 +129,7 @@ export async function GET(request) {
 
   return Response.json({
     filtro_status: status,
+    ...(soProprio ? { aviso: `${quem} vê só os próprios reembolsos` } : {}),
     quantidade: itens.length,
     total: itens.reduce((s, i) => s + i.valor, 0),
     total_por_pessoa: porPessoa,
@@ -148,6 +155,8 @@ export async function POST(request) {
   const pessoa = resolverPessoa(profiles || [], b.pessoa);
   if (!pessoa) erros.push(`pessoa não encontrada ou ambígua: "${b.pessoa || ''}" (use o nome como está no painel)`);
   if (erros.length) return Response.json({ error: 'dados incompletos', erros }, { status: 400 });
+  const { negado: fora } = await acessoTeco(pessoa.nome, 'reembolsos');
+  if (fora) return fora;
 
   const descricao = (String(b.descricao || '').trim() || 'Reembolso de despesas') + (b.data_despesa ? ` (despesa de ${br(b.data_despesa)})` : '');
 

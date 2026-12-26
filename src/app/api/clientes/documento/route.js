@@ -8,7 +8,7 @@ import { extrairDadosDocumento, dadosReceita, clientePorCnpj } from '@/lib/clien
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 
 export async function POST(request) {
-  const negado = await exigirLogin(request);
+  const negado = await exigirLogin(request, { areas: ['clientes'], nivel: 'alterar' });
   if (negado) return negado;
   try {
     const form = await request.formData();

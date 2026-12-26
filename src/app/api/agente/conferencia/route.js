@@ -1,10 +1,14 @@
 // GET /api/agente/conferencia
 // Pendências de cadastro: o que está faltando ou inconsistente no painel.
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, hojeISO, alocacoesAtivas, nomeCliente } from '@/lib/agenteApi';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora } = await acessoDaConsulta(request, 'clientes');
+  if (fora) return fora;
 
   const hoje = hojeISO();
   const [cli, con, bolPend, pixPend] = await Promise.all([

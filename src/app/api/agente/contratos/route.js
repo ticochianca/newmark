@@ -4,7 +4,9 @@
 //  - congelados: contratos congelados, desde quando e previsão de retorno
 //  - etapas: contratos por etapas (projeto), com previsão de conclusão
 //  - sem_alocacao: contratos sem ninguém alocado hoje
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, hojeISO, alocacoesAtivas, nomeCliente, casaCliente, normalizar } from '@/lib/agenteApi';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 const mesesEntre = (desdeISO, ateISO) => {
   const a = new Date(desdeISO + 'T12:00:00Z');
@@ -15,6 +17,8 @@ const mesesEntre = (desdeISO, ateISO) => {
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora } = await acessoDaConsulta(request, 'clientes');
+  if (fora) return fora;
 
   const sp = new URL(request.url).searchParams;
   const filtro = sp.get('filtro') || 'todos';

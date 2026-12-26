@@ -2,16 +2,21 @@
 // Quanto cada pessoa tem alocado no mês (valor da parcela × % de alocação), por cliente/serviço.
 // Mesmo critério da tela de Alocações: parcelas agrupadas pelo mês de competência e alocação
 // ativa na data da competência.
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, hojeISO, competencia, dataCompetencia, alocacoesAtivas, nomeCliente, normalizar } from '@/lib/agenteApi';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora, pessoa: quem, nivel } = await acessoDaConsulta(request, 'alocacao');
+  if (fora) return fora;
 
   const sp = new URL(request.url).searchParams;
   const mes = sp.get('mes') || hojeISO().slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(mes)) return Response.json({ error: 'mes deve estar no formato YYYY-MM' }, { status: 400 });
-  const filtroPessoa = normalizar(sp.get('pessoa'));
+  const soProprio = nivel === 'ver_proprio';
+  const filtroPessoa = normalizar(soProprio ? quem : sp.get('pessoa'));
 
   // Competência = mês do vencimento ou o anterior → busca vencimentos de mes até mes+1
   const [a, m] = mes.split('-').map(Number);
@@ -56,13 +61,12 @@ export async function GET(request) {
   });
 
   const lista = Object.values(pessoas)
-    .filter(x => !filtroPessoa || normalizar(x.pessoa).includes(filtroPessoa))
+    .filter(x => !filtroPessoa || (soProprio ? x.pessoa === quem : normalizar(x.pessoa).includes(filtroPessoa)))
     .sort((x, y) => y.total - x.total);
 
   return Response.json({
     competencia: mes,
-    total_parcelas_do_mes: totalParcelas,
-    valor_sem_alocacao: semAlocacao,
+    ...(soProprio ? { aviso: `${quem} recebe só o próprio valor alocado` } : { total_parcelas_do_mes: totalParcelas, valor_sem_alocacao: semAlocacao }),
     parcelas_sem_alocacao: filtroPessoa ? undefined : parcelasSemAlocacao,
     pessoas: lista,
   });

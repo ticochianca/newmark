@@ -1,7 +1,9 @@
 // GET /api/agente/documentos?q=<cliente>&mes=YYYY-MM   (mes = mês de VENCIMENTO, padrão: mês atual)
 // GET /api/agente/documentos?q=<cliente>&competencia=YYYY-MM   (filtra pelo mês do serviço prestado)
 // Situação de NF, boleto e envio do e-mail de cobrança de cada parcela.
+// Todo GET leva ?para=<quem perguntou>; o que cada pessoa recebe é definido na tela Usuários (src/lib/tecoAcesso.js).
 import { supabaseAdmin, verificarChave, hojeISO, competencia, nomeCliente, casaCliente, normalizar } from '@/lib/agenteApi';
+import { acessoDaConsulta } from '@/lib/tecoAcesso';
 
 const fimDoMes = (ym) => {
   const [a, m] = ym.split('-').map(Number);
@@ -16,6 +18,8 @@ const somaMes = (ym, n) => {
 export async function GET(request) {
   const negado = verificarChave(request);
   if (negado) return negado;
+  const { negado: fora } = await acessoDaConsulta(request, 'cobrancas');
+  if (fora) return fora;
 
   const sp = new URL(request.url).searchParams;
   const termo = normalizar(sp.get('q'));

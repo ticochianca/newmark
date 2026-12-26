@@ -5,7 +5,8 @@ import { supabase } from '@/lib/supabase';
 import AprovacaoContratos from '@/components/AprovacaoContratos';
 import { gerarParcelas, cobraNoMesmoMes } from '@/lib/contratoParcelas';
 
-export default function ContratosModule() {
+export default function ContratosModule({ permissao = 'ver_tudo' }) {
+  const podeAlterar = permissao === 'alterar';
   const [contratos, setContratos] = useState([]);
   const [clientes, setClientes] = useState([]);
   const [usuarios, setUsuarios] = useState([]);
@@ -647,7 +648,7 @@ export default function ContratosModule() {
 
   return (
     <section className="content-area active">
-      <AprovacaoContratos onMudou={fetchData} />
+      {podeAlterar && <AprovacaoContratos onMudou={fetchData} />}
       <div className="toolbar">
         <input type="search" className="form-control" placeholder="Buscar por cliente ou serviço…" aria-label="Buscar contratos" value={busca} onChange={e => setBusca(e.target.value)} style={{ width: '300px' }} />
         <span className="spacer" />
@@ -721,7 +722,7 @@ export default function ContratosModule() {
                       : alocados.map(a => <div key={a.id}>{a.profiles?.nome} <span className="sub-text">{a.percentual}%</span></div>)}
                   </td>
                   <td>
-                    <div style={{ display: 'flex', gap: '2px', justifyContent: 'flex-end' }}>
+                    {podeAlterar && <div style={{ display: 'flex', gap: '2px', justifyContent: 'flex-end' }}>
                       <button type="button" className="icon-btn" onClick={() => openEditModal(c)} aria-label={`Editar contrato ${c.titulo} de ${nome}`} title="Editar contrato">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/></svg>
                       </button>
@@ -739,7 +740,7 @@ export default function ContratosModule() {
                       <button type="button" className="icon-btn danger" onClick={() => handleDeleteContrato(c.id)} aria-label={`Excluir contrato de ${nome}`} title="Excluir contrato">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
                       </button>
-                    </div>
+                    </div>}
                   </td>
                 </tr>
                   );

@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { exigirLogin } from '@/lib/authApi';
 
 export async function POST(request) {
-  const negado = await exigirLogin(request);
+  const negado = await exigirLogin(request, { areas: ['emissoes'], nivel: 'alterar' });
   if (negado) return negado;
 
   const resend = new Resend(process.env.RESEND_API_KEY);

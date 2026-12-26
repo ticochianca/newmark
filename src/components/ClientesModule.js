@@ -5,7 +5,8 @@ import { supabase } from '@/lib/supabase';
 import { apiFetch } from '@/lib/apiFetch';
 import { IconeLapis, IconeMais } from '@/components/Icones';
 
-export default function ClientesModule() {
+export default function ClientesModule({ permissao = 'ver_tudo' }) {
+  const podeAlterar = permissao === 'alterar';
   const [clientes, setClientes] = useState([]);
   const [busca, setBusca] = useState('');
   const [filtroStatus, setFiltroStatus] = useState('');
@@ -209,7 +210,7 @@ export default function ClientesModule() {
           <option value="Inativo">Inativos</option>
         </select>
         <span className="spacer" />
-        <button className="btn btn-primary" onClick={openNewModal}><IconeMais />Novo cliente</button>
+        {podeAlterar && <button className="btn btn-primary" onClick={openNewModal}><IconeMais />Novo cliente</button>}
       </div>
 
       <div className="table-container">
@@ -259,9 +260,9 @@ export default function ClientesModule() {
                   </span>
                 </td>
                 <td style={{ textAlign: 'right' }}>
-                  <button type="button" className="icon-btn" aria-label={`Editar ${cliente.apelido || cliente.nome}`} title="Editar cliente" onClick={() => openEditModal(cliente)}>
+                  {podeAlterar && <button type="button" className="icon-btn" aria-label={`Editar ${cliente.apelido || cliente.nome}`} title="Editar cliente" onClick={() => openEditModal(cliente)}>
                     <IconeLapis />
-                  </button>
+                  </button>}
                 </td>
               </tr>
             ))}

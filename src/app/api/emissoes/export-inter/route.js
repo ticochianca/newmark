@@ -21,7 +21,7 @@ function getMesPrestacao(p) {
 }
 
 export async function POST(req) {
-  const negado = await exigirLogin(req);
+  const negado = await exigirLogin(req, { areas: ['emissoes'], nivel: 'alterar' });
   if (negado) return negado;
 
   try {

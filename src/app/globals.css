@@ -1466,7 +1466,7 @@ button.arh-ex-pessoa { cursor: pointer; } button.arh-ex-pessoa:hover { backgroun
 .reg-detalhe > header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 14px; }
 .reg-detalhe h2 { font-size: 20px; font-weight: 800; color: var(--secondary); }
 .reg-meta { color: var(--text-muted); font-size: 13px; margin-top: 3px; }
-.reg-acoes { display: flex; gap: 8px; }
+.reg-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
 .reg-texto, .reg-bloco > ul { max-width: 72ch; font-size: 15px; line-height: 1.6; }
 .reg-texto > * + * { margin-top: 10px; }
 .reg-texto h3 { font-size: 17px; color: var(--secondary); margin-top: 20px; }
@@ -1531,4 +1531,66 @@ button.arh-ex-pessoa { cursor: pointer; } button.arh-ex-pessoa:hover { backgroun
   .reg-passo-info { grid-column: 2; text-align: left; }
   .reg-passo-form { grid-template-columns: minmax(0, 1fr) auto; }
   .reg-passo-form input:first-child { grid-column: 1 / -1; }
+}
+
+/* ── Usuários: quadro de permissões ─────────────────────────────────────── */
+.perm-sem_acesso { background-color: #eef1f3; color: #55646f; }
+.perm-ver_proprio { background-color: var(--warning-bg); color: var(--warning); }
+.perm-ver_tudo { background-color: var(--info-bg); color: #1a5f99; }
+.perm-alterar { background-color: var(--success-bg); color: #19684a; }
+.perm-legenda { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 12px; font-size: 12.5px; color: var(--text-muted); }
+.perm-legenda span { display: inline-flex; align-items: center; gap: 6px; }
+.perm-cor { width: 14px; height: 14px; border-radius: 4px; border: 1px solid currentColor; }
+.perm-aviso { background-color: var(--success-bg); color: var(--success); padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 13px; }
+.perm-quadro { overflow-x: auto; }
+.perm-tabela { width: 100%; }
+.perm-tabela th, .perm-tabela td { padding: 6px 10px; text-transform: none; letter-spacing: 0; }
+.perm-tabela td { min-width: 138px; }
+.perm-tabela .perm-area { position: sticky; left: 0; z-index: 1; min-width: 230px; text-align: left; background-color: var(--bg-panel); color: var(--text-main); font-size: 13.5px; font-weight: 700; border-right: 1px solid var(--border); white-space: normal; }
+.perm-tabela small, .perm-linha small, .perm-cartao h3 small { display: block; font-size: 12px; font-weight: 500; color: var(--text-muted); line-height: 1.35; }
+.perm-pessoa { display: flex; align-items: center; gap: 8px; text-align: left; }
+.perm-pessoa strong { display: block; font-size: 14px; color: var(--secondary); }
+.perm-pessoa .avatar { width: 30px; height: 30px; font-size: 13px; flex-shrink: 0; }
+.perm-parte th { background-color: var(--secondary) !important; color: #fff; font-size: 14px; font-weight: 800; text-align: left; padding: 9px 10px !important; }
+.perm-parte small { display: inline; margin-left: 10px; color: #cfdde5; }
+.perm-grupo th { background-color: var(--bg-subtle) !important; color: var(--text-muted); font-size: 12px; font-weight: 700; text-align: left; }
+.perm-parte th > span, .perm-grupo th > span { position: sticky; left: 10px; }
+.perm-select { width: 100%; min-width: 120px; min-height: 34px; padding: 5px 8px; border: 1px solid transparent; border-radius: 7px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.perm-select:hover { border-color: currentColor; }
+.perm-select:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.perm-select option { background-color: #fff; color: var(--text-main); font-weight: 500; }
+.perm-mudou { border: 2px solid var(--signal); }
+.perm-fixo, .perm-fechado { display: inline-block; padding: 5px 9px; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.perm-trava th, .perm-trava td { background-color: var(--bg-subtle) !important; }
+.perm-bloqueados { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; font-size: 13px; color: var(--text-muted); }
+.perm-barra { position: sticky; bottom: 12px; z-index: 20; display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 12px 16px; background-color: var(--bg-panel); border: 1px solid var(--signal); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 40, 60, 0.18); font-size: 13px; }
+.perm-barra > div { flex: 1; min-width: 0; }
+.perm-barra ul { list-style: none; margin: 4px 0 0; padding: 0; max-height: 84px; overflow-y: auto; color: var(--text-muted); }
+.perm-barra b { color: var(--text-main); }
+.perm-cabeca { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.perm-cabeca h2 { font-size: 18px; color: var(--secondary); margin-right: auto; }
+.perm-cabeca .form-control { width: auto; }
+.perm-duas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 16px; align-items: start; }
+.perm-cartao { background-color: var(--bg-panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.perm-cartao h3 { padding: 12px 16px; font-size: 15px; color: var(--secondary); background-color: var(--navy-soft); }
+.perm-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; border-top: 1px solid var(--border); }
+.perm-linha-mudou { box-shadow: inset 4px 0 0 var(--signal); }
+.perm-linha-trava { background-color: var(--bg-subtle); }
+.perm-linha-nome { flex: 1 1 150px; font-size: 14px; font-weight: 700; }
+.perm-opcoes { display: flex; flex-wrap: wrap; gap: 4px; }
+.perm-opcoes button { min-height: 32px; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: 7px; background-color: var(--bg-panel); font: inherit; font-size: 12.5px; font-weight: 600; color: var(--text-muted); cursor: pointer; }
+.perm-opcoes button[aria-pressed="true"] { border-color: currentColor; font-weight: 800; }
+.perm-opcoes button.perm-sem_acesso { background-color: #eef1f3; color: #55646f; }
+.perm-opcoes button.perm-ver_proprio { background-color: var(--warning-bg); color: var(--warning); }
+.perm-opcoes button.perm-ver_tudo { background-color: var(--info-bg); color: #1a5f99; }
+.perm-opcoes button.perm-alterar { background-color: var(--success-bg); color: #19684a; }
+@media (max-width: 768px) {
+  .perm-tabela .perm-area { min-width: 128px; max-width: 128px; }
+  .perm-tabela .perm-area small { display: none; }
+  .perm-tabela .perm-parte small { display: block; margin-left: 0; }
+  .perm-trava .perm-area small { display: block !important; }
+  .perm-barra { flex-wrap: wrap; bottom: 8px; }
+  .perm-barra > div { flex: 1 1 100%; }
+  .perm-opcoes button { min-height: 40px; }
+  .content-area > .toolbar .seg { flex-wrap: wrap; }
 }
