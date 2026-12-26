@@ -102,3 +102,20 @@ test('saída no meio do trimestre: impacto no período incompleto e no completo;
   assert.deepEqual(linha.map(l => l.atual.total), [3000, 4200, 3800, 1800]);
   for (const l of linha.slice(1)) assert.equal(Math.round((l.anterior.total + l.ponte.reduce((t, x) => t + x.valor, 0)) * 100) / 100, l.atual.total);
 });
+
+test('matriz: clientes × períodos, totais, atrasos e marcas de entrada/saída', async () => {
+  const { matrizClientes } = await import('../src/lib/analiseRecebimentos.mjs');
+  const F = contrato('f', 'Fox', 'partido_fixo', [at('Renata', 100)]);
+  const H = contrato('h', 'Hotel', 'partido_fixo', [at('Erika', 100)]);
+  const ps = [];
+  ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'].forEach((m, i) => ps.push(parc(300 + i, F, `${m}-10`, 1000)));
+  ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12', '2027-01'].forEach((m, i) => ps.push(parc(400 + i, H, `${m}-10`, 500, m >= '2026-11' ? 'Pendente' : 'Paga')));
+  const its = itensReceita({ parcelas: ps });
+  const mz = matrizClientes(its, { periodos: ['2026-T3', '2026-T4'], agrupar: 'trimestre', hoje: '2026-12-26' });
+  assert.deepEqual(mz.total, { '2026-T3': 4000, '2026-T4': 3500 });
+  const fox = mz.fixo.clientes.find(c => c.cliente === 'Fox'), hotel = mz.fixo.clientes.find(c => c.cliente === 'Hotel');
+  assert.deepEqual(fox.valores, { '2026-T3': 3000, '2026-T4': 2000 });
+  assert.equal(fox.marcas['2026-T4'].saida.parcial, true);          // último mês nov/26
+  assert.equal(hotel.marcas['2026-T3'].entrada.parcial, true);      // entrou em ago/26
+  assert.equal(mz.fixo.atrasos['2026-T4'], 1000);                   // nov e dez de Hotel vencidos e em aberto
+});

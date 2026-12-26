@@ -341,3 +341,81 @@ export function linhaDoTempo(itens, { periodos, regime = 'competencia', agrupar 
     return { periodo: p, comparado, atual: a.atual, anterior: a.anterior, diferenca: a.diferenca, ponte: a.ponte, novos: a.clientes.novos, saidas: a.clientes.saidas, primeiro: i === 0, inadimplente: a.inadimplencia ? arred(a.inadimplencia.fixo + a.inadimplencia.extra) : null };
   });
 }
+
+// Matriz para a linha do tempo: linhas = clientes (agrupados em fixo e extra), colunas = períodos.
+// Atrasos (informativo, não soma no total): no caixa, o que venceu no período e não entrou nele; na competência, o
+// faturado no período que já venceu e segue em aberto hoje.
+// Entrada/saída de cliente de fixo (pelos meses de competência): marcada no período em que aconteceu, com `parcial`
+// quando foi no meio dele. Cliente que segue com parcelas lançadas para frente não é saída.
+// → { periodos, total: {p}, fixo: { total, atrasos, clientes: [...] }, extra: { ... } }
+// Antes de jan/2025 o painel não tem os recebimentos completos (2025 foi montado do extrato): cliente que já aparece
+// no primeiro mês não é marcado como entrada.
+export const INICIO_DADOS = '2025-01';
+export function matrizClientes(itens, { periodos, regime = 'competencia', agrupar = 'mes', hoje, pessoa = null }) {
+  const vs = Object.fromEntries(periodos.map(p => [p, valoresDoPeriodo(itens, p, { regime, agrupar, hoje })]));
+  const contagemNomes = {};
+  for (const it of itens) { const k = chaveCliente(it); (contagemNomes[k] ||= {})[it.cliente] = (contagemNomes[k][it.cliente] || 0) + 1; }
+  const nomeDe = (k) => Object.entries(contagemNomes[k] || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  const ultimoMesDados = itens.reduce((m, it) => (it.comp.slice(0, 7) > m ? it.comp.slice(0, 7) : m), '');
+  const meses = {};
+  for (const it of itens) if (it.tipo === 'fixo') { const m = (meses[chaveCliente(it)] ||= {}); const k = it.comp.slice(0, 7); m[k] = (m[k] || 0) + it.valor; }
+  const proxMes = (m) => { const [a, b] = m.split('-').map(Number); return b === 12 ? `${a + 1}-01` : `${a}-${String(b + 1).padStart(2, '0')}`; };
+  const marcas = (k) => {
+    const ms = Object.keys(meses[k] || {}).filter(m => meses[k][m] > ZERO).sort();
+    const out = {};
+    ms.forEach((m, i) => {
+      const p = periodoDe(`${m}-01`, agrupar);
+      if ((i === 0 && m > INICIO_DADOS) || (i > 0 && ms[i - 1] !== periodoAnteriorMes(m))) (out[p] ||= {}).entrada = { mes: m, rotulo: rotuloPeriodo(m), parcial: m > inicioPeriodo(p).slice(0, 7), voltou: i > 0 };
+      if ((i === ms.length - 1 || ms[i + 1] !== proxMes(m)) && m < ultimoMesDados) (out[p] ||= {}).saida = { mes: m, rotulo: rotuloPeriodo(m), parcial: m < fimPeriodo(p).slice(0, 7) };
+    });
+    return out;
+  };
+  // Entrada/saída são do contrato (competência). No caixa o dinheiro pode cair noutro período (atraso): a marca vai
+  // para o período mais próximo em que o cliente tem valor na tabela (entrada para frente, saída para trás).
+  const marcasNaTabela = (todas, valores) => {
+    const out = {};
+    const por = (p, campo, passo) => {
+      let i = periodos.indexOf(p);
+      if (regime === 'caixa') while (i >= 0 && i < periodos.length && !(valores[periodos[i]] > ZERO)) i += passo;
+      if (i < 0 || i >= periodos.length) return;
+      const ev = todas[p][campo];
+      (out[periodos[i]] ||= {})[campo] = periodos[i] === p ? ev : { ...ev, parcial: false };
+    };
+    for (const p of Object.keys(todas)) {
+      if (!periodos.includes(p)) continue;
+      if (todas[p].entrada) por(p, 'entrada', 1);
+      if (todas[p].saida) por(p, 'saida', -1);
+    }
+    return out;
+  };
+  const grupo = (tipo) => {
+    const cli = {};
+    for (const p of periodos) {
+      for (const it of vs[p].base) {
+        if (it.tipo !== tipo) continue;
+        const w = pesoDe(it, pessoa);
+        if (w <= 0) continue;
+        const k = chaveCliente(it);
+        const c = (cli[k] ||= { chave: k, cliente: nomeDe(k) || it.cliente, valores: {}, total: 0, contratos: new Set(), ultimo: null });
+        c.valores[p] = arred((c.valores[p] || 0) + it.valor * w);
+        c.total += it.valor * w;
+        c.contratos.add(it.contrato);
+        if (!c.ultimo || it.comp > c.ultimo.comp) c.ultimo = it;
+      }
+    }
+    const clientes = Object.values(cli).filter(c => c.total > ZERO).map(c => ({
+      chave: c.chave, cliente: c.cliente, valores: c.valores, total: arred(c.total), contratos: [...c.contratos],
+      aloc: c.ultimo ? c.ultimo.aloc.map(a => ({ pessoa: a.pessoa, pct: a.pct })) : [],
+      marcas: tipo === 'fixo' ? marcasNaTabela(marcas(c.chave), c.valores) : {},
+    })).sort((a, b) => b.total - a.total || a.cliente.localeCompare(b.cliente));
+    const total = Object.fromEntries(periodos.map(p => [p, somaPeso(vs[p].base, pessoa, it => it.tipo === tipo)]));
+    const atrasos = Object.fromEntries(periodos.map(p => {
+      const lista = regime === 'caixa' ? vs[p].inad : vs[p].base.filter(it => !it.pago && it.aberto && it.venc && it.venc <= hoje);
+      return [p, somaPeso(lista, pessoa, it => it.tipo === tipo)];
+    }));
+    return { total, atrasos, clientes };
+  };
+  const fixo = grupo('fixo'), extra = grupo('extra');
+  return { periodos, total: Object.fromEntries(periodos.map(p => [p, arred(fixo.total[p] + extra.total[p])])), fixo, extra };
+}
+function periodoAnteriorMes(m) { const [a, b] = m.split('-').map(Number); return b === 1 ? `${a - 1}-12` : `${a}-${String(b - 1).padStart(2, '0')}`; }

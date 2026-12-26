@@ -1418,3 +1418,28 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .ar-evento { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 99px; margin-right: 6px; white-space: nowrap; }
 .ar-evento.novos { background: var(--success-bg); color: var(--success); }
 .ar-evento.saidas { background: var(--danger-bg); color: var(--danger); }
+.ar-mz-wrap { overflow: auto; max-height: 75vh; border: 1px solid var(--border); border-radius: 8px; }
+.ar-mz { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; }
+.ar-mz th, .ar-mz td { padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; background: var(--bg-panel); }
+.ar-mz thead th { position: sticky; top: 0; z-index: 2; background: var(--bg-subtle); font-size: 12px; color: var(--text-muted); font-weight: 700; border-bottom: 1px solid var(--border-strong); }
+.ar-mz tbody th { position: sticky; left: 0; z-index: 1; text-align: left; font-weight: 600; min-width: 220px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--border); }
+.ar-mz thead th:first-child { left: 0; z-index: 3; text-align: left; }
+.ar-mz td.dre-num, .ar-mz th.dre-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ar-mz-per { background: none; border: 0; padding: 0; font: inherit; color: var(--primary); font-weight: 800; cursor: pointer; text-decoration: underline dotted; }
+.ar-mz-total th, .ar-mz-total td { background: var(--navy-soft); color: var(--secondary); font-weight: 800; font-size: 14px; border-bottom: 2px solid var(--border-strong); }
+.ar-mz-grupo th, .ar-mz-grupo td { background: var(--bg-subtle); font-weight: 800; color: var(--text-main); }
+.ar-mz-toggle { background: none; border: 0; padding: 0; font: inherit; font-weight: 800; color: inherit; cursor: pointer; }
+.ar-mz-toggle small { font-weight: 500; color: var(--text-muted); }
+.ar-mz-cli th { padding-left: 26px; }
+.ar-mz-rot { display: flex; align-items: center; gap: 8px; }
+.ar-mz-nome { overflow: hidden; text-overflow: ellipsis; }
+.ar-mz-cli .ar-tag { font-size: 11px; padding: 0 6px; }
+.ar-mz-cli td.ent { background: color-mix(in srgb, var(--success) 9%, var(--bg-panel)); }
+.ar-mz-cli td.sai { background: color-mix(in srgb, var(--danger) 9%, var(--bg-panel)); }
+.ar-mz-marca { font-size: 10px; margin: 0 4px; }
+.ar-mz-marca.ent { color: var(--success); }
+.ar-mz-marca.sai { color: var(--danger); }
+.ar-mz-vazio { color: var(--border-strong); }
+.ar-mz-atraso th, .ar-mz-atraso td { color: var(--danger); font-style: normal; background: var(--bg-panel); }
+.ar-mz-atraso th { padding-left: 26px; font-weight: 700; }
+.ar-mz-atraso small { color: var(--text-muted); font-weight: 500; margin-left: 6px; }
