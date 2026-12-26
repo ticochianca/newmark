@@ -17,6 +17,9 @@ const cor = (n) => (n === SEM_ATENDENTE ? 'var(--border-strong)' : getPersonColo
 const soma = (l) => l.reduce((t, x) => t + x.valor, 0);
 const lista = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}`);
 
+// mês de previsão num intervalo que já começou: a barra fica mais clara
+const previsto = (h, m) => m > h.mesHoje && h.meses[0] <= h.mesHoje;
+
 // Como cada mudança aparece: classe (cor), ícone e texto
 function descrever(e) {
   // `com` vem do maior para o menor: se o grosso era sem atendente, não é troca entre pessoas
@@ -108,7 +111,7 @@ function Trilha({ h, t, dados, dadosPessoas, regime, teto, grupos, onPessoa, onM
         const atraso = caixa ? dados[i].inadimplente : 0;
         const dica = `${rotuloPeriodo(m)}\n${caixa ? 'Fixo recebido' : 'Fixo'}: ${reais(v)}${total ? ps.map(x => `\n  ${nomeCurto(x.p)}: ${reais(x.v)}`).join('') : ''}\nExtras: ${reais(dados[i].extra)}${atraso > 0.5 ? `\nVenceu e não entrou no mês: ${reais(atraso)}` : ''}\nClique para ver os clientes do mês`;
         return (
-          <button key={m} type="button" className={`arh-col ${m > h.fim ? 'prev' : ''}`} style={{ gridColumn: i + 2 }} title={dica} aria-label={dica} onClick={() => onMes(m)}>
+          <button key={m} type="button" className={`arh-col ${previsto(h, m) ? 'prev' : ''}`} style={{ gridColumn: i + 2 }} title={dica} aria-label={dica} onClick={() => onMes(m)}>
             <span className="arh-rotv">{v > 0.5 ? mil(v) : ''}</span>
             {atraso > 0.5 && <i className="arh-atraso" style={{ height: `${(atraso / teto) * 100}%` }} />}
             {ps.slice().reverse().map(x => <i key={x.p || 't'} style={{ height: `${(x.v / teto) * 100}%`, background: x.p ? cor(x.p) : 'var(--secondary)' }} />)}
@@ -217,6 +220,7 @@ function BalancaExtras({ ex, ano }) {
 function Extras({ ex, h, regime, ano, grupos, umAno, pessoa, hoje, onPessoa, onMes }) {
   const caixa = regime === 'caixa';
   const teto = Math.max(1, ...ex.meses.map(m => m.total + (caixa ? m.inad : 0))) * 1.02;
+  const corridos = ex.meses.filter(m => !previsto(h, m.mes));
   const semAtendente = ex.pessoas.find(p => p.pessoa === SEM_ATENDENTE)?.valor || 0;
   if (!ex.total && !ex.antes) return <div className="ar-cartao"><div className="ar-cartao-tit">Extras</div><p className="ar-mudo">Nenhum extra em {ano}{pessoa ? ` na carteira de ${nomeCurto(pessoa)}` : ''}.</p></div>;
   return (
@@ -243,14 +247,14 @@ function Extras({ ex, h, regime, ano, grupos, umAno, pessoa, hoje, onPessoa, onM
           <section className="arh-trilha" style={{ '--cor': 'var(--signal)' }} aria-label="Extras por mês">
             <div className="arh-lateral" style={{ gridRow: '1 / span 2' }}>
               <span className="arh-nome">Extras</span>
-              <div className="arh-depara">{mil(ex.total / Math.max(1, h.meses.filter(m => m <= h.fim).length))} <small>mil/mês em média</small></div>
+              <div className="arh-depara">{mil(corridos.reduce((t, m) => t + m.total, 0) / Math.max(1, corridos.length))} <small>mil/mês em média</small></div>
               {caixa && ex.meses.some(m => m.inad > 0.5) && <div className="ar-mudo"><i className="ar-sw inad" /> venceu e não entrou</div>}
             </div>
             {ex.meses.map((m, i) => {
               const ps = ex.pessoas.map(p => ({ p: p.pessoa, v: m.porPessoa[p.pessoa] || 0 })).filter(x => x.v > 0.5);
               const dica = `Extras em ${rotuloPeriodo(m.mes)}: ${reais(m.total)}${m.itens.map(x => `\n  ${x.cliente}: ${reais(x.valor)}`).join('')}${caixa && m.inad > 0.5 ? `\nVenceu e não entrou no mês: ${reais(m.inad)}` : ''}\nClique para ver os clientes do mês`;
               return (
-                <button key={m.mes} type="button" className={`arh-col ${m.mes > h.fim ? 'prev' : ''}`} style={{ gridColumn: i + 2 }} title={dica} aria-label={dica} onClick={() => onMes(m.mes)}>
+                <button key={m.mes} type="button" className={`arh-col ${previsto(h, m.mes) ? 'prev' : ''}`} style={{ gridColumn: i + 2 }} title={dica} aria-label={dica} onClick={() => onMes(m.mes)}>
                   <span className="arh-rotv">{m.total > 0.5 ? mil(m.total) : ''}</span>
                   {caixa && m.inad > 0.5 && <i className="arh-atraso" style={{ height: `${(m.inad / teto) * 100}%` }} />}
                   {ps.slice().reverse().map(x => <i key={x.p} style={{ height: `${(x.v / teto) * 100}%`, background: cor(x.p) }} />)}
@@ -289,7 +293,7 @@ function Extras({ ex, h, regime, ano, grupos, umAno, pessoa, hoje, onPessoa, onM
 export default function AnaliseHistoria({ itens, regime, de, ate, hoje, pessoa, onPessoa, onMes }) {
   const h = useMemo(() => historia(itens, { de, ate, hoje }), [itens, de, ate, hoje]);
   const umAno = h.meses.length <= 12;
-  const ano = umAno ? de.slice(0, 4) : `${de.slice(0, 4)} e ${ate.slice(0, 4)}`;
+  const ano = lista([...new Set(h.meses.map(m => m.slice(0, 4)))]);
   const trilhas = useMemo(() => h.trilhas.map(t => ({ t, dados: serie(itens, { periodos: h.meses, regime, agrupar: 'mes', hoje, pessoa: t.pessoa }) }))
     .filter(({ t, dados }) => !t.pessoa || dados.some(x => x.fixo > 0.5 || (t.pessoa !== SEM_ATENDENTE && x.extra > 0.5))), [h, itens, regime, hoje]);
   const ex = useMemo(() => extrasDoPeriodo(itens, { de, ate, hoje, regime, pessoa, comparar: umAno }), [itens, de, ate, hoje, regime, pessoa, umAno]);
@@ -303,7 +307,7 @@ export default function AnaliseHistoria({ itens, regime, de, ate, hoje, pessoa, 
     for (const it of itens) if (!it.pago && it.aberto && it.venc && it.venc <= hoje && it.venc.slice(0, 7) >= de && it.venc.slice(0, 7) <= ate) o[it.tipo] += it.valor * pesoDe(it, pessoa);
     return o;
   }, [itens, hoje, de, ate, pessoa]);
-  // um ano: mudanças mês a mês; dois anos: juntas por trimestre (para os nomes caberem)
+  // um ano: mudanças mês a mês; mais de um: juntas por trimestre (para os nomes caberem)
   const grupos = useMemo(() => {
     const out = [];
     h.meses.forEach((m, i) => { const id = umAno ? m : periodoDe(`${m}-01`, 'trimestre'); const u = out[out.length - 1]; if (u?.id === id) u.meses.push(m); else out.push({ id, ini: i, meses: [m] }); });

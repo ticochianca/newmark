@@ -1399,7 +1399,7 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .arh-legenda { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .arh-rolagem { overflow-x: auto; }
 .arh-trilhas { min-width: calc(196px + var(--n) * 76px); }
-.arh-trilhas.dois { min-width: calc(196px + var(--n) * 38px); }
+.arh-trilhas.dois { min-width: calc(196px + var(--n) * 43px); }
 .arh-meses, .arh-trilha { display: grid; grid-template-columns: 196px repeat(var(--n), minmax(0, 1fr)); }
 .arh-meses { font-size: 12px; font-weight: 700; color: var(--text-muted); text-align: center; padding: 4px 0; border-bottom: 1px solid var(--border-strong); }
 .arh-trilhas.dois .arh-meses { font-size: 11px; }

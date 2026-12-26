@@ -432,6 +432,10 @@ function periodoAnteriorMes(m) { const [a, b] = m.split('-').map(Number); return
 const mesSeguinte = (m) => { const [a, b] = m.split('-').map(Number); return b === 12 ? `${a + 1}-01` : `${a}-${String(b + 1).padStart(2, '0')}`; };
 export function mesesEntre(de, ate) { const out = []; for (let m = de; m <= ate; m = mesSeguinte(m)) out.push(m); return out; }
 
+// Até que mês vão os totais: o mês atual, ou o fim do intervalo se ele já acabou, ainda não começou ou inclui um ano
+// que ainda vai começar (aí a previsão entra na conta).
+const fimDosTotais = (de, ate, mesHoje) => (de > mesHoje || ate < mesHoje || ate.slice(0, 4) > mesHoje.slice(0, 4) ? ate : mesHoje);
+
 function niveisFixo(itens, meses) {
   const cli = {};
   for (const it of itens) {
@@ -490,7 +494,7 @@ export function historia(itens, { de, ate, hoje }) {
   const antesDe = periodoAnterior(de);
   const base = de <= INICIO_DADOS ? de : antesDe;
   const mesHoje = hoje.slice(0, 7);
-  const fim = de > mesHoje || ate < mesHoje ? ate : mesHoje;
+  const fim = fimDosTotais(de, ate, mesHoje);
   const meses = mesesEntre(de, ate);
   const todos = mesesEntre(base, ate);
   const clientes = niveisFixo(itens, todos);
@@ -504,7 +508,7 @@ export function historia(itens, { de, ate, hoje }) {
       const doCliente = eventos.filter(e => e.chave === s.chave && e.mes <= fim);
       const mesmos = doCliente.filter(e => e.tipo === s.tipo);
       const es = mesmos.length ? mesmos : doCliente;
-      return { ...s, meses: [...new Set(es.map(e => e.mes))], futuro: fim > mesHoje };
+      return { ...s, meses: [...new Set(es.map(e => e.mes))], futuro: (es.length ? es[es.length - 1].mes : fim) > mesHoje };
     }).sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor));
     const passagem = clientes.filter(c => !(c.valor[base] > ZERO) && !(c.valor[fim] > ZERO))
       .map(c => ({ cliente: c.cliente, meses: todos.filter(m => m <= fim && c.valor[m] * (pessoa ? c.parte[m][pessoa] || 0 : 1) > ZERO) })).filter(c => c.meses.length);
@@ -514,7 +518,7 @@ export function historia(itens, { de, ate, hoje }) {
       ...(pessoa ? {} : { porPessoa: Object.fromEntries(pessoas.map(p => [p, Object.fromEntries(meses.map(m => [m, doMes(m, p)]))])) }),
     };
   };
-  return { base, fim, meses, pessoas, trilhas: [null, ...pessoas].map(trilha) };
+  return { base, fim, mesHoje, meses, pessoas, trilhas: [null, ...pessoas].map(trilha) };
 }
 
 // Nome para mostrar de quem não está cadastrado: sem CAIXA ALTA e sem Ltda/ME/S.A.
@@ -532,10 +536,10 @@ const emDobro = (it) => /pago em dobro/i.test(it.contrato);
 // ── Extras: quem trouxe, mês a mês, e contra os mesmos meses do ano anterior ─
 // → { total, antes (null se não der para comparar), dobro (parte que é pagamento em dobro), meses: [{ mes, total, inad,
 //     porPessoa, itens }], clientes: [{ cliente, valor, antes, meses, servicos }], pessoas: [{ pessoa, valor, antes }] }
-// Totais até `fim` (mês atual, ou o fim do intervalo se ele já acabou ou ainda não começou).
+// Totais até `fim` (ver fimDosTotais).
 export function extrasDoPeriodo(itens, { de, ate, hoje, regime = 'competencia', pessoa = null, comparar = true }) {
   const mesHoje = hoje.slice(0, 7);
-  const fim = de > mesHoje || ate < mesHoje ? ate : mesHoje;
+  const fim = fimDosTotais(de, ate, mesHoje);
   const extras = itens.filter(it => it.tipo === 'extra' && pesoDe(it, pessoa) > 0);
   const clientes = {}, pessoas = {};
   const somar = (lista, campo, mes) => {

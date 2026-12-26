@@ -4,7 +4,7 @@
 // recebido (caixa). Regras em src/lib/analiseRecebimentos.mjs.
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { apiFetch } from '@/lib/apiFetch';
-import { serie, matrizClientes, pessoasDosItens, pesoDe, SEM_ATENDENTE } from '@/lib/analiseRecebimentos.mjs';
+import { serie, matrizClientes, pessoasDosItens, pesoDe, INICIO_DADOS, SEM_ATENDENTE } from '@/lib/analiseRecebimentos.mjs';
 import { rotuloPeriodo, listarPeriodos } from '@/lib/dre.mjs';
 import { hojeBrasil } from '@/lib/saldo.mjs';
 import { getPersonColor } from '@/lib/personColors';
@@ -174,7 +174,7 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
   const [pessoa, setPessoa] = useState(inicial.pessoa || null);
   const [modo, setModo] = useState(inicial.modo || 'historia'); // 'historia' | 'linha'
   const anoHoje = Number(hoje.slice(0, 4));
-  const [intervalo, setIntervalo] = useState(inicial.intervalo || String(anoHoje)); // 'dois' | 'AAAA'
+  const [[anoDe, anoAte], setAnos] = useState(inicial.anos || [anoHoje, anoHoje]); // primeiro e último ano marcados
 
   const buscar = () => {
     setCarregando(true); setErro('');
@@ -186,7 +186,15 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
     return () => { vivo = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [anoDe, anoAte] = intervalo === 'dois' ? [anoHoje - 1, anoHoje] : [Number(intervalo), Number(intervalo)];
+  const anos = [];
+  for (let x = Number(INICIO_DADOS.slice(0, 4)); x <= anoHoje + 1; x++) anos.push(x);
+  // Marca/desmarca um ano. Os anos ficam sempre em sequência (marcar 2027 com 2025 traz 2026; tirar o do meio fica com
+  // os anteriores) e sobra pelo menos um.
+  const alternarAno = (x) => setAnos(([d, a]) => {
+    if (x < d || x > a) return [Math.min(x, d), Math.max(x, a)];
+    if (d === a) return [d, a];
+    return x === d ? [d + 1, a] : [d, x - 1];
+  });
   // quem tem carteira no intervalo escolhido (a pessoa já selecionada continua na lista)
   const pessoasDisponiveis = useMemo(() => {
     const noIntervalo = (d) => d >= `${anoDe}-01` && d <= `${anoAte}-12-31`;
@@ -232,10 +240,11 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
           </div>}
           <div className="dre-campo">
             <span className="dre-rot">Intervalo</span>
-            <div className="dre-segmento" role="group" aria-label="Intervalo">
-              {[[String(anoHoje - 1), String(anoHoje - 1)], [String(anoHoje), String(anoHoje)], ['dois', `${anoHoje - 1} e ${anoHoje}`], [String(anoHoje + 1), `${anoHoje + 1} (previsto)`]].map(([v, r]) => (
-                <button key={v} type="button" className={intervalo === v ? 'ativo' : ''} aria-pressed={intervalo === v} onClick={() => setIntervalo(v)}>{r}</button>
-              ))}
+            <div className="dre-segmento" role="group" aria-label="Anos (clique para marcar ou desmarcar)">
+              {anos.map(x => {
+                const at = x >= anoDe && x <= anoAte;
+                return <button key={x} type="button" className={at ? 'ativo' : ''} aria-pressed={at} title={x > anoHoje ? 'Previsão: o que já está lançado' : undefined} onClick={() => alternarAno(x)}>{x}</button>;
+              })}
             </div>
           </div>
           <div className="dre-acoes">

@@ -169,3 +169,22 @@ test('extras: contra os mesmos meses do ano anterior, por cliente e pessoa, com 
   assert.equal(extrasDoPeriodo(its, { de: '2026-01', ate: '2026-12', hoje: '2026-12-26', pessoa: 'Ana' }).total, 700);
   assert.equal(nomeLimpo('BORBA MELO DE SÁ ADVOGADOS'), 'Borba Melo de Sá Advogados');
 });
+
+test('intervalo com ano que ainda vai começar: totais vão até o fim dele; quem já saiu não é previsão', async () => {
+  const { historia, extrasDoPeriodo } = await import('../src/lib/analiseRecebimentos.mjs');
+  const F = contrato('f', 'Fox', 'partido_fixo', [at('Erika', 100)]), G = contrato('g', 'Golf', 'partido_fixo', [at('Erika', 100)]);
+  const X = contrato('x', 'Xis', 'etapas', [at('Erika', 100)]);
+  const its = itensReceita({ parcelas: [
+    parc(1, F, '2025-12-10', 1000), parc(2, F, '2026-01-10', 1000), parc(3, F, '2026-12-10', 1000), parc(4, F, '2027-01-10', 1000, 'Pendente'),
+    parc(5, G, '2025-12-10', 400), parc(6, G, '2026-01-10', 400),
+    parc(7, X, '2026-03-10', 300), parc(8, X, '2027-02-10', 200, 'Pendente'),
+  ] });
+  const p = { de: '2026-01', ate: '2027-12', hoje: '2026-12-26' };
+  const h = historia(its, p);
+  assert.equal(h.fim, '2027-12');
+  const s = Object.fromEntries(h.trilhas[0].saldo.map(x => [x.cliente, x.futuro]));
+  assert.deepEqual(s, { Fox: true, Golf: false });
+  assert.equal(extrasDoPeriodo(its, { ...p, comparar: false }).total, 500);
+  // só o ano corrente, no meio dele: continua parando no mês atual
+  assert.equal(historia(its, { de: '2026-01', ate: '2026-12', hoje: '2026-08-10' }).fim, '2026-08');
+});
