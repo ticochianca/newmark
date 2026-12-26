@@ -84,6 +84,7 @@ function Matriz({ mz, regime, agrupar, pessoa, onAbrir }) {
   const [fechados, setFechados] = useState(() => new Set());
   const alternar = (k) => setFechados(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const nome = NOME_PERIODO[agrupar];
+  const num = (v) => (Math.abs(v || 0) < 0.005 ? '' : Math.round(v).toLocaleString('pt-BR'));
   const rotAtraso = regime === 'caixa' ? 'Venceu e não entrou no período' : 'Faturado, vencido e ainda em aberto';
   return (
     <div className="ar-cartao">
