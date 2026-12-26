@@ -14,6 +14,7 @@
 //  - pagador é cliente mas nenhuma parcela compatível → vira pendência; pagador não é cliente → ignorado.
 import { createClient } from '@supabase/supabase-js';
 import { listarCobrancas, listarCreditosExtrato, listarExtrato, codigoParcela } from '@/lib/inter';
+import { registrarMovimentosInvestimento } from '@/lib/investimentosDados';
 import { conciliarContasPagar, sinalizarEstornos } from '@/lib/contasPagarSync';
 
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
@@ -267,7 +268,10 @@ async function sincronizar(request) {
         try {
           const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Recife' });
           const de = new Date(Date.parse(hoje + 'T12:00:00Z') - 60 * 86400000).toISOString().slice(0, 10);
-          r.estornos_sinalizados = await sinalizarEstornos(supabaseAdmin, await listarExtrato({ dataInicio: de, dataFim: hoje }));
+          const extrato60 = await listarExtrato({ dataInicio: de, dataFim: hoje });
+          r.estornos_sinalizados = await sinalizarEstornos(supabaseAdmin, extrato60);
+          // aplicações e resgates do CDB (posição estimada em Investimentos); tolera a migration ainda não rodada
+          try { r.movimentos_investimento = await registrarMovimentosInvestimento(supabaseAdmin, extrato60); } catch (e) { r.investimentos_erro = e.message; }
         } catch (e) { r.estornos_erro = e.message; }
       }
       return r;

@@ -8,6 +8,7 @@ import { ModalCategorias } from '@/components/PlanoContasUI';
 import { NOMES_SECAO, ORDEM_SECOES, lancamentosDre, montarDre, listarPeriodos, rotuloPeriodo, lancamentosDaCelula, csvDre, fimPeriodo, saldosPorPeriodo, periodoDe, separarDesconsiderados, categoriasDosLancamentos } from '@/lib/dre.mjs';
 import { apiFetch } from '@/lib/apiFetch';
 import { hojeBrasil } from '@/lib/saldo.mjs';
+import { investidoNasDatas } from '@/lib/investimentos.mjs';
 
 // DRE: linhas = receitas (contratos por cliente, avulsos, ISS retido) e despesas (categoria > subcategoria do plano
 // de contas, com rateio); colunas = meses, trimestres, semestres ou anos. Só Administrador.
@@ -147,6 +148,21 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
     const previstosCaixa = projecao ? (regime === 'caixa' ? lancamentosTodos : lancamentosDre({ ...dados, regime: 'caixa', projecao })) : null;
     return saldosPorPeriodo({ periodos, hoje, saldoHoje: saldo.saldo_hoje, saldosReais: saldo.saldos, previstosCaixa });
   }, [saldo, dados, projecao, regime, lancamentosTodos, periodos, hoje]);
+  // Investimentos (posição estimada, líquida de IR) na mesma data do saldo de cada período
+  const fimMax = periodos.length ? fimPeriodo(periodos[periodos.length - 1]) : hoje;
+  const [invest, setInvest] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    apiFetch(`/api/investimentos?projetar_ate=${fimMax > hoje ? fimMax : hoje}`).then(r => (r.ok ? r.json() : null)).catch(() => null)
+      .then(j => { if (vivo) setInvest(j?.investimentos?.length ? j : null); });
+    return () => { vivo = false; };
+  }, [fimMax, hoje]);
+  const investidos = useMemo(() => {
+    if (!invest) return null;
+    const dataDe = p => (!saldos?.[p] || saldos[p].tipo === 'hoje' || fimPeriodo(p) > hoje && !projecao ? hoje : fimPeriodo(p));
+    const v = investidoNasDatas(invest.porDia, periodos.map(dataDe));
+    return Object.fromEntries(periodos.map(p => [p, v[dataDe(p)]]));
+  }, [invest, saldos, periodos, hoje, projecao]);
   const dre = useMemo(
     () => (dados && periodos.length ? montarDre(lancamentos, { periodos, agrupar, ordemGrupos: dados.ordemGrupos, ordemSubs: dados.ordemSubs }) : null),
     [dados, lancamentos, periodos, agrupar],
@@ -165,7 +181,12 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
 
   const exportar = () => {
     const linhaSaldo = saldos && { nivel: 0, tipo: 'saldo', nome: 'Saldo bancário (fim do período)', valores: Object.fromEntries(dre.periodos.map(p => [p, saldos[p]?.valor ?? null])), total: null };
-    const blob = new Blob(['﻿' + csvDre({ ...dre, linhas: linhaSaldo ? [...dre.linhas, linhaSaldo] : dre.linhas })], { type: 'text/csv;charset=utf-8' });
+    const extras = linhaSaldo ? [linhaSaldo] : [];
+    if (investidos) {
+      extras.push({ nivel: 0, tipo: 'saldo', nome: 'Investimentos (líquido de IR, estimado)', valores: Object.fromEntries(dre.periodos.map(p => [p, investidos[p] ?? null])), total: null });
+      if (linhaSaldo) extras.push({ nivel: 0, tipo: 'saldo', nome: 'Saldo total (conta + investimentos)', valores: Object.fromEntries(dre.periodos.map(p => [p, saldos[p] ? Math.round((saldos[p].valor + (investidos[p] || 0)) * 100) / 100 : null])), total: null });
+    }
+    const blob = new Blob(['﻿' + csvDre({ ...dre, linhas: [...dre.linhas, ...extras] })], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `DRE_${regime}${projetar ? '_projetada' : ''}${fora.size ? '_com_exclusoes' : ''}_${de}_a_${ate}.csv`;
@@ -391,6 +412,22 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
                 })}
                 <td className="dre-num dre-col-total">–</td>
               </tr>
+              {investidos && <>
+                <tr className="dre-saldo dre-saldo-inv">
+                  <th scope="row" className="dre-col-nome" title="CDB: posição estimada a partir do saldo informado em Investimentos, rendendo o CDI, líquida do IR que seria pago no resgate">Investimentos (líquido de IR)</th>
+                  {dre.periodos.map(p => <td key={p} className={`dre-num ${saldos?.[p]?.tipo === 'projetado' ? 'dre-proj-cel' : ''}`}>{investidos[p] != null ? fmtCel(investidos[p]) : '–'}</td>)}
+                  <td className="dre-num dre-col-total">–</td>
+                </tr>
+                <tr className="dre-saldo dre-saldo-total">
+                  <th scope="row" className="dre-col-nome" title="Saldo bancário + investimentos (líquido)">Saldo total (conta + investimentos)</th>
+                  {dre.periodos.map(p => {
+                    const s = saldos?.[p];
+                    const v = s ? s.valor + (investidos[p] || 0) : null;
+                    return <td key={p} className={`dre-num ${v != null && v < 0 ? 'dre-neg' : ''} ${s?.tipo === 'projetado' ? 'dre-proj-cel' : ''}`}>{v != null ? fmtCel(v) : '–'}</td>;
+                  })}
+                  <td className="dre-num dre-col-total">–</td>
+                </tr>
+              </>}
             </tbody>
           </table>
         </div>

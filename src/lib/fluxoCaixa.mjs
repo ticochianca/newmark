@@ -30,3 +30,18 @@ export function fluxoDiario({ lancamentos, hoje, ate, saldoHoje }) {
   }
   return { dias, minimo, totalEntradas: arred(totalEntradas), totalSaidas: arred(totalSaidas), saldoFinal: dias.length ? dias[dias.length - 1].saldo : arred(Number(saldoHoje) || 0) };
 }
+
+// Soma ao saldo de cada dia o valor (líquido) dos investimentos naquele dia (invPorDia: { data: { liquido } };
+// dia sem valor = o último conhecido antes dele). Recalcula menor saldo e saldo final.
+export function somarInvestimentos(fluxo, invPorDia) {
+  const datas = Object.keys(invPorDia || {}).sort();
+  if (!datas.length) return { ...fluxo, investido: null };
+  let k = -1;
+  const dias = fluxo.dias.map(d => {
+    while (k + 1 < datas.length && datas[k + 1] <= d.data) k++;
+    const inv = k >= 0 ? invPorDia[datas[k]].liquido : 0;
+    return { ...d, investido: inv, saldoConta: d.saldo, saldo: arred(d.saldo + inv) };
+  });
+  const minimo = dias.reduce((m, d) => (!m || d.saldo < m.saldo ? { data: d.data, saldo: d.saldo } : m), null);
+  return { ...fluxo, dias, minimo, saldoFinal: dias.length ? dias[dias.length - 1].saldo : fluxo.saldoFinal, investido: dias.length ? dias[0].investido : 0 };
+}

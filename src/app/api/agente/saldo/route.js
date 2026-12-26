@@ -1,8 +1,9 @@
 // GET /api/agente/saldo[?dias=7]   (dias: 1–90)
 // Saldo da conta corrente no Inter agora (disponível, bloqueado, limite), o saldo no fim de cada dia com movimento
 // nos últimos `dias` (com entradas e saídas do dia) e as aplicações/resgates de investimento no período.
-// A posição dos investimentos (quanto está aplicado) a API do Inter não informa.
-import { verificarChave } from '@/lib/agenteApi';
+// A posição dos investimentos o Inter não informa: vem da estimativa do painel (saldo informado + CDI; lib/investimentosDados).
+import { verificarChave, supabaseAdmin } from '@/lib/agenteApi';
+import { carregarInvestimentos } from '@/lib/investimentosDados';
 import { listarExtrato, consultarSaldo } from '@/lib/inter';
 import { saldosDiarios, movimentosInvestimento, hojeBrasil } from '@/lib/saldo.mjs';
 
@@ -29,6 +30,16 @@ export async function GET(request) {
     titulo: t.titulo,
     descricao: t.descricao,
   }));
+  let posicao = null;
+  try {
+    const inv = await carregarInvestimentos(supabaseAdmin);
+    if (inv?.investimentos?.length) {
+      posicao = {
+        liquido: inv.total.liquido, bruto: inv.total.bruto, taxa_cdi_dia: inv.taxa_cdi,
+        itens: inv.investimentos.map(i => ({ nome: i.nome, percentual_cdi: i.percentual_cdi, ir: i.ir, bruto: i.hoje.bruto, liquido: i.hoje.liquido, saldo_informado: i.saldo_informado, data_saldo: i.data_saldo })),
+      };
+    }
+  } catch { /* sem as tabelas de investimentos: segue sem posição */ }
   const s = saldosDiarios(itens, saldo.disponivel);
   const bloqueado = (saldo.bloqueadoCheque || 0) + (saldo.bloqueadoJudicialmente || 0) + (saldo.bloqueadoAdministrativo || 0);
 
@@ -36,12 +47,16 @@ export async function GET(request) {
     hoje,
     saldo_atual: { disponivel: saldo.disponivel, bloqueado, limite: saldo.limite || 0 },
     periodo: { de, ate: hoje },
+    saldo_total_com_investimentos: posicao ? Math.round((saldo.disponivel + posicao.liquido) * 100) / 100 : null,
     saldo_inicio_periodo: s.inicial,
     saldos_diarios: s.dias,
     investimentos: {
       ...movimentosInvestimento(itens),
-      posicao_disponivel: false,
-      aviso: 'A API do Inter não informa o saldo aplicado nem os rendimentos; só as aplicações e os resgates que passam pela conta.',
+      posicao_disponivel: !!posicao,
+      posicao,
+      aviso: posicao
+        ? 'Posição ESTIMADA pelo painel: último saldo informado pelo Thiago + rendimento do CDI + aplicações/resgates do extrato. Líquido = descontado o IR que seria pago no resgate.'
+        : 'Sem posição: cadastre o investimento no painel (menu Investimentos).',
     },
   });
 }

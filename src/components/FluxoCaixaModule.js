@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { carregarDadosDre } from '@/lib/dreDados';
 import { IconeRecarregar } from '@/components/Icones';
 import { lancamentosDre, NOMES_SECAO } from '@/lib/dre.mjs';
-import { fluxoDiario, somaDias } from '@/lib/fluxoCaixa.mjs';
+import { fluxoDiario, somarInvestimentos, somaDias } from '@/lib/fluxoCaixa.mjs';
 import { apiFetch } from '@/lib/apiFetch';
 import { hojeBrasil } from '@/lib/saldo.mjs';
 
@@ -261,7 +261,7 @@ function DetalheDia({ dia, onFechar }) {
 }
 
 // carregar / carregarSaldo: só para prévia/testes; por padrão Supabase (RLS de admin) e /api/inter/saldos
-export default function FluxoCaixaModule({ carregar = () => carregarDadosDre(supabase), carregarSaldo = null, diaInicial = null }) {
+export default function FluxoCaixaModule({ carregar = () => carregarDadosDre(supabase), carregarSaldo = null, carregarInvest = null, diaInicial = null }) {
   const hoje = hojeBrasil();
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState('');
@@ -275,6 +275,8 @@ export default function FluxoCaixaModule({ carregar = () => carregarDadosDre(sup
   const [distribuicao, setDistribuicao] = useState(true);
   const [selecionado, setSelecionado] = useState(diaInicial);
   const [soMovimento, setSoMovimento] = useState(true);
+  const [invest, setInvest] = useState(null); // /api/investimentos (posição estimada + projeção)
+  const [comInvest, setComInvest] = useState(true);
 
   const buscarDados = () => carregar();
   const buscarSaldo = () => carregarSaldo ? carregarSaldo() : apiFetch('/api/inter/saldos?datas=').then(async r => {
@@ -282,8 +284,12 @@ export default function FluxoCaixaModule({ carregar = () => carregarDadosDre(sup
     if (!r.ok) throw new Error(j.error || r.statusText);
     return j;
   });
+  const ateInv = somaDias(hoje, 365);
+  const buscarInvest = () => (carregarInvest ? carregarInvest() : apiFetch(`/api/investimentos?projetar_ate=${ateInv}`).then(r => (r.ok ? r.json() : null)))
+    .catch(() => null);
   const recarregar = () => {
     setCarregando(true); setErro(''); setErroSaldo('');
+    buscarInvest().then(setInvest);
     Promise.all([
       buscarDados().then(setDados).catch(e => setErro(e.message || String(e))),
       buscarSaldo().then(setSaldo).catch(e => setErroSaldo(e.message || String(e))),
@@ -291,6 +297,7 @@ export default function FluxoCaixaModule({ carregar = () => carregarDadosDre(sup
   };
   useEffect(() => {
     let vivo = true;
+    buscarInvest().then(j => { if (vivo) setInvest(j); });
     buscarDados().then(d => { if (vivo) setDados(d); }).catch(e => { if (vivo) setErro(e.message || String(e)); }).finally(() => { if (vivo) setCarregando(false); });
     // o Inter limita a emissão de token: se falhar, tenta de novo uma vez
     buscarSaldo()
@@ -305,8 +312,10 @@ export default function FluxoCaixaModule({ carregar = () => carregarDadosDre(sup
     if (!dados || !saldo) return null;
     const projecao = { hoje, ate: ate.slice(0, 7), receitas, despesas, recorrentes, distribuicao };
     const lancamentos = lancamentosDre({ ...dados, regime: 'caixa', projecao });
-    return fluxoDiario({ lancamentos, hoje, ate, saldoHoje: saldo.saldo_hoje });
-  }, [dados, saldo, hoje, ate, receitas, despesas, recorrentes, distribuicao]);
+    const f = fluxoDiario({ lancamentos, hoje, ate, saldoHoje: saldo.saldo_hoje });
+    return comInvest && invest?.porDia ? somarInvestimentos(f, invest.porDia) : f;
+  }, [dados, saldo, hoje, ate, receitas, despesas, recorrentes, distribuicao, comInvest, invest]);
+  const investHoje = invest?.total?.liquido ?? null;
 
   const diaSel = fluxo && selecionado ? fluxo.dias.find(d => d.data === selecionado) : null;
   const linhas = fluxo ? fluxo.dias.filter(d => !soMovimento || d.itens.length) : [];
@@ -342,6 +351,7 @@ export default function FluxoCaixaModule({ carregar = () => carregarDadosDre(sup
         <div className="dre-linha">
           <label className="check-label"><input type="checkbox" checked={recorrentes} onChange={e => setRecorrentes(e.target.checked)} /> Recorrentes ainda sem conta gerada</label>
           <label className="check-label"><input type="checkbox" checked={distribuicao} onChange={e => setDistribuicao(e.target.checked)} /> Distribuição de lucros (jan e jul, média das 2 últimas)</label>
+          {investHoje != null && <label className="check-label"><input type="checkbox" checked={comInvest} onChange={e => setComInvest(e.target.checked)} /> Somar investimentos ao saldo (líquido de IR, rendendo o CDI)</label>}
         </div>
       </div>
 
@@ -352,7 +362,9 @@ export default function FluxoCaixaModule({ carregar = () => carregarDadosDre(sup
       {fluxo && (
         <>
           <div className="fc-resumo">
-            <div><span>Saldo hoje</span><b>{fmt(saldo.saldo_hoje)}</b></div>
+            {comInvest && investHoje != null
+              ? <div><span>Saldo hoje (conta + investimentos)</span><b>{fmt(saldo.saldo_hoje + investHoje)}</b><small className="fc-det">conta {fmt(saldo.saldo_hoje)} · investido {fmt(investHoje)}</small></div>
+              : <div><span>Saldo hoje{investHoje != null ? ' (só conta)' : ''}</span><b>{fmt(saldo.saldo_hoje)}</b></div>}
             <div><span>Entradas previstas</span><b className="fc-ent">+ {fmt(fluxo.totalEntradas)}</b></div>
             <div><span>Saídas previstas</span><b className="fc-sai">− {fmt(fluxo.totalSaidas)}</b></div>
             <div><span>Saldo em {dataCurta(ate)}</span><b className={fluxo.saldoFinal < 0 ? 'fc-sai' : ''}>{fmt(fluxo.saldoFinal)}</b></div>

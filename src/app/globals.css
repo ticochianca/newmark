@@ -1278,3 +1278,14 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .lote-partes th { font-size: 12px; color: var(--text-muted); text-align: left; font-weight: 600; padding: 4px 6px; }
 .lote-partes td { padding: 4px 6px; vertical-align: middle; }
 .lote-partes tfoot td { padding-top: 8px; border-top: 1px solid var(--border); }
+
+/* ── Investimentos (src/components/InvestimentosModule.js) ── */
+.inv-bloco { display: flex; flex-direction: column; gap: 12px; }
+.inv-cab { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.inv-nome { font-size: 16px; color: var(--secondary); }
+.inv-mov { stroke: var(--bg-panel); stroke-width: 2; }
+.inv-mov.ap { fill: var(--success); }
+.inv-mov.rs { fill: var(--danger); }
+.fc-resumo small.fc-det { display: block; }
+.dre-saldo-inv td, .dre-saldo-inv .dre-col-nome { font-weight: 500; border-top: 0; }
+.dre-saldo-total td, .dre-saldo-total .dre-col-nome { border-top: 1px solid var(--border-strong); }

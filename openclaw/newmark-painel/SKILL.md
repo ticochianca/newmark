@@ -143,9 +143,12 @@ perguntar, diga que essa informação é só com o Thiago.
 - `saldos_diarios[]`: `{ data, entradas, saidas, saldo }` — `saldo` é o do **fim** do dia; só dias com movimento
   (num dia sem movimento o saldo é o do último dia anterior da lista). `saldo_inicio_periodo` é o de antes do
   primeiro dia. Para "quanto tinha no dia 15", use `dias` suficiente para chegar lá.
-- `investimentos`: `aplicado` e `resgatado` no período e `movimentos[]` (`aplicacao`/`resgate`, CDB). **O saldo
-  aplicado não vem da API do Inter** (`posicao_disponivel: false`): nunca invente nem estime; diga que o painel
-  não tem essa informação e que dá para ver no app do Inter.
+- `investimentos`: `aplicado` e `resgatado` no período e `movimentos[]` (`aplicacao`/`resgate`, CDB).
+  `investimentos.posicao` (quando `posicao_disponivel: true`) é a posição **estimada** pelo painel: o último saldo que
+  o Thiago informou + rendimento do CDI (percentual e IR cadastrados no menu Investimentos) + aplicações/resgates.
+  `liquido` = já descontado o IR que seria pago no resgate; `bruto` = sem descontar. Ao citar, diga que é estimativa
+  (ex.: "≈ R$ X mil líquidos no CDB, estimado"). `saldo_total_com_investimentos` = conta + investimentos líquidos. Sem
+  posição (`posicao_disponivel: false`), não invente: diga que o valor aplicado pode ser visto no app do Inter.
 Exemplo: "Saldo agora: *R$ 9.993,76*. Fim de ontem: R$ 17.328,01. Nos últimos 7 dias: R$ 18.400 de entradas e
 R$ 26.700 de saídas; nenhuma aplicação ou resgate."
 
