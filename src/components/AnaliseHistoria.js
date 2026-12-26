@@ -3,8 +3,8 @@
 // "O que aconteceu": frase com a resposta, balança (o que tirou × o que somou no fixo mensal, cliente a cliente) e uma
 // trilha por pessoa, mês a mês, com o nome do cliente no mês em que entrou, saiu ou trocou de atendente.
 // Regras em src/lib/analiseRecebimentos.mjs (historia).
-import { useMemo } from 'react';
-import { historia, serie, pesoDe, periodoAnterior, SEM_ATENDENTE } from '@/lib/analiseRecebimentos.mjs';
+import { useMemo, useState } from 'react';
+import { historia, serie, extrasDoPeriodo, pesoDe, periodoAnterior, SEM_ATENDENTE } from '@/lib/analiseRecebimentos.mjs';
 import { rotuloPeriodo, periodoDe } from '@/lib/dre.mjs';
 import { getPersonColor } from '@/lib/personColors';
 
@@ -60,10 +60,9 @@ function Balanca({ t }) {
   return <div className="arh-balanca">{lado('menos', 'O que tirou, por mês', t.saldo.filter(s => s.valor < 0))}{lado('mais', 'O que somou, por mês', t.saldo.filter(s => s.valor > 0))}</div>;
 }
 
-function Resposta({ h, t, regime, recebido, extras, extrasAntes, aberto, ano }) {
+function Resposta({ h, t, regime, aberto, ano }) {
   const d = t.depois - t.antes;
   const igual = Math.abs(d) < 1;
-  const dE = extrasAntes == null ? null : extras - extrasAntes;
   const pc = t.antes > 1 ? Math.abs(d / t.antes) * 100 : null;
   return (
     <div className="ar-cartao">
@@ -75,15 +74,9 @@ function Resposta({ h, t, regime, recebido, extras, extrasAntes, aberto, ano }) 
         <span className={`arh-dif ${igual ? '' : d > 0 ? 'pos' : 'neg'}`}>{igual ? 'ficou igual' : `${d > 0 ? 'subiu' : 'caiu'} ${reais(Math.abs(d))} por mês${pc ? ` (${pc.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%)` : ''}`}</span>
       </div>
       </div>
-      <div>
-        <div className="ar-hero-rot">Extras em {ano}</div>
-        <div className="arh-frase"><span className="arh-num menor">{reais(extras)}</span>
-          {dE != null && <span className={`arh-dif menor ${Math.abs(dE) < 1 ? '' : dE > 0 ? 'pos' : 'neg'}`}>{Math.abs(dE) < 1 ? `igual a ${Number(ano) - 1}` : `${dE > 0 ? 'subiu' : 'caiu'} ${reais(Math.abs(dE))} vs ${Number(ano) - 1}`}</span>}</div>
-      </div>
       </div>
       <Balanca t={t} />
       {(regime === 'caixa' || t.passagem.length > 0) && <div className="arh-rodape">
-        {regime === 'caixa' && <span>Recebido em {ano}, fixo + extras: <b>{reais(recebido)}</b></span>}
         {regime === 'caixa' && <span>Venceu em {ano} e ainda está em aberto: <b className="neg">{reais(aberto.fixo + aberto.extra)}</b> (fixo {reais(aberto.fixo)}, extras {reais(aberto.extra)})</span>}
         {t.passagem.length > 0 && <span>Entrou e saiu no caminho: <b>{t.passagem.map(p => `${p.cliente} (${rotuloPeriodo(p.meses[0])} a ${rotuloPeriodo(p.meses[p.meses.length - 1])})`).join(', ')}</b></span>}
       </div>}
@@ -151,16 +144,160 @@ function Trilha({ h, t, dados, dadosPessoas, regime, teto, grupos, onPessoa, onM
   );
 }
 
+// Diferença contra o ano anterior
+function Contra({ v, antes, ano }) {
+  if (antes == null) return null;
+  const d = v - antes;
+  if (Math.abs(d) < 1) return <span className="arh-contra">igual a {Number(ano) - 1}</span>;
+  return <span className={`arh-contra ${d > 0 ? 'pos' : 'neg'}`}>{d > 0 ? '▲' : '▼'} {reais(Math.abs(d))} vs {Number(ano) - 1}{antes > 1 ? ` (${Math.abs((d / antes) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%)` : ''}</span>;
+}
+
+// O movimento todo do ano: total = fixo + extras
+function Movimento({ ano, regime, pessoa, fixo, fixoAntes, ex }) {
+  const partes = [
+    [`${regime === 'caixa' ? 'Recebido' : 'Faturado'} em ${ano}${pessoa ? ` · ${nomeCurto(pessoa)}` : ''}`, fixo + ex.total, ex.antes == null ? null : fixoAntes + ex.antes, ''],
+    ['Fixo', fixo, fixoAntes, '='], ['Extras', ex.total, ex.antes, '+'],
+  ];
+  return (
+    <div className="ar-cartao arh-mov">
+      {partes.map(([r, v, antes, op]) => (
+        <div key={op} className="arh-mov-item">
+          {op && <span className="arh-op" aria-hidden="true">{op}</span>}
+          <div><div className="ar-hero-rot">{r}</div><div className={`arh-num ${op ? 'menor' : ''}`}>{reais(v)}</div><Contra v={v} antes={antes} ano={ano} /></div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const MAX_CLIENTES = 7;
+function BalancaExtras({ ex, ano }) {
+  const [todos, setTodos] = useState(false);
+  const ant = Number(ano) - 1;
+  const compara = ex.antes != null;
+  const linhas = ex.clientes.map(c => ({ ...c, dif: compara ? c.valor - c.antes : c.valor })).filter(c => Math.abs(c.dif) >= 1);
+  const maior = Math.max(1, ...linhas.map(c => Math.abs(c.dif)));
+  const texto = (c) => {
+    const vezes = `${c.meses.length} ${c.meses.length === 1 ? 'mês' : 'meses'}`;
+    if (c.dobro > 0.5 && c.valor - c.dobro < 1) return ['pago em dobro, não é venda', 'dob'];
+    const inclui = c.dobro > 0.5 ? `, ${reais(c.dobro)} em dobro` : '';
+    if (!compara) return [vezes + inclui, 'val'];
+    if (c.valor < 1) return [`não teve em ${ano}`, 'sai'];
+    if (c.antes < 1) return [`não tinha em ${ant}${inclui}`, 'ent'];
+    return [`${reais(c.antes)} → ${reais(c.valor)}${inclui}`, 'val'];
+  };
+  const lado = (id, titulo, l) => (
+    <div className={`arh-lado ${id}`}>
+      <div className="arh-lado-tit"><span>{titulo}</span><b>{l.length ? reaisS(l.reduce((t, c) => t + c.dif, 0)) : '—'}</b></div>
+      {!l.length && <p className="ar-mudo">Nada.</p>}
+      {(todos ? l : l.slice(0, MAX_CLIENTES)).map(c => {
+        const [t, cls] = texto(c);
+        return (
+          <div key={c.chave} className="arh-item" title={c.servicos.join('\n')}>
+            <div className="arh-item-txt"><b>{c.cliente}</b><span className={`arh-porque ${cls}`}>{t}</span></div>
+            <div className="arh-item-barra"><i className={cls} style={{ width: `${Math.max(2, (Math.abs(c.dif) / maior) * 100)}%` }} /><span>{compara ? reaisS(c.dif) : reais(c.dif)}</span></div>
+          </div>
+        );
+      })}
+    </div>
+  );
+  const menos = linhas.filter(c => c.dif < 0).sort((a, b) => a.dif - b.dif), mais = linhas.filter(c => c.dif > 0).sort((a, b) => b.dif - a.dif);
+  const sobra = Math.max(0, menos.length - MAX_CLIENTES) + Math.max(0, mais.length - MAX_CLIENTES);
+  return (
+    <>
+      <div className={`arh-balanca ${compara ? '' : 'um'}`}>
+        {compara && lado('menos', `O que tirou, contra ${ant}`, menos)}
+        {lado('mais', compara ? `O que somou, contra ${ant}` : 'Quem trouxe', mais)}
+      </div>
+      {sobra > 0 && <button type="button" className="ar-link" onClick={() => setTodos(!todos)}>{todos ? 'ver menos' : `ver mais ${sobra} cliente${sobra === 1 ? '' : 's'}`}</button>}
+    </>
+  );
+}
+
+function Extras({ ex, h, regime, ano, grupos, umAno, pessoa, hoje, onPessoa, onMes }) {
+  const caixa = regime === 'caixa';
+  const teto = Math.max(1, ...ex.meses.map(m => m.total + (caixa ? m.inad : 0))) * 1.02;
+  const semAtendente = ex.pessoas.find(p => p.pessoa === SEM_ATENDENTE)?.valor || 0;
+  if (!ex.total && !ex.antes) return <div className="ar-cartao"><div className="ar-cartao-tit">Extras</div><p className="ar-mudo">Nenhum extra em {ano}{pessoa ? ` na carteira de ${nomeCurto(pessoa)}` : ''}.</p></div>;
+  return (
+    <div className="ar-cartao">
+      <div className="ar-hero-rot">Extras{pessoa ? ` de ${nomeCurto(pessoa)}` : ''} · projetos, serviços avulsos e clientes sem contrato fixo</div>
+      <div className="arh-frase">
+        {ex.antes != null && <><span className="arh-num">{reais(ex.antes)}</span><span className="arh-seta" aria-label="para">→</span></>}
+        <span className="arh-num">{reais(ex.total)}</span>
+        {ex.antes != null ? <span className={`arh-dif ${Math.abs(ex.total - ex.antes) < 1 ? '' : ex.total > ex.antes ? 'pos' : 'neg'}`}>{Math.abs(ex.total - ex.antes) < 1 ? 'ficou igual' : `${ex.total > ex.antes ? 'subiu' : 'caiu'} ${reais(Math.abs(ex.total - ex.antes))} contra ${Number(ano) - 1}`}</span> : <span className="ar-mudo">em {ano}</span>}
+      </div>
+      <BalancaExtras ex={ex} ano={ano} />
+      {!pessoa && (
+        <div className="arh-ex-pessoas">
+          {ex.pessoas.filter(p => p.valor > 0.5 || p.antes > 0.5).map(p => {
+            const cont = <><b>{nomeCurto(p.pessoa)}</b><span>{ex.antes != null ? `${mil(p.antes)} → ` : ''}{mil(p.valor)} <small>mil</small></span></>;
+            return p.pessoa === SEM_ATENDENTE ? <div key={p.pessoa} className="arh-ex-pessoa" style={{ '--cor': cor(p.pessoa) }}>{cont}</div>
+              : <button key={p.pessoa} type="button" className="arh-ex-pessoa" style={{ '--cor': cor(p.pessoa) }} onClick={() => onPessoa(p.pessoa)} title="Ver só esta carteira">{cont}</button>;
+          })}
+        </div>
+      )}
+      <div className="arh-rolagem">
+        <div className={`arh-trilhas ${umAno ? '' : 'dois'}`} style={{ '--n': h.meses.length }}>
+          <div className="arh-meses"><span />{h.meses.map(m => <span key={m} className={m === hoje.slice(0, 7) ? 'hoje' : ''}>{rotuloPeriodo(m)}</span>)}</div>
+          <section className="arh-trilha" style={{ '--cor': 'var(--signal)' }} aria-label="Extras por mês">
+            <div className="arh-lateral" style={{ gridRow: '1 / span 2' }}>
+              <span className="arh-nome">Extras</span>
+              <div className="arh-depara">{mil(ex.total / Math.max(1, h.meses.filter(m => m <= h.fim).length))} <small>mil/mês em média</small></div>
+              {caixa && ex.meses.some(m => m.inad > 0.5) && <div className="ar-mudo"><i className="ar-sw inad" /> venceu e não entrou</div>}
+            </div>
+            {ex.meses.map((m, i) => {
+              const ps = ex.pessoas.map(p => ({ p: p.pessoa, v: m.porPessoa[p.pessoa] || 0 })).filter(x => x.v > 0.5);
+              const dica = `Extras em ${rotuloPeriodo(m.mes)}: ${reais(m.total)}${m.itens.map(x => `\n  ${x.cliente}: ${reais(x.valor)}`).join('')}${caixa && m.inad > 0.5 ? `\nVenceu e não entrou no mês: ${reais(m.inad)}` : ''}\nClique para abrir a análise do mês`;
+              return (
+                <button key={m.mes} type="button" className={`arh-col ${m.mes > h.fim ? 'prev' : ''}`} style={{ gridColumn: i + 2 }} title={dica} aria-label={dica} onClick={() => onMes(m.mes)}>
+                  <span className="arh-rotv">{m.total > 0.5 ? mil(m.total) : ''}</span>
+                  {caixa && m.inad > 0.5 && <i className="arh-atraso" style={{ height: `${(m.inad / teto) * 100}%` }} />}
+                  {ps.slice().reverse().map(x => <i key={x.p} style={{ height: `${(x.v / teto) * 100}%`, background: cor(x.p) }} />)}
+                </button>
+              );
+            })}
+            {grupos.map(g => {
+              const junto = {};
+              for (const m of ex.meses) if (g.meses.includes(m.mes)) for (const x of m.itens) {
+                const j = (junto[`${x.chave}|${x.dobro}`] ||= { ...x, valor: 0, dica: [], donos: x.aloc.length ? x.aloc.map(a => a.pessoa) : [SEM_ATENDENTE] });
+                j.valor += x.valor; j.dica.push(`${rotuloPeriodo(m.mes)}: ${reais(x.valor)}, ${x.servico}`);
+              }
+              return (
+                <div key={g.id} className="arh-evs" style={{ gridColumn: `${g.ini + 2} / span ${g.meses.length}` }}>
+                  {Object.values(junto).sort((a, b) => b.valor - a.valor).map((x, k) => (
+                    <span key={k} className={`arh-ev arh-ev-ex ${x.dobro ? 'dobro' : ''}`} style={{ '--cor': cor(pessoa || x.donos[0]), '--cor2': cor(pessoa || x.donos[1] || x.donos[0]) }} title={`${x.cliente}\n${x.dica.join('\n')}`}>
+                      <b>{mil(x.valor)}</b><span>{x.cliente}</span>{x.dobro && <small>pago em dobro</small>}
+                    </span>
+                  ))}
+                </div>
+              );
+            })}
+          </section>
+        </div>
+      </div>
+      {(ex.dobro > 0.5 || semAtendente > 0.5) && (
+        <p className="ar-nota">
+          {ex.dobro > 0.5 && <>{reais(ex.dobro)} são pagamentos em dobro de clientes, não venda: sem eles, os extras seriam {reais(ex.total - ex.dobro)}. </>}
+          {semAtendente > 0.5 && !pessoa && <>{reais(semAtendente)} ainda estão sem atendente (em cinza), então não aparecem em nenhuma carteira.</>}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function AnaliseHistoria({ itens, regime, de, ate, hoje, pessoa, onPessoa, onMes }) {
   const h = useMemo(() => historia(itens, { de, ate, hoje }), [itens, de, ate, hoje]);
   const umAno = h.meses.length <= 12;
   const ano = umAno ? de.slice(0, 4) : `${de.slice(0, 4)} e ${ate.slice(0, 4)}`;
   const trilhas = useMemo(() => h.trilhas.map(t => ({ t, dados: serie(itens, { periodos: h.meses, regime, agrupar: 'mes', hoje, pessoa: t.pessoa }) }))
     .filter(({ t, dados }) => !t.pessoa || dados.some(x => x.fixo > 0.5 || (t.pessoa !== SEM_ATENDENTE && x.extra > 0.5))), [h, itens, regime, hoje]);
-  const extrasAntes = useMemo(() => {
-    if (!umAno || de <= '2025-01' || h.fim > hoje.slice(0, 7)) return null;
-    return serie(itens, { periodos: h.meses.filter(m => m <= h.fim).map(m => periodoAnterior(m, 'ano')), regime, agrupar: 'mes', hoje, pessoa }).reduce((s, x) => s + x.extra, 0);
-  }, [umAno, de, itens, h, regime, hoje, pessoa]);
+  const ex = useMemo(() => extrasDoPeriodo(itens, { de, ate, hoje, regime, pessoa, comparar: umAno }), [itens, de, ate, hoje, regime, pessoa, umAno]);
+  const [fixoAno, fixoAntes] = useMemo(() => {
+    const ms = h.meses.filter(m => m <= h.fim);
+    const total = (periodos) => serie(itens, { periodos, regime, agrupar: 'mes', hoje, pessoa }).reduce((s, x) => s + x.fixo, 0);
+    return [total(ms), total(ms.map(m => periodoAnterior(m, 'ano')))];
+  }, [itens, h, regime, hoje, pessoa]);
   const aberto = useMemo(() => {
     const o = { fixo: 0, extra: 0 };
     for (const it of itens) if (!it.pago && it.aberto && it.venc && it.venc <= hoje && it.venc.slice(0, 7) >= de && it.venc.slice(0, 7) <= ate) o[it.tipo] += it.valor * pesoDe(it, pessoa);
@@ -179,7 +316,8 @@ export default function AnaliseHistoria({ itens, regime, de, ate, hoje, pessoa, 
   return (
     <>
       {h.fim > hoje.slice(0, 7) && <div className="ar-aviso">Previsão: só entra o que já está lançado. Contrato que ainda vai ser renovado aparece como “contrato termina”, e os extras ainda não fechados não aparecem.</div>}
-      <Resposta h={h} t={foco.t} regime={regime} recebido={foco.dados.reduce((s, x) => s + x.fixo + x.extra, 0)} extras={foco.dados.filter(x => x.periodo <= h.fim).reduce((s, x) => s + x.extra, 0)} extrasAntes={extrasAntes} aberto={aberto} ano={ano} />
+      <Movimento ano={ano} regime={regime} pessoa={pessoa} fixo={fixoAno} fixoAntes={ex.antes == null ? null : fixoAntes} ex={ex} />
+      <Resposta h={h} t={foco.t} regime={regime} aberto={aberto} ano={ano} />
       <div className="ar-cartao">
         <div className="ar-cartao-tit">{regime === 'caixa' ? 'Fixo recebido por mês e quem mexeu nele' : 'Fixo por mês e quem mexeu nele'}
           <span className="arh-legenda"><span className="arh-ev ent">▲ cliente novo</span><span className="arh-ev sai">▼ saiu do escritório</span><span className="arh-ev tro">⇄ trocou de atendente</span><span className="arh-ev val">$ mudou o valor</span>{regime === 'caixa' && <span><i className="ar-sw inad" /> venceu e não entrou</span>}</span>
@@ -196,6 +334,7 @@ export default function AnaliseHistoria({ itens, regime, de, ate, hoje, pessoa, 
           {de < '2026-01' && 'Em 2025, os recebimentos sem parcela no painel (tirados do extrato) entram no mês do serviço, em geral o mês anterior ao pagamento.'}
         </p>
       </div>
+      <Extras ex={ex} h={h} regime={regime} ano={ano} grupos={grupos} umAno={umAno} pessoa={pessoa} hoje={hoje} onPessoa={onPessoa} onMes={onMes} />
     </>
   );
 }

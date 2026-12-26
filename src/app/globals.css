@@ -1505,4 +1505,17 @@ button.arh-nome { cursor: pointer; } button.arh-nome:hover { text-decoration: un
 .arh-mini { position: relative; text-align: center; font-size: 11px; color: var(--text-muted); padding-top: 6px; font-variant-numeric: tabular-nums; }
 .arh-mini.neg { color: var(--danger); }
 .arh-mini em { position: absolute; right: 100%; padding-right: 8px; font-style: normal; white-space: nowrap; z-index: 3; }
+.arh-mov { display: flex; flex-wrap: wrap; gap: 12px 28px; }
+.arh-mov-item { display: flex; gap: 28px; align-items: center; }
+.arh-op { font-size: 26px; color: var(--text-muted); }
+.arh-contra { font-size: 13px; font-weight: 700; color: var(--text-muted); }
+.arh-contra.pos { color: var(--success); } .arh-contra.neg { color: var(--danger); }
+.arh-balanca.um { grid-template-columns: 1fr; }
+.arh-ex-pessoas { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 10px; }
+.arh-ex-pessoa { display: flex; gap: 10px; align-items: baseline; font: inherit; font-size: 14px; background: var(--bg-panel); border: 1px solid var(--border); border-left: 4px solid var(--cor); border-radius: 6px; padding: 6px 12px; color: var(--text-main); }
+.arh-ex-pessoa span { font-weight: 700; font-variant-numeric: tabular-nums; } .arh-ex-pessoa small { font-weight: 500; color: var(--text-muted); }
+button.arh-ex-pessoa { cursor: pointer; } button.arh-ex-pessoa:hover { background: var(--bg-hover); }
+.arh-porque.dob { color: var(--warning); } .arh-item-barra i.dob { background: var(--warning); }
+.arh-ev-ex { padding-left: 8px; background: linear-gradient(var(--cor) 50%, var(--cor2) 50%) left / 3px 100% no-repeat, var(--bg-hover); }
+.arh-ev-ex.dobro { background-color: var(--warning-bg); } .arh-ev-ex.dobro small { color: var(--warning); font-weight: 700; }
 .ar-mz-atraso small { color: var(--text-muted); font-weight: 500; margin-left: 6px; }

@@ -150,3 +150,22 @@ test('recebimento do extrato com competência e alocação informadas', () => {
     avulsos: [{ id: 2, data: '2025-12-29', competencia: '2025-11-29', valor: 500, pagador: 'Cliente Y', alocacao: [{ pessoa: 'Bia', pct: 100 }] }] });
   assert.deepEqual(its.map(i => [i.comp, i.pago, i.aloc.map(a => `${a.pessoa} ${a.pct}`).join('/')]), [['2025-01-18', '2025-02-18', 'Ana 25/Bia 75'], ['2025-11-29', '2025-12-29', 'Bia 100']]);
 });
+
+test('extras: contra os mesmos meses do ano anterior, por cliente e pessoa, com pagamento em dobro separado', async () => {
+  const { extrasDoPeriodo, nomeLimpo } = await import('../src/lib/analiseRecebimentos.mjs');
+  const ana = [{ pessoa: 'Ana', pct: 100 }];
+  const av = (id, data, valor, pagador, observacao, alocacao) => ({ id, data, valor, pagador, observacao, alocacao });
+  const its = itensReceita({ avulsos: [
+    av(1, '2025-03-10', 1000, 'CLIENTE XIS DO NORTE LTDA', 'Projeto', ana), av(2, '2025-04-10', 500, 'Cliente Xis Do Norte S/A', 'Projeto', ana),
+    av(3, '2026-02-10', 700, 'Cliente Ypsilon', 'Palestra', ana), av(4, '2026-03-10', 300, 'Cliente Ze', 'Pago em dobro: boleto 1'),
+  ] });
+  const ex = extrasDoPeriodo(its, { de: '2026-01', ate: '2026-12', hoje: '2026-12-26' });
+  assert.deepEqual([ex.total, ex.antes, ex.dobro], [1000, 1500, 300]);
+  assert.deepEqual(ex.clientes.map(c => [c.cliente, c.valor, c.antes]), [['Cliente Ypsilon', 700, 0], ['Cliente Ze', 300, 0], ['Cliente Xis do Norte', 0, 1500]]);
+  assert.deepEqual(ex.pessoas.map(p => [p.pessoa, p.valor, p.antes]), [['Ana', 700, 1500], [SEM_ATENDENTE, 300, 0]]);
+  // ano em andamento: compara só até o mês atual; 2025 não tem com o que comparar
+  assert.equal(extrasDoPeriodo(its, { de: '2026-01', ate: '2026-12', hoje: '2026-03-15' }).antes, 1000);
+  assert.equal(extrasDoPeriodo(its, { de: '2025-01', ate: '2025-12', hoje: '2026-12-26' }).antes, null);
+  assert.equal(extrasDoPeriodo(its, { de: '2026-01', ate: '2026-12', hoje: '2026-12-26', pessoa: 'Ana' }).total, 700);
+  assert.equal(nomeLimpo('BORBA MELO DE SÁ ADVOGADOS'), 'Borba Melo de Sá Advogados');
+});

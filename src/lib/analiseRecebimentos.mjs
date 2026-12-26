@@ -456,7 +456,7 @@ function niveisFixo(itens, meses) {
       if (soma > 0) ultima = Object.fromEntries(Object.entries(c.peso[m]).map(([p, x]) => [p, x / soma]));
       parte[m] = ultima || { [SEM_ATENDENTE]: 1 };
     }
-    return { chave, cliente: Object.entries(c.nomes).sort((x, y) => y[1] - x[1])[0][0], valor, parte };
+    return { chave, cliente: nomeLimpo(Object.entries(c.nomes).sort((x, y) => y[1] - x[1])[0][0]), valor, parte };
   });
 }
 
@@ -515,4 +515,56 @@ export function historia(itens, { de, ate, hoje }) {
     };
   };
   return { base, fim, meses, pessoas, trilhas: [null, ...pessoas].map(trilha) };
+}
+
+// Nome para mostrar de quem não está cadastrado: sem CAIXA ALTA e sem Ltda/ME/S.A.
+const MINUSCULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
+export function nomeLimpo(n) {
+  const s = String(n || '').replace(/[\s,]+(ltda|me|epp|eireli|s\/?a|s\.a\.?)\.?(?=\s|$)/gi, '').trim();
+  if (/[a-zà-ú]/.test(s) || !/[A-ZÀ-Ú]{4}/.test(s)) return s.replace(/ E /g, ' e ');
+  return s.toLowerCase().split(/\s+/).map((p, i) => (i && MINUSCULAS.has(p) ? p : p.charAt(0).toUpperCase() + p.slice(1))).join(' ');
+}
+// sem cadastro, as 3 primeiras palavras juntam variações do pagador ("… Mata Sul Ltda" e "… Mata Sul S/A")
+const chaveExtra = (it) => it.clienteId || `nome:${normNome(it.cliente).split(' ').slice(0, 3).join(' ')}`;
+
+const emDobro = (it) => /pago em dobro/i.test(it.contrato);
+
+// ── Extras: quem trouxe, mês a mês, e contra os mesmos meses do ano anterior ─
+// → { total, antes (null se não der para comparar), dobro (parte que é pagamento em dobro), meses: [{ mes, total, inad,
+//     porPessoa, itens }], clientes: [{ cliente, valor, antes, meses, servicos }], pessoas: [{ pessoa, valor, antes }] }
+// Totais até `fim` (mês atual, ou o fim do intervalo se ele já acabou ou ainda não começou).
+export function extrasDoPeriodo(itens, { de, ate, hoje, regime = 'competencia', pessoa = null, comparar = true }) {
+  const mesHoje = hoje.slice(0, 7);
+  const fim = de > mesHoje || ate < mesHoje ? ate : mesHoje;
+  const extras = itens.filter(it => it.tipo === 'extra' && pesoDe(it, pessoa) > 0);
+  const clientes = {}, pessoas = {};
+  const somar = (lista, campo, mes) => {
+    for (const it of lista) {
+      const v = it.valor * pesoDe(it, pessoa);
+      const c = (clientes[chaveExtra(it)] ||= { chave: chaveExtra(it), cliente: nomeLimpo(it.cliente), valor: 0, antes: 0, dobro: 0, meses: [], servicos: new Set() });
+      c[campo] += v;
+      if (campo === 'valor') { if (!c.meses.includes(mes)) c.meses.push(mes); c.servicos.add(it.contrato); if (emDobro(it)) c.dobro += v; }
+      for (const [p, x] of Object.entries(pessoa ? { [pessoa]: v } : porPessoa([it]))) (pessoas[p] ||= { pessoa: p, valor: 0, antes: 0 })[campo] += x;
+    }
+  };
+  const doMes = (m) => valoresDoPeriodo(extras, m, { regime, agrupar: 'mes', hoje });
+  let dobro = 0;
+  const meses = mesesEntre(de, ate).map(mes => {
+    const v = doMes(mes);
+    if (mes <= fim) somar(v.base, 'valor', mes);
+    const porItem = v.base.map(it => ({ chave: chaveExtra(it), cliente: nomeLimpo(it.cliente), valor: arred(it.valor * pesoDe(it, pessoa)), servico: it.contrato, dobro: emDobro(it), aloc: it.aloc }))
+      .sort((a, b) => b.valor - a.valor);
+    if (mes <= fim) dobro += porItem.filter(x => x.dobro).reduce((t, x) => t + x.valor, 0);
+    return { mes, total: somaPeso(v.base, pessoa), inad: somaPeso(v.inad, pessoa), porPessoa: pessoa ? { [pessoa]: somaPeso(v.base, pessoa) } : porPessoa(v.base), itens: porItem };
+  });
+  const compara = comparar && periodoAnterior(de, 'ano') >= INICIO_DADOS && fim <= mesHoje;
+  if (compara) for (const m of mesesEntre(de, fim)) somar(doMes(periodoAnterior(m, 'ano')).base, 'antes');
+  const total = arred(Object.values(clientes).reduce((t, c) => t + c.valor, 0));
+  const antes = compara ? arred(Object.values(clientes).reduce((t, c) => t + c.antes, 0)) : null;
+  return {
+    total, antes, dobro: arred(dobro), meses, fim,
+    clientes: Object.values(clientes).map(c => ({ ...c, valor: arred(c.valor), antes: arred(c.antes), dobro: arred(c.dobro), servicos: [...c.servicos] })).sort((a, b) => b.valor - a.valor || b.antes - a.antes),
+    pessoas: Object.values(pessoas).map(p => ({ ...p, valor: arred(p.valor), antes: arred(p.antes) }))
+      .sort((a, b) => (a.pessoa === SEM_ATENDENTE) - (b.pessoa === SEM_ATENDENTE) || a.pessoa.localeCompare(b.pessoa)),
+  };
 }
