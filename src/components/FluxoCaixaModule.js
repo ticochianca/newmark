@@ -38,6 +38,9 @@ function marcas(min, max) {
   return out;
 }
 
+const MESES_LONGOS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const rotuloEixo = (v) => (v === 0 ? '0' : `${fmtK(v)}`);
+
 function Graficos({ dias, minimo, selecionado, onSelecionar }) {
   const caixa = useRef(null);
   const [largura, setLargura] = useState(800);
@@ -50,29 +53,52 @@ function Graficos({ dias, minimo, selecionado, onSelecionar }) {
     return () => ro.disconnect();
   }, []);
 
-  const esq = 64, dir = 12, altS = 200, altF = 150, topo = 14, base = 22;
+  const esq = 70, dir = 86, altS = 260, altF = 170, topo = 30, base = 26;
   const larg = largura - esq - dir;
   const n = dias.length;
   const passoX = larg / n;
-  const xc = (i) => esq + passoX * (i + 0.5);
+  const x0 = (i) => esq + passoX * i;           // começo do dia i
+  const xc = (i) => esq + passoX * (i + 0.5);   // meio do dia i
 
-  // Saldo
+  // Faixas dos meses (fundo alternado, nome no alto)
+  const meses = [];
+  dias.forEach((d, i) => {
+    const m = d.data.slice(0, 7);
+    if (!meses.length || meses[meses.length - 1].m !== m) meses.push({ m, ini: i, fim: i });
+    else meses[meses.length - 1].fim = i;
+  });
+  // nome do mês; o ano só no primeiro mês e quando o ano muda
+  const nomeMes = (m, k) => `${MESES_LONGOS[Number(m.slice(5)) - 1]}${k === 0 || m.slice(5) === '01' ? ` ${m.slice(0, 4)}` : ''}`;
+  const faixas = (alt, comNome) => meses.map((f, k) => (
+    <g key={f.m}>
+      {k % 2 === 1 && <rect x={x0(f.ini)} y={topo - 6} width={passoX * (f.fim - f.ini + 1)} height={alt - topo - base + 6} className="fc-faixa" />}
+      {k > 0 && <line x1={x0(f.ini)} x2={x0(f.ini)} y1={topo - 6} y2={alt - base} className="fc-div-mes" />}
+      {comNome && passoX * (f.fim - f.ini + 1) > nomeMes(f.m, k).length * 7 + 14 && (
+        <text x={x0(f.ini) + 8} y={topo - 12} className="fc-mes">{nomeMes(f.m, k)}</text>
+      )}
+    </g>
+  ));
+
+  // Saldo em degraus: o valor de cada dia vale do começo ao fim do dia
   const saldos = dias.map(d => d.saldo);
-  const tS = marcas(Math.min(0, ...saldos), Math.max(...saldos));
+  const tS = marcas(Math.min(0, ...saldos), Math.max(0, ...saldos));
   const yS = (v) => topo + (altS - topo - base) * (1 - (v - tS[0]) / (tS[tS.length - 1] - tS[0]));
-  const linha = dias.map((d, i) => `${i ? 'L' : 'M'}${xc(i).toFixed(1)},${yS(d.saldo).toFixed(1)}`).join('');
-  const area = `${linha}L${xc(n - 1).toFixed(1)},${yS(Math.max(0, tS[0])).toFixed(1)}L${xc(0).toFixed(1)},${yS(Math.max(0, tS[0])).toFixed(1)}Z`;
+  const degraus = dias.map((d, i) => `${i ? 'L' : 'M'}${x0(i).toFixed(1)},${yS(d.saldo).toFixed(1)}L${x0(i + 1).toFixed(1)},${yS(d.saldo).toFixed(1)}`).join('');
+  const y0 = yS(0);
+  const area = `${degraus}L${x0(n).toFixed(1)},${y0.toFixed(1)}L${x0(0).toFixed(1)},${y0.toFixed(1)}Z`;
 
   // Entradas (para cima) e saídas (para baixo)
   const maxE = Math.max(1, ...dias.map(d => d.entradas)), maxS = Math.max(1, ...dias.map(d => d.saidas));
   const tF = marcas(-maxS, maxE);
   const yF = (v) => topo + (altF - topo - base) * (1 - (v - tF[0]) / (tF[tF.length - 1] - tF[0]));
-  const larguraBarra = Math.max(1, Math.min(18, passoX - 2));
+  const larguraBarra = Math.max(3, Math.min(22, passoX * 0.7));
+  // rótulo só nos maiores dias (até 4 de cada lado), para não poluir
+  const maiores = (campo) => new Set([...dias.keys()].filter(i => dias[i][campo] > 0).sort((a, b) => dias[b][campo] - dias[a][campo]).slice(0, 4));
+  const rotSaida = maiores('saidas'), rotEntrada = maiores('entradas');
 
-  // Rótulos do eixo x: começo de cada mês (ou semana, em horizontes curtos)
+  // Eixo x: segundas-feiras em horizontes curtos; dia 1 e 15 nos longos
   const curto = n <= 62;
-  const rotulosX = dias.map((d, i) => ({ d, i })).filter(({ d, i }) => (curto ? new Date(d.data + 'T12:00:00Z').getUTCDay() === 1 : d.data.slice(8) === '01') || i === 0);
-  const rotX = (d) => (curto ? dataCurta(d) : `${MESES[Number(d.slice(5, 7)) - 1]}/${d.slice(2, 4)}`);
+  const marcasX = dias.map((d, i) => ({ d, i })).filter(({ d }) => (curto ? new Date(d.data + 'T12:00:00Z').getUTCDay() === 1 : ['01', '15'].includes(d.data.slice(8))));
 
   const indicePorX = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -82,8 +108,14 @@ function Graficos({ dias, minimo, selecionado, onSelecionar }) {
   const dFoco = foco != null ? dias[foco] : null;
   const iSel = selecionado ? dias.findIndex(d => d.data === selecionado) : -1;
   const iMin = minimo ? dias.findIndex(d => d.data === minimo.data) : -1;
-  const eixoX = (alt) => rotulosX.map(({ d, i }) => (
-    <text key={d.data} x={xc(i)} y={alt - 6} className="fc-eixo" textAnchor={i === 0 ? 'start' : 'middle'}>{rotX(d.data)}</text>
+  const eixoX = (alt) => marcasX.map(({ d, i }) => (
+    <text key={d.data} x={xc(i)} y={alt - 8} className="fc-eixo" textAnchor="middle">{dataCurta(d.data)}</text>
+  ));
+  const eixoY = (ts, y) => ts.map(v => (
+    <g key={v}>
+      <line x1={esq} x2={largura - dir} y1={y(v)} y2={y(v)} className={v === 0 ? 'fc-zero' : 'fc-grade'} />
+      <text x={esq - 10} y={y(v) + 4} className="fc-eixo" textAnchor="end">{rotuloEixo(v)}</text>
+    </g>
   ));
   const camadaMouse = (alt) => (
     <rect x={esq} y={0} width={larg} height={alt} fill="transparent" style={{ cursor: 'pointer' }}
@@ -92,30 +124,41 @@ function Graficos({ dias, minimo, selecionado, onSelecionar }) {
   );
   const guia = (alt) => (
     <>
-      {iSel >= 0 && <line x1={xc(iSel)} x2={xc(iSel)} y1={topo} y2={alt - base} className="fc-sel" />}
-      {foco != null && <line x1={xc(foco)} x2={xc(foco)} y1={topo} y2={alt - base} className="fc-guia" />}
+      {iSel >= 0 && <rect x={x0(iSel)} y={topo - 6} width={Math.max(2, passoX)} height={alt - topo - base + 6} className="fc-sel" />}
+      {foco != null && <line x1={xc(foco)} x2={xc(foco)} y1={topo - 6} y2={alt - base} className="fc-guia" />}
     </>
   );
+  const ultimo = dias[n - 1];
+  const rotValor = (v) => `${v < 0 ? '−' : ''}R$ ${fmtK(Math.abs(v))}`;
+  // principais lançamentos do dia para a dica
+  const principais = dFoco ? [...dFoco.itens].sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor)).slice(0, 3) : [];
 
   return (
     <div className="fc-graficos" ref={caixa}>
-      <div className="fc-graf-tit">Saldo projetado no fim do dia{minimo && <span className="fc-legenda"><i className={`fc-sw min ${minimo.saldo < 0 ? 'neg' : ''}`} /> menor saldo: {fmt(minimo.saldo)} em {dataCurta(minimo.data)}</span>}</div>
+      <div className="fc-graf-tit">
+        Saldo projetado no fim de cada dia
+        <span className="fc-legenda"><i className="fc-sw pos" /> positivo <i className="fc-sw neg" /> negativo
+          {minimo && <> · <i className={`fc-sw min ${minimo.saldo < 0 ? 'neg' : ''}`} /> menor saldo {fmt(minimo.saldo)} em {dataCurta(minimo.data)}</>}</span>
+      </div>
       <svg width={largura} height={altS} role="img" aria-label="Saldo projetado dia a dia">
-        {tS.map(v => (
-          <g key={v}>
-            <line x1={esq} x2={largura - dir} y1={yS(v)} y2={yS(v)} className={v === 0 ? 'fc-zero' : 'fc-grade'} />
-            <text x={esq - 8} y={yS(v) + 4} className="fc-eixo" textAnchor="end">{fmtK(v)}</text>
-          </g>
-        ))}
-        <path d={area} className="fc-area" />
-        <path d={linha} className="fc-linha" />
-        {iMin >= 0 && (
-          <g>
-            <circle cx={xc(iMin)} cy={yS(minimo.saldo)} r={5} className={`fc-ponto-min ${minimo.saldo < 0 ? 'neg' : ''}`} />
-          </g>
-        )}
+        <defs>
+          <clipPath id="fc-acima"><rect x={0} y={0} width={largura} height={y0} /></clipPath>
+          <clipPath id="fc-abaixo"><rect x={0} y={y0} width={largura} height={altS} /></clipPath>
+        </defs>
+        {faixas(altS, true)}
+        {eixoY(tS, yS)}
+        <path d={area} className="fc-area pos" clipPath="url(#fc-acima)" />
+        <path d={area} className="fc-area neg" clipPath="url(#fc-abaixo)" />
+        <path d={degraus} className="fc-linha pos" clipPath="url(#fc-acima)" />
+        <path d={degraus} className="fc-linha neg" clipPath="url(#fc-abaixo)" />
         {guia(altS)}
-        {dFoco && <circle cx={xc(foco)} cy={yS(dFoco.saldo)} r={4.5} className="fc-ponto" />}
+        {iMin >= 0 && <circle cx={xc(iMin)} cy={yS(minimo.saldo)} r={5.5} className={`fc-ponto-min ${minimo.saldo < 0 ? 'neg' : ''}`} />}
+        {/* hoje e último dia, escritos */}
+        <circle cx={x0(0) + 2} cy={yS(dias[0].saldo)} r={4} className="fc-ponto" />
+        <text x={x0(0) + 8} y={yS(dias[0].saldo) - 10} className="fc-rot-ponta">fim de hoje {rotValor(dias[0].saldo)}</text>
+        <circle cx={x0(n) - 1} cy={yS(ultimo.saldo)} r={4} className={`fc-ponto ${ultimo.saldo < 0 ? 'neg' : ''}`} />
+        <text x={x0(n) + 8} y={yS(ultimo.saldo) + 4} className={`fc-rot-ponta ${ultimo.saldo < 0 ? 'neg' : ''}`}>{rotValor(ultimo.saldo)}</text>
+        {dFoco && <circle cx={xc(foco)} cy={yS(dFoco.saldo)} r={5} className={`fc-ponto ${dFoco.saldo < 0 ? 'neg' : ''}`} />}
         {eixoX(altS)}
         {camadaMouse(altS)}
       </svg>
@@ -125,16 +168,14 @@ function Graficos({ dias, minimo, selecionado, onSelecionar }) {
         <span className="fc-legenda"><i className="fc-sw ent" /> Entradas <i className="fc-sw sai" /> Saídas</span>
       </div>
       <svg width={largura} height={altF} role="img" aria-label="Entradas e saídas previstas por dia">
-        {tF.map(v => (
-          <g key={v}>
-            <line x1={esq} x2={largura - dir} y1={yF(v)} y2={yF(v)} className={v === 0 ? 'fc-zero' : 'fc-grade'} />
-            <text x={esq - 8} y={yF(v) + 4} className="fc-eixo" textAnchor="end">{fmtK(v)}</text>
-          </g>
-        ))}
+        {faixas(altF, false)}
+        {eixoY(tF, yF)}
         {dias.map((d, i) => (
-          <g key={d.data}>
-            {d.entradas > 0 && <rect x={xc(i) - larguraBarra / 2} y={yF(d.entradas)} width={larguraBarra} height={Math.max(1, yF(0) - yF(d.entradas))} rx={Math.min(2, larguraBarra / 2)} className="fc-bar ent" />}
-            {d.saidas > 0 && <rect x={xc(i) - larguraBarra / 2} y={yF(0)} width={larguraBarra} height={Math.max(1, yF(-d.saidas) - yF(0))} rx={Math.min(2, larguraBarra / 2)} className="fc-bar sai" />}
+          <g key={d.data} opacity={foco != null && foco !== i ? 0.45 : 1}>
+            {d.entradas > 0 && <rect x={xc(i) - larguraBarra / 2} y={yF(d.entradas)} width={larguraBarra} height={Math.max(2, yF(0) - yF(d.entradas) - 1)} rx={Math.min(3, larguraBarra / 2)} className="fc-bar ent" />}
+            {d.saidas > 0 && <rect x={xc(i) - larguraBarra / 2} y={yF(0) + 1} width={larguraBarra} height={Math.max(2, yF(-d.saidas) - yF(0) - 1)} rx={Math.min(3, larguraBarra / 2)} className="fc-bar sai" />}
+            {rotEntrada.has(i) && <text x={xc(i)} y={yF(d.entradas) - 5} className="fc-rot-bar" textAnchor="middle">{fmtK(d.entradas)}</text>}
+            {rotSaida.has(i) && <text x={xc(i)} y={yF(-d.saidas) + 13} className="fc-rot-bar" textAnchor="middle">{fmtK(d.saidas)}</text>}
           </g>
         ))}
         {guia(altF)}
@@ -143,12 +184,76 @@ function Graficos({ dias, minimo, selecionado, onSelecionar }) {
       </svg>
 
       {dFoco && (
-        <div className="fc-tooltip" style={{ left: Math.min(xc(foco) + 12, largura - 210) }} role="status">
+        <div className="fc-tooltip" style={{ left: xc(foco) + 250 > largura ? xc(foco) - 252 : xc(foco) + 14 }} role="status">
           <b>{dataLonga(dFoco.data)}</b>
-          <div><span>Entradas</span><span className="fc-ent">{fmt(dFoco.entradas)}</span></div>
-          <div><span>Saídas</span><span className="fc-sai">{fmt(dFoco.saidas)}</span></div>
-          <div className="fc-tt-saldo"><span>Saldo</span><span className={dFoco.saldo < 0 ? 'fc-sai' : ''}>{fmt(dFoco.saldo)}</span></div>
-          {dFoco.itens.length > 0 && <small>{dFoco.itens.length} lançamento(s) · clique para ver</small>}
+          <div><span>Entradas</span><span className="fc-ent">{dFoco.entradas ? `+ ${fmt(dFoco.entradas)}` : '–'}</span></div>
+          <div><span>Saídas</span><span className="fc-sai">{dFoco.saidas ? `− ${fmt(dFoco.saidas)}` : '–'}</span></div>
+          <div className="fc-tt-saldo"><span>Saldo no fim do dia</span><span className={dFoco.saldo < 0 ? 'fc-sai' : ''}>{fmt(dFoco.saldo)}</span></div>
+          {principais.length > 0 && (
+            <ul className="fc-tt-itens">
+              {principais.map((l, k) => <li key={k}><span>{(l.descricao || l.sub).split(' — ')[0]}</span><span className={l.secao === 'receita' ? 'fc-ent' : 'fc-sai'}>{fmtK(l.valor)}</span></li>)}
+            </ul>
+          )}
+          {dFoco.itens.length > 0 && <small>{dFoco.itens.length} lançamento(s) · clique para ver o dia</small>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Lançamentos do dia agrupados por categoria: entradas por grupo (Partido Fixo, Extras…), saídas por categoria
+// (Pessoal › Remuneração…; Variável, Rescisões, Antecipação e Distribuição pelo nome da seção)
+function categoriaDoItem(l) {
+  if (l.secao === 'receita') return l.grupo;
+  if (l.secao === 'despesa') return l.sub && l.sub !== l.grupo ? `${l.grupo} › ${l.sub}` : l.grupo;
+  return NOMES_SECAO[l.secao].replace('(−) ', '');
+}
+function agruparPorCategoria(itens) {
+  const mapa = new Map();
+  for (const l of itens) {
+    const k = categoriaDoItem(l);
+    if (!mapa.has(k)) mapa.set(k, { nome: k, total: 0, itens: [] });
+    const g = mapa.get(k);
+    g.total += l.valor; g.itens.push(l);
+  }
+  return [...mapa.values()].map(g => ({ ...g, itens: g.itens.sort((a, b) => b.valor - a.valor) })).sort((a, b) => b.total - a.total);
+}
+
+function DetalheDia({ dia, onFechar }) {
+  const entradas = agruparPorCategoria(dia.itens.filter(l => l.secao === 'receita'));
+  const saidas = agruparPorCategoria(dia.itens.filter(l => l.secao !== 'receita'));
+  const inicio = Math.round((dia.saldo - dia.entradas + dia.saidas) * 100) / 100;
+  const bloco = (titulo, grupos, total, cls, sinal) => grupos.length > 0 && (
+    <div className="fc-dia-bloco">
+      <div className="fc-dia-bloco-tit"><span>{titulo}</span><span className={cls}>{sinal} {fmt(total)}</span></div>
+      {grupos.map(g => (
+        <div key={g.nome} className="fc-dia-grupo">
+          <div className="fc-dia-grupo-tit"><span>{g.nome}{g.itens.length > 1 && <small> · {g.itens.length}</small>}</span><span>{fmt(g.total)}</span></div>
+          {g.itens.map((l, i) => (
+            <div key={i} className="fc-dia-item">
+              <span>{l.descricao || l.sub}</span>
+              <span>{l.valor < 0 ? `− ${fmt(-l.valor)}` : fmt(l.valor)}</span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <div className="fc-dia">
+      <div className="fc-dia-topo">
+        <b>{dataLonga(dia.data)}</b>
+        <span className="fc-dia-saldos">
+          começa com <b className={inicio < 0 ? 'fc-sai' : ''}>{fmt(inicio)}</b>
+          <span aria-hidden="true"> → </span>
+          termina com <b className={dia.saldo < 0 ? 'fc-sai' : ''}>{fmt(dia.saldo)}</b>
+        </span>
+        <button type="button" className="close-modal" onClick={onFechar} aria-label="Fechar">×</button>
+      </div>
+      {dia.itens.length === 0 ? <div className="dre-vazio">Nada previsto neste dia.</div> : (
+        <div className="fc-dia-colunas">
+          {bloco('Entradas', entradas, dia.entradas, 'fc-ent', '+')}
+          {bloco('Saídas', saidas, dia.saidas, 'fc-sai', '−')}
         </div>
       )}
     </div>
@@ -156,7 +261,7 @@ function Graficos({ dias, minimo, selecionado, onSelecionar }) {
 }
 
 // carregar / carregarSaldo: só para prévia/testes; por padrão Supabase (RLS de admin) e /api/inter/saldos
-export default function FluxoCaixaModule({ carregar = () => carregarDadosDre(supabase), carregarSaldo = null }) {
+export default function FluxoCaixaModule({ carregar = () => carregarDadosDre(supabase), carregarSaldo = null, diaInicial = null }) {
   const hoje = hojeBrasil();
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState('');
@@ -168,7 +273,7 @@ export default function FluxoCaixaModule({ carregar = () => carregarDadosDre(sup
   const [despesas, setDespesas] = useState('com_vencidas');
   const [recorrentes, setRecorrentes] = useState(true);
   const [distribuicao, setDistribuicao] = useState(true);
-  const [selecionado, setSelecionado] = useState(null);
+  const [selecionado, setSelecionado] = useState(diaInicial);
   const [soMovimento, setSoMovimento] = useState(true);
 
   const buscarDados = () => carregar();
@@ -256,27 +361,7 @@ export default function FluxoCaixaModule({ carregar = () => carregarDadosDre(sup
 
           <Graficos dias={fluxo.dias} minimo={fluxo.minimo} selecionado={selecionado} onSelecionar={setSelecionado} />
 
-          {diaSel && (
-            <div className="fc-dia">
-              <div className="fc-dia-topo">
-                <b>{dataLonga(diaSel.data)}</b>
-                <span>saldo no fim do dia: <b className={diaSel.saldo < 0 ? 'fc-sai' : ''}>{fmt(diaSel.saldo)}</b></span>
-                <button type="button" className="close-modal" onClick={() => setSelecionado(null)} aria-label="Fechar">×</button>
-              </div>
-              {diaSel.itens.length === 0 ? <div className="dre-vazio">Nada previsto neste dia.</div> : (
-                <table className="dre-detalhe">
-                  <tbody>
-                    {diaSel.itens.map((l, i) => (
-                      <tr key={i}>
-                        <td>{l.descricao || l.sub}<span className="dre-sub"> · {['receita', 'despesa'].includes(l.secao) ? <>{l.grupo}{l.sub && l.sub !== l.grupo ? ` › ${l.sub}` : ''}</> : NOMES_SECAO[l.secao].replace('(−) ', '')}</span></td>
-                        <td className={`dre-num ${l.secao === 'receita' ? 'fc-ent' : 'fc-sai'}`}>{l.secao === 'receita' ? '+' : '−'} {fmt(Math.abs(l.valor))}{l.valor < 0 ? ' (crédito)' : ''}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          )}
+          {diaSel && <DetalheDia dia={diaSel} onFechar={() => setSelecionado(null)} />}
 
           <div className="fc-tabela-topo">
             <b>Dia a dia</b>

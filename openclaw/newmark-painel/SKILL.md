@@ -638,6 +638,20 @@ lugar de `categoria`:
 A resposta traz `categoria: "rateada"` e o `rateio` salvo; erro de soma vem em `erros`. Para dividir uma conta que já
 existe (inclusive já paga/conciliada): `PATCH` com `{"id":"<id>","acao":"categorizar","rateio":[…],"confirmado_por":"Thiago"}`
 — a soma fecha com o **valor pago** se ela já foi paga. Rateio não vale para recorrente: divida mês a mês.
+
+**Abatimento de antecipação de resultado** (distribuição de lucros ou Variável). Quem recebeu *Pessoal > Antecipação de
+Resultado* devolve abatendo de uma distribuição ou de um Variável. O Pix sai já com o desconto, e a conta dessa pessoa
+leva um rateio com uma **linha negativa** em Antecipação:
+`"rateio":[{"categoria":"Distribuição de lucros","valor":"24750,00"},{"categoria":"Pessoal > Antecipação de Resultado","valor":"-12375,00"}]`
+(valor da conta = Pix = 12.375). Regras:
+- Valor negativo só em *Antecipação de Resultado*. Nunca abata mais que o **saldo de antecipação** da pessoa (antecipado
+  − já abatido): a rota recusa com "abatimento … maior que o saldo de antecipação de …". Repasse o erro ao Thiago.
+- **Renata:** numa distribuição, abata no máximo **a metade da parte dela** (ex.: parte de R$ 24.750 → abate até
+  R$ 12.375). A rota não trava isso: confira você.
+- Se o abatimento cobrir a parte inteira (Pix zero), não há conta para conciliar: diga ao Thiago para pôr valor 0 na
+  parte em *Contas a pagar → Editar divisão* (vira "ajuste sem pagamento") e dividir em Categorias.
+- A linha de Antecipação pode trazer `"pessoa":"Renata"` quando a conta é de outro favorecido (ex.: guia paga à Caixa).
+- Sempre com o "ok" do Thiago, como qualquer rateio.
 Se o `PATCH` de pagamento vier com `aviso` sobre o rateio (pagou valor diferente), refaça o rateio e avise o Thiago.
 
 **Trocar a categoria** (o Thiago pede, ex.: "a conta da HQ é Escritório, não Software"): `PATCH contas-pagar` com
