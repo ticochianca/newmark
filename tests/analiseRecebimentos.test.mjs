@@ -74,3 +74,31 @@ test('série por período', () => {
   const s = serie(itens, { periodos: ['2026-10', '2026-11'], regime: 'caixa', hoje: '2026-12-25' });
   assert.deepEqual(s.map(x => x.inadimplente), [0, 800]);
 });
+
+test('saída no meio do trimestre: impacto no período incompleto e no completo; o resto no trimestre seguinte', async () => {
+  const { linhaDoTempo } = await import('../src/lib/analiseRecebimentos.mjs');
+  const F = contrato('f', 'Fox', 'partido_fixo', [at('Renata', 100)]);
+  const G = contrato('g', 'Golf', 'partido_fixo', [at('Jadde', 100)]);
+  const ps = [];
+  // Fox: 1.000/mês de out/26 a fev/27 (sai no meio do 1º tri/27); Golf: entra em nov/26 (meio do 4º tri/26), 600/mês
+  ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12', '2027-01', '2027-02'].forEach((m, i) => ps.push(parc(100 + i, F, `${m}-10`, 1000, 'Pendente')));
+  ['2026-11', '2026-12', '2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06'].forEach((m, i) => ps.push(parc(200 + i, G, `${m}-10`, 600, 'Pendente')));
+  const its = itensReceita({ parcelas: ps });
+  const t1 = analisar(its, { periodo: '2027-T1', comparado: '2026-T4', agrupar: 'trimestre', hoje: '2026-12-26' });
+  const fox = t1.clientes.saidas.find(x => x.cliente === 'Fox');
+  assert.equal(fox.valor, -1000);       // 3.000 no 4º tri → 2.000 no 1º tri
+  assert.equal(fox.cheio, -3000);       // um trimestre completo sem ele
+  assert.ok(fox.parcial);
+  const golf = t1.clientes.novos.find(x => x.cliente === 'Golf');
+  assert.equal(golf.valor, 600);        // 1.200 no 4º tri (nov+dez) → 1.800 no 1º tri: completando
+  assert.ok(golf.completando);
+  assert.equal(t1.clientes.variacoes.length, 0);
+  const t2 = analisar(its, { periodo: '2027-T2', comparado: '2027-T1', agrupar: 'trimestre', hoje: '2026-12-26' });
+  assert.equal(t2.clientes.saidas.find(x => x.cliente === 'Fox').valor, -2000); // o resto da saída
+  const t4 = analisar(its, { periodo: '2026-T4', comparado: '2026-T3', agrupar: 'trimestre', hoje: '2026-12-26' });
+  const g4 = t4.clientes.novos.find(x => x.cliente === 'Golf');
+  assert.deepEqual([g4.valor, g4.cheio, g4.parcial], [1200, 1800, true]);
+  const linha = linhaDoTempo(its, { periodos: ['2026-T3', '2026-T4', '2027-T1', '2027-T2'], agrupar: 'trimestre', hoje: '2026-12-26' });
+  assert.deepEqual(linha.map(l => l.atual.total), [3000, 4200, 3800, 1800]);
+  for (const l of linha.slice(1)) assert.equal(Math.round((l.anterior.total + l.ponte.reduce((t, x) => t + x.valor, 0)) * 100) / 100, l.atual.total);
+});

@@ -1410,3 +1410,11 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .ar-sub-tit { font-size: 13px; font-weight: 700; margin-bottom: 6px; display: flex; justify-content: space-between; gap: 10px; }
 .ar-ok { color: var(--success); font-size: 13px; }
 .ar-atraso { color: var(--danger); font-size: 13px; font-weight: 700; }
+.ar-linha-clic { cursor: pointer; }
+.ar-linha-clic:hover td { background: var(--bg-hover); }
+.ar-linha-clic:focus-visible td { background: var(--navy-soft); outline: none; }
+.ar-tabela tfoot td { font-weight: 800; border-top: 2px solid var(--border-strong); border-bottom: 0; padding-top: 10px; }
+.ar-linha td small { font-weight: 600; }
+.ar-evento { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 99px; margin-right: 6px; white-space: nowrap; }
+.ar-evento.novos { background: var(--success-bg); color: var(--success); }
+.ar-evento.saidas { background: var(--danger-bg); color: var(--danger); }

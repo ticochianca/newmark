@@ -13,9 +13,12 @@
 //   Transferências  = só na visão de uma pessoa: cliente que continuou mas mudou de atendente (ou de %)
 //   Extras          = diferença nos extras
 //   Atrasos         = só no caixa: o que venceu e não foi pago no período, menos o que entrou de outros períodos
+// Cliente que entra ou sai no meio de um período (trimestre, semestre, ano): a mudança de valor dele conta como
+// entrada/saída (não como variação), com o impacto no período incompleto e o de um período completo (valor mensal ×
+// meses do período). No período seguinte, o restante aparece de novo como entrada (completando) ou saída.
 // No caixa a ponte usa o "devido" (vencimento até hoje) para separar o efeito do valor do efeito dos atrasos.
 
-import { competenciaParcela, periodoDe, fimPeriodo, mesesDoPeriodo, GRUPO_PARTIDO_FIXO } from './dre.mjs';
+import { competenciaParcela, periodoDe, fimPeriodo, mesesDoPeriodo, rotuloPeriodo, GRUPO_PARTIDO_FIXO } from './dre.mjs';
 
 const arred = (v) => Math.round(v * 100) / 100;
 const ZERO = 0.005;
@@ -158,7 +161,9 @@ function valoresDoPeriodo(itens, p, { regime, agrupar, hoje }) {
 }
 
 const somaPeso = (lista, pessoa, filtro = () => true) => arred(lista.filter(filtro).reduce((t, it) => t + it.valor * pesoDe(it, pessoa), 0));
-const chaveCliente = (it) => it.clienteId || `nome:${it.cliente}`;
+// sem cliente cadastrado (recebimentos do extrato de 2025): pelo nome, sem diferenciar maiúsculas, acentos e pontuação
+const normNome = (n) => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const chaveCliente = (it) => it.clienteId || `nome:${normNome(it.cliente)}`;
 
 // Resumo por pessoa num conjunto de itens: { pessoa: valor }
 function porPessoa(lista) {
@@ -174,7 +179,7 @@ function porPessoa(lista) {
 // Análise de um período contra outro.
 // → { periodo, comparado, atual: {fixo, extra, total}, anterior: {...}, ponte: [{ id, nome, valor }], clientes: {...},
 //     inadimplencia (caixa), aVencer (caixa), foraDoPeriodo (caixa), pessoas: [...] }
-export function analisar(itens, { periodo, comparado, regime = 'competencia', agrupar = 'mes', hoje, pessoa = null }) {
+export function analisar(itens, { periodo, comparado, regime = 'competencia', agrupar = 'mes', hoje, pessoa = null, comPessoas = true }) {
   const opts = { regime, agrupar, hoje };
   const cur = valoresDoPeriodo(itens, periodo, opts);
   const prev = valoresDoPeriodo(itens, comparado, opts);
@@ -184,13 +189,25 @@ export function analisar(itens, { periodo, comparado, regime = 'competencia', ag
   };
   const atual = totais(cur), anterior = totais(prev);
 
-  // primeiro período com fixo de cada cliente (para saber se é novo de verdade ou se voltou)
-  const primeiroFixo = {};
-  for (const it of itens) if (it.tipo === 'fixo') { const k = chaveCliente(it); if (!primeiroFixo[k] || it.comp < primeiroFixo[k]) primeiroFixo[k] = it.comp; }
+  // fixo de cada cliente mês a mês (competência), para achar quando entrou e quando saiu
+  const meses = {};
+  for (const it of itens) if (it.tipo === 'fixo') { const m = (meses[chaveCliente(it)] ||= {}); const k = it.comp.slice(0, 7); m[k] = (m[k] || 0) + it.valor; }
+  const mesesCom = (k) => Object.keys(meses[k] || {}).filter(m => meses[k][m] > ZERO).sort();
+  const iniPrev = inicioPeriodo(comparado).slice(0, 7), fimPrev = fimPeriodo(comparado).slice(0, 7);
+  const iniCur = inicioPeriodo(periodo).slice(0, 7), fimCur = fimPeriodo(periodo).slice(0, 7);
+  const nMeses = (() => { const { de, ate } = mesesDoPeriodo(periodo); return ate - de + 1; })();
+  // valor mensal médio do cliente nos meses com fixo de um período (para o impacto num período completo)
+  const mensalMedio = (k, de, ate) => { const ms = mesesCom(k).filter(m => m >= de && m <= ate); return ms.length ? ms.reduce((t, m) => t + meses[k][m], 0) / ms.length : 0; };
+  const fmtMes = (m) => rotuloPeriodo(m);
+
+  // nome exibido: o mais usado para o cliente (o extrato traz o mesmo pagador escrito de jeitos diferentes)
+  const contagemNomes = {};
+  for (const it of itens) { const k = chaveCliente(it); (contagemNomes[k] ||= {})[it.cliente] = (contagemNomes[k][it.cliente] || 0) + 1; }
+  const nomeDe = (k, padrao) => Object.entries(contagemNomes[k] || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || padrao;
 
   // por cliente (fixo): devido total e parte da pessoa, nos dois períodos
   const clientes = {};
-  const cli = (it) => (clientes[chaveCliente(it)] ||= { chave: chaveCliente(it), cliente: it.cliente, contratos: new Set(), refPrev: 0, refCur: 0, pPrev: 0, pCur: 0, extraPrev: 0, extraCur: 0, alocPrev: [], alocCur: [] });
+  const cli = (it) => (clientes[chaveCliente(it)] ||= { chave: chaveCliente(it), cliente: nomeDe(chaveCliente(it), it.cliente), contratos: new Set(), refPrev: 0, refCur: 0, pPrev: 0, pCur: 0, extraPrev: 0, extraCur: 0, alocPrev: [], alocCur: [] });
   for (const [lista, lado] of [[prev.ref, 'Prev'], [cur.ref, 'Cur']]) {
     for (const it of lista) {
       const c = cli(it);
@@ -204,12 +221,37 @@ export function analisar(itens, { periodo, comparado, regime = 'competencia', ag
   const resumoAloc = (lista) => Object.entries(porPessoa(lista)).sort((a, b) => b[1] - a[1]).map(([nome, v]) => ({ pessoa: nome, valor: arred(v) }));
   for (const c of Object.values(clientes)) {
     const base = { chave: c.chave, cliente: c.cliente, contratos: [...c.contratos], alocAntes: resumoAloc(c.alocPrev), alocAgora: resumoAloc(c.alocCur) };
+    const ms = mesesCom(c.chave);
+    const wCur = c.refCur > ZERO ? c.pCur / c.refCur : 0, wPrev = c.refPrev > ZERO ? c.pPrev / c.refPrev : 0;
     if (c.refPrev < ZERO && c.refCur > ZERO) {
-      if (c.pCur > ZERO) { novos.push({ ...base, valor: arred(c.pCur), voltou: primeiroFixo[c.chave] < inicioPeriodo(comparado) }); vNovos += c.pCur; }
+      if (c.pCur > ZERO) {
+        const mes = ms.find(m => m >= iniCur) || iniCur;
+        const cheio = arred(mensalMedio(c.chave, iniCur, fimCur) * nMeses * wCur);
+        novos.push({ ...base, valor: arred(c.pCur), voltou: ms[0] < iniPrev, mes, rotuloMes: fmtMes(mes), parcial: mes > iniCur, cheio });
+        vNovos += c.pCur;
+      }
     } else if (c.refPrev > ZERO && c.refCur < ZERO) {
-      if (c.pPrev > ZERO) { saidas.push({ ...base, valor: arred(-c.pPrev) }); vSaidas -= c.pPrev; }
+      if (c.pPrev > ZERO) {
+        const mes = [...ms].reverse().find(m => m <= fimPrev) || fimPrev;
+        const cheio = arred(-mensalMedio(c.chave, iniPrev, fimPrev) * nMeses * wPrev);
+        saidas.push({ ...base, valor: arred(-c.pPrev), mes, rotuloMes: fmtMes(mes), parcialAntes: mes < fimPrev, cheio });
+        vSaidas -= c.pPrev;
+      }
+    } else if (c.refPrev > ZERO && c.refCur > ZERO && ms.length && ms[ms.length - 1] < fimCur && ms[ms.length - 1] >= iniCur) {
+      // saiu no meio do período atual: a queda é saída (período incompleto); o resto aparece no próximo período
+      const mes = ms[ms.length - 1], d = c.pCur - c.pPrev;
+      if (Math.abs(d) > ZERO) {
+        saidas.push({ ...base, valor: arred(d), mes, rotuloMes: fmtMes(mes), parcial: true, cheio: arred(-(mensalMedio(c.chave, iniPrev, fimPrev) || mensalMedio(c.chave, iniCur, fimCur)) * nMeses * (wPrev || wCur)) });
+        vSaidas += d;
+      }
+    } else if (c.refPrev > ZERO && c.refCur > ZERO && ms.length && ms[0] > iniPrev && ms[0] <= fimPrev) {
+      // entrou no meio do período anterior: o aumento agora é a entrada completando o período
+      const mes = ms[0], d = c.pCur - c.pPrev;
+      if (Math.abs(d) > ZERO) {
+        novos.push({ ...base, valor: arred(d), mes, rotuloMes: fmtMes(mes), completando: true, cheio: arred(mensalMedio(c.chave, iniCur, fimCur) * nMeses * wCur) });
+        vNovos += d;
+      }
     } else if (c.refPrev > ZERO && c.refCur > ZERO) {
-      const wCur = c.pCur / c.refCur, wPrev = c.pPrev / c.refPrev;
       const variacao = (c.refCur - c.refPrev) * wCur, transf = c.refPrev * (wCur - wPrev);
       if (Math.abs(variacao) > ZERO) { variacoes.push({ ...base, valor: arred(variacao), antes: arred(c.refPrev * wCur), agora: arred(c.pCur) }); vVar += variacao; }
       if (Math.abs(transf) > ZERO) { transferencias.push({ ...base, valor: arred(transf), antes: arred(c.pPrev), agora: arred(c.refPrev * wCur) }); vTransf += transf; }
@@ -247,10 +289,10 @@ export function analisar(itens, { periodo, comparado, regime = 'competencia', ag
 
   // Pessoas: quanto do período é de cada uma e o que mudou (cada uma com a sua própria ponte)
   let pessoas = [];
-  if (!pessoa) {
+  if (!pessoa && comPessoas) {
     const nomes = [...new Set([...pessoasDosItens([...cur.base, ...prev.base, ...cur.ref, ...prev.ref]), SEM_ATENDENTE])];
     pessoas = nomes.map(n => {
-      const a = analisar(itens, { periodo, comparado, regime, agrupar, hoje, pessoa: n });
+      const a = analisar(itens, { periodo, comparado, regime, agrupar, hoje, pessoa: n, comPessoas: false });
       const nClientes = new Set(cur.ref.filter(it => it.tipo === 'fixo' && pesoDe(it, n) > 0).map(chaveCliente)).size;
       return { pessoa: n, atual: a.atual, anterior: a.anterior, ponte: a.ponte, nClientes, inadimplencia: a.inadimplencia ? arred(a.inadimplencia.fixo + a.inadimplencia.extra) : null };
     }).filter(p => p.atual.total > ZERO || p.anterior.total > ZERO);
@@ -280,12 +322,22 @@ export function serie(itens, { periodos, regime = 'competencia', agrupar = 'mes'
 // Frases do resumo ("por que mudou"): os maiores motivos, com nomes
 export function motivos(a, { max = 4 } = {}) {
   const fatos = [];
-  for (const n of a.clientes.novos) fatos.push({ valor: n.valor, texto: `${n.voltou ? 'volta' : 'entrada'} de ${n.cliente}` });
-  for (const s of a.clientes.saidas) fatos.push({ valor: s.valor, texto: `saída de ${s.cliente}` });
+  for (const n of a.clientes.novos) fatos.push({ valor: n.valor, texto: n.completando ? `${n.cliente} completando o período (entrou em ${n.rotuloMes})` : `${n.voltou ? 'volta' : 'entrada'} de ${n.cliente}${n.parcial ? ` em ${n.rotuloMes} (período incompleto)` : ''}` });
+  for (const s of a.clientes.saidas) fatos.push({ valor: s.valor, texto: `saída de ${s.cliente}${s.parcial ? ` em ${s.rotuloMes} (período incompleto)` : s.parcialAntes ? ` (último mês: ${s.rotuloMes})` : ''}` });
   const p = Object.fromEntries(a.ponte.map(x => [x.id, x.valor]));
   if (Math.abs(p.variacoes || 0) > ZERO) fatos.push({ valor: p.variacoes, texto: p.variacoes > 0 ? 'reajustes / aumento de valor de quem continuou' : 'redução de valor de quem continuou' });
   if (Math.abs(p.transferencias || 0) > ZERO) fatos.push({ valor: p.transferencias, texto: p.transferencias > 0 ? 'clientes que passaram a ser atendidos (ou divididos) com esta pessoa' : 'clientes que passaram para outra pessoa (ou foram divididos)' });
   if (Math.abs(p.extras || 0) > ZERO) fatos.push({ valor: p.extras, texto: p.extras > 0 ? 'mais extras' : 'menos extras' });
   if (Math.abs(p.atrasos || 0) > ZERO) fatos.push({ valor: p.atrasos, texto: p.atrasos > 0 ? 'atrasos: entrou mais parcela atrasada do que ficou em aberto (comparado ao outro período)' : 'atrasos: mais parcelas venceram e não foram pagas no período (comparado ao outro período)' });
   return fatos.sort((x, y) => Math.abs(y.valor) - Math.abs(x.valor)).slice(0, max);
+}
+
+// Linha do tempo: cada período contra o anterior, em sequência (tri a tri, semestre a semestre…).
+// → [{ periodo, atual, anterior, diferenca, ponte, novos, saidas }] — o primeiro vem só com o total (sem ponte)
+export function linhaDoTempo(itens, { periodos, regime = 'competencia', agrupar = 'mes', hoje, pessoa = null }) {
+  return periodos.map((p, i) => {
+    const comparado = periodoAnterior(p);
+    const a = analisar(itens, { periodo: p, comparado, regime, agrupar, hoje, pessoa, comPessoas: false });
+    return { periodo: p, comparado, atual: a.atual, anterior: a.anterior, diferenca: a.diferenca, ponte: a.ponte, novos: a.clientes.novos, saidas: a.clientes.saidas, primeiro: i === 0, inadimplente: a.inadimplencia ? arred(a.inadimplencia.fixo + a.inadimplencia.extra) : null };
+  });
 }
