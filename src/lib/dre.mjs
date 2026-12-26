@@ -159,7 +159,7 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
       const ref = dataItem !== data ? `ref. ${rotuloPeriodo(dataItem.slice(0, 7))}, vence ${data.split('-').reverse().join('/')}` : null;
       out.push({
         ...linhaDespesa(cat, it.pessoa || c.favorecido), data: dataItem, valor: it.valor,
-        descricao: [c.favorecido, c.descricao, it.detalhe, extra.nota, ref].filter(Boolean).join(' — '), origem: extra.origem || 'conta', id: c.id, ...(extra.previsto ? { previsto: true } : {}),
+        descricao: [c.favorecido, c.descricao, it.detalhe, extra.nota, ref].filter(Boolean).join(' — '), origem: extra.origem || 'conta', id: c.id, ...(extra.previsto ? { previsto: true } : {}), ...(c.ajuste ? { ajuste: true } : {}),
       });
     }
   };

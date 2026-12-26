@@ -20,3 +20,16 @@ test('fluxo diário: saldo acumulado, todos os dias, só previstos no intervalo'
   assert.equal(f.totalSaidas, 13000);
   assert.equal(f.saldoFinal, 1750);
 });
+
+test('fluxo diário: ajuste já lançado com data futura aparece no dia (soma zero)', () => {
+  const lancamentos = [
+    { data: '2027-01-20', secao: 'distribuicao', valor: 11250, ajuste: true },
+    { data: '2027-01-20', secao: 'antecipacao', valor: -11250, ajuste: true },
+    { data: '2026-12-25', secao: 'despesa', valor: 999, previsto: false }, // já realizado hoje: já está no saldo
+  ];
+  const f = fluxoDiario({ lancamentos, hoje: '2026-12-25', ate: '2027-01-31', saldoHoje: 100 });
+  const dia = f.dias.find(d => d.data === '2027-01-20');
+  assert.equal(dia.itens.length, 2);
+  assert.equal(f.saldoFinal, 100);
+  assert.equal(f.dias[0].itens.length, 0);
+});

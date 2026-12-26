@@ -6,14 +6,15 @@
 const arred = (v) => Math.round(v * 100) / 100;
 export const somaDias = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 
-// lancamentos: saída de lancamentosDre({ regime: 'caixa', projecao }); só os previstos de hoje até `ate` contam.
+// lancamentos: saída de lancamentosDre({ regime: 'caixa', projecao }); contam os previstos de hoje até `ate` e os
+// ajustes sem pagamento já lançados com data futura (contas_pagar.ajuste, ex.: distribuição abatida da antecipação — somam zero).
 // → { dias: [{ data, entradas, saidas, saldo, itens }], minimo: { data, saldo }, totalEntradas, totalSaidas, saldoFinal }
 // Todos os dias do intervalo aparecem (dia sem movimento repete o saldo). Entradas: receitas (ISS retido reduz).
 // Saídas: despesas e distribuição (crédito/devolução reduz).
 export function fluxoDiario({ lancamentos, hoje, ate, saldoHoje }) {
   const porDia = {};
   for (const l of lancamentos) {
-    if (!l.previsto || l.data < hoje || l.data > ate) continue;
+    if (l.data < hoje || l.data > ate || !(l.previsto || (l.ajuste && l.data > hoje))) continue;
     (porDia[l.data] ||= []).push(l);
   }
   const dias = [];
