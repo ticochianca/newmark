@@ -7,7 +7,9 @@
 
 const arred = (v) => Math.round(v * 100) / 100;
 const PAGAS = ['Pago', 'Conciliado'];
-const PARADAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'ltda', 'me', 'sa', 's/a', 'eireli', 'cia', 'companhia', 'banco', 'pagamento']);
+const PARADAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'ltda', 'me', 'sa', 's/a', 'eireli', 'cia', 'companhia', 'banco', 'pagamento',
+  // genéricas de órgão: "Receita Federal" não é "Caixa Econômica Federal"
+  'federal', 'nacional', 'brasil', 'estadual', 'municipal']);
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const palavras = (s) => norm(s).split(/[^a-z0-9]+/).filter(p => p.length > 2 && !PARADAS.has(p));
 const digitos = (s) => String(s || '').replace(/\D/g, '');

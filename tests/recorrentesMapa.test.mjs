@@ -107,3 +107,8 @@ test('mapa: mês pago junto com outro lançamento aparece como incluído e o lan
   assert.deepEqual(candidatosPagoJunto(recorrentes[0], '2026-12', contas).map(x => x.id), ['p1', 'outra']);
   assert.deepEqual(candidatosPagoJunto(recorrentes[0], '2026-12', contas, { busca: 'thiago' }).map(x => x.id), ['p1']);
 });
+
+test('mesmo favorecido: "Federal" sozinho não casa Receita Federal com Caixa Econômica Federal', () => {
+  assert.equal(mesmoFavorecido({ favorecido: 'Receita Federal' }, { favorecido: 'Caixa Econômica Federal' }), false);
+  assert.equal(mesmoFavorecido({ favorecido: 'Receita Federal' }, { favorecido: 'Receita Federal' }), true);
+});
