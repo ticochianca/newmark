@@ -23,7 +23,7 @@ import ContasPagarModule from '@/components/ContasPagarModule';
 // Nome exibido no topo de cada tela (a chave interna da aba não tem acentos)
 const TITULOS_ABA = {
   dashboard: 'Dashboard', clientes: 'Clientes', contratos: 'Contratos', parcelas: 'Parcelas',
-  alocacoes: 'Alocações', emissoes: 'Emissões', extrato: 'Extrato', contas_pagar: 'Contas a pagar', dre: 'DRE', fluxo: 'Fluxo de caixa', investimentos: 'Investimentos', recebimentos: 'Análise de recebimentos', agenda: 'Agenda',
+  alocacoes: 'Alocações', emissoes: 'Emissões', extrato: 'Extrato', contas_pagar: 'Contas a pagar', dre: 'DRE', fluxo: 'Fluxo de caixa', investimentos: 'Investimentos', recebimentos: 'Recebimentos', agenda: 'Agenda',
   site: 'Site', usuarios: 'Usuários', reembolsos: 'Reembolsos',
 };
 
@@ -167,7 +167,7 @@ export default function Home() {
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'extrato'    ? 'active' : ''}`} aria-current={activeTab === 'extrato' ? 'page' : undefined} onClick={() => setActiveTab('extrato')}>Extrato</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'contas_pagar' ? 'active' : ''}`} aria-current={activeTab === 'contas_pagar' ? 'page' : undefined} onClick={() => setActiveTab('contas_pagar')}>Contas a pagar</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'dre' ? 'active' : ''}`} aria-current={activeTab === 'dre' ? 'page' : undefined} onClick={() => setActiveTab('dre')}>DRE</button>}
-          {currentProfile       && <button type="button" className={`nav-item ${activeTab === 'recebimentos' ? 'active' : ''}`} aria-current={activeTab === 'recebimentos' ? 'page' : undefined} onClick={() => setActiveTab('recebimentos')}>Análise de recebimentos</button>}
+          {currentProfile       && <button type="button" className={`nav-item ${activeTab === 'recebimentos' ? 'active' : ''}`} aria-current={activeTab === 'recebimentos' ? 'page' : undefined} onClick={() => setActiveTab('recebimentos')}>Recebimentos</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'fluxo' ? 'active' : ''}`} aria-current={activeTab === 'fluxo' ? 'page' : undefined} onClick={() => setActiveTab('fluxo')}>Fluxo de caixa</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'investimentos' ? 'active' : ''}`} aria-current={activeTab === 'investimentos' ? 'page' : undefined} onClick={() => setActiveTab('investimentos')}>Investimentos</button>}
           {canSee('agenda')     && <button type="button" className={`nav-item ${activeTab === 'agenda'     ? 'active' : ''}`} aria-current={activeTab === 'agenda' ? 'page' : undefined} onClick={() => setActiveTab('agenda')}>Agenda</button>}

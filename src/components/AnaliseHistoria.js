@@ -106,7 +106,7 @@ function Trilha({ h, t, dados, dadosPessoas, regime, teto, grupos, onPessoa, onM
         const ps = partes(m, i).filter(x => x.v > 0.5);
         const v = ps.reduce((s, x) => s + x.v, 0);
         const atraso = caixa ? dados[i].inadimplente : 0;
-        const dica = `${rotuloPeriodo(m)}\n${caixa ? 'Fixo recebido' : 'Fixo'}: ${reais(v)}${total ? ps.map(x => `\n  ${nomeCurto(x.p)}: ${reais(x.v)}`).join('') : ''}\nExtras: ${reais(dados[i].extra)}${atraso > 0.5 ? `\nVenceu e não entrou no mês: ${reais(atraso)}` : ''}\nClique para abrir a análise do mês`;
+        const dica = `${rotuloPeriodo(m)}\n${caixa ? 'Fixo recebido' : 'Fixo'}: ${reais(v)}${total ? ps.map(x => `\n  ${nomeCurto(x.p)}: ${reais(x.v)}`).join('') : ''}\nExtras: ${reais(dados[i].extra)}${atraso > 0.5 ? `\nVenceu e não entrou no mês: ${reais(atraso)}` : ''}\nClique para ver os clientes do mês`;
         return (
           <button key={m} type="button" className={`arh-col ${m > h.fim ? 'prev' : ''}`} style={{ gridColumn: i + 2 }} title={dica} aria-label={dica} onClick={() => onMes(m)}>
             <span className="arh-rotv">{v > 0.5 ? mil(v) : ''}</span>
@@ -248,7 +248,7 @@ function Extras({ ex, h, regime, ano, grupos, umAno, pessoa, hoje, onPessoa, onM
             </div>
             {ex.meses.map((m, i) => {
               const ps = ex.pessoas.map(p => ({ p: p.pessoa, v: m.porPessoa[p.pessoa] || 0 })).filter(x => x.v > 0.5);
-              const dica = `Extras em ${rotuloPeriodo(m.mes)}: ${reais(m.total)}${m.itens.map(x => `\n  ${x.cliente}: ${reais(x.valor)}`).join('')}${caixa && m.inad > 0.5 ? `\nVenceu e não entrou no mês: ${reais(m.inad)}` : ''}\nClique para abrir a análise do mês`;
+              const dica = `Extras em ${rotuloPeriodo(m.mes)}: ${reais(m.total)}${m.itens.map(x => `\n  ${x.cliente}: ${reais(x.valor)}`).join('')}${caixa && m.inad > 0.5 ? `\nVenceu e não entrou no mês: ${reais(m.inad)}` : ''}\nClique para ver os clientes do mês`;
               return (
                 <button key={m.mes} type="button" className={`arh-col ${m.mes > h.fim ? 'prev' : ''}`} style={{ gridColumn: i + 2 }} title={dica} aria-label={dica} onClick={() => onMes(m.mes)}>
                   <span className="arh-rotv">{m.total > 0.5 ? mil(m.total) : ''}</span>

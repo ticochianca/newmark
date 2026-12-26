@@ -1,61 +1,37 @@
 'use client';
 
-// Análise dos recebimentos: por que o faturado (competência) ou o recebido (caixa) subiu ou caiu — novos clientes,
-// saídas, variação de valor, extras, mudança de atendente e (no caixa) atrasos/inadimplência. Regras em
-// src/lib/analiseRecebimentos.mjs.
+// Recebimentos: "O que aconteceu" (AnaliseHistoria) e a tabela clientes × períodos, no faturado (competência) ou no
+// recebido (caixa). Regras em src/lib/analiseRecebimentos.mjs.
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { apiFetch } from '@/lib/apiFetch';
-import { analisar, serie, motivos, matrizClientes, periodoAnterior, periodoSeguinte, ultimosPeriodos, inicioPeriodo, SEM_ATENDENTE } from '@/lib/analiseRecebimentos.mjs';
-import { periodoDe, rotuloPeriodo, fimPeriodo, listarPeriodos } from '@/lib/dre.mjs';
+import { serie, matrizClientes, pessoasDosItens, pesoDe, SEM_ATENDENTE } from '@/lib/analiseRecebimentos.mjs';
+import { rotuloPeriodo, listarPeriodos } from '@/lib/dre.mjs';
 import { hojeBrasil } from '@/lib/saldo.mjs';
 import { getPersonColor } from '@/lib/personColors';
 import AnaliseHistoria from '@/components/AnaliseHistoria';
 import { IconeRecarregar } from '@/components/Icones';
 
 const fmt = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const fmt0 = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
-const sinal = (v) => (v > 0.005 ? '+ ' : v < -0.005 ? '− ' : '');
-const fmtS = (v) => `${sinal(v)}${fmt(Math.abs(v))}`;
-const curto = (v) => {
-  const a = Math.abs(v);
-  const t = a >= 1000 ? `${(a / 1000).toLocaleString('pt-BR', { maximumFractionDigits: a >= 100000 ? 0 : 1 })} mil` : a.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
-  return t;
-};
-const pct = (atual, antes) => (antes > 0.005 ? ((atual - antes) / antes) * 100 : null);
-const fmtPct = (p) => (p == null ? '' : `${p > 0 ? '+' : ''}${p.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
-const dataBr = (d) => (d ? d.split('-').reverse().join('/') : '');
-const diasEntre = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const primeiroNome = (n) => (n === SEM_ATENDENTE ? n : String(n).split(' ')[0]);
 const corPessoa = (n) => (n === SEM_ATENDENTE ? 'var(--text-muted)' : getPersonColor(n).border);
-const tom = (v) => (v > 0.005 ? 'pos' : v < -0.005 ? 'neg' : 'zero');
 
-const AGRUPAR = [['mes', 'Mês'], ['trimestre', 'Trimestre'], ['semestre', 'Semestre'], ['ano', 'Ano']];
-const NOME_PERIODO = { mes: 'mês', trimestre: 'trimestre', semestre: 'semestre', ano: 'ano' };
-
-// Quando entrou/saiu e o impacto num período completo (só faz sentido em trimestre, semestre, ano)
-function Quando({ x, tipo }) {
-  if (tipo === 'novos') {
-    if (x.completando) return <span className="ar-mudo">entrou em {x.rotuloMes} · completando o período</span>;
-    return <span className="ar-mudo">desde {x.rotuloMes}{x.parcial ? ' · período incompleto' : ''}</span>;
-  }
-  if (x.parcial) return <span className="ar-mudo">último mês {x.rotuloMes} · período incompleto</span>;
-  return <span className="ar-mudo">último mês {x.rotuloMes}{x.parcialAntes ? ' (o período anterior já era incompleto)' : ''}</span>;
-}
+const AGRUPAR = [['mes', 'Mês'], ['trimestre', 'Trimestre'], ['semestre', 'Semestre']];
+const NOME_PERIODO = { mes: 'mês', trimestre: 'trimestre', semestre: 'semestre' };
 
 const numMz = (v) => (Math.abs(v || 0) < 0.005 ? '' : Math.round(v).toLocaleString('pt-BR'));
-function GrupoMatriz({ id, titulo, g, mz, pessoa, nome, aberto, onAlternar, rotAtraso }) {
+function GrupoMatriz({ id, titulo, g, mz, pessoa, nome, aberto, onAlternar, rotAtraso, destaque }) {
   return (
     <>
       <tr className="ar-mz-grupo">
         <th scope="row"><button type="button" className="ar-mz-toggle" aria-expanded={aberto} onClick={() => onAlternar(id)}><span aria-hidden="true">{aberto ? '▾' : '▸'}</span> {titulo} <small>({g.clientes.length} cliente{g.clientes.length === 1 ? '' : 's'})</small></button></th>
-        {mz.periodos.map(p => <td key={p} className="dre-num">{numMz(g.total[p]) || '–'}</td>)}
+        {mz.periodos.map(p => <td key={p} className={`dre-num ${p === destaque ? 'destaque' : ''}`}>{numMz(g.total[p]) || '–'}</td>)}
       </tr>
       {aberto && g.clientes.map(c => (
         <tr key={c.chave} className="ar-mz-cli">
           <th scope="row" title={c.contratos.join(', ')}><div className="ar-mz-rot"><span className="ar-mz-nome">{c.cliente}</span>{!pessoa && <Alocacao lista={c.aloc.map(a => ({ pessoa: a.pessoa, valor: a.pct }))} />}</div></th>
           {mz.periodos.map(p => {
             const m = c.marcas[p] || {};
-            const cls = [m.entrada ? 'ent' : '', m.saida ? 'sai' : ''].join(' ');
+            const cls = [m.entrada ? 'ent' : '', m.saida ? 'sai' : '', p === destaque ? 'destaque' : ''].join(' ');
             const dica = [
               m.entrada && `${m.entrada.voltou ? 'Voltou' : 'Entrou'} em ${m.entrada.rotulo}${m.entrada.parcial ? ` — ${nome} incompleto` : ''}`,
               m.saida && `Saiu: último mês ${m.saida.rotulo}${m.saida.parcial ? ` — ${nome} incompleto` : ''}`,
@@ -73,7 +49,7 @@ function GrupoMatriz({ id, titulo, g, mz, pessoa, nome, aberto, onAlternar, rotA
       {aberto && (
         <tr className="ar-mz-atraso">
           <th scope="row">Atrasos <small>{rotAtraso} · não soma</small></th>
-          {mz.periodos.map(p => <td key={p} className="dre-num">{numMz(g.atrasos[p]) || ''}</td>)}
+          {mz.periodos.map(p => <td key={p} className={`dre-num ${p === destaque ? 'destaque' : ''}`}>{numMz(g.atrasos[p]) || ''}</td>)}
         </tr>
       )}
     </>
@@ -81,9 +57,15 @@ function GrupoMatriz({ id, titulo, g, mz, pessoa, nome, aberto, onAlternar, rotA
 }
 
 // ── Linha do tempo em tabela: clientes × períodos ───────────────────────────
-function Matriz({ mz, regime, agrupar, pessoa, onAbrir }) {
+function Matriz({ mz, regime, agrupar, pessoa, destaque }) {
   const [fechados, setFechados] = useState(() => new Set());
   const alternar = (k) => setFechados(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const caixa = useRef(null);
+  // traz a coluna destacada para a área visível, sem ficar atrás da coluna fixa de clientes
+  useEffect(() => {
+    const el = caixa.current, col = el?.querySelector('th.destaque');
+    if (col) el.scrollTo({ left: Math.max(0, col.offsetLeft - el.clientWidth / 2), behavior: 'smooth' });
+  }, [destaque]);
   const nome = NOME_PERIODO[agrupar];
   const num = (v) => (Math.abs(v || 0) < 0.005 ? '' : Math.round(v).toLocaleString('pt-BR'));
   const rotAtraso = regime === 'caixa' ? 'Venceu e não entrou no período' : 'Faturado, vencido e ainda em aberto';
@@ -91,14 +73,14 @@ function Matriz({ mz, regime, agrupar, pessoa, onAbrir }) {
     <div className="ar-cartao">
       <div className="ar-cartao-tit">Clientes por {nome}{pessoa ? ` · carteira de ${primeiroNome(pessoa)}` : ''}
         <span className="ar-legenda"><span className="ar-mz-marca ent">●</span> entrou <span className="ar-mz-marca sai">●</span> saiu <span className="ar-mz-marca ent">◐</span> no meio do {nome} (período incompleto)</span>
-        <span className="ar-dica">valores em R$ · clique no {nome} (cabeçalho) para abrir a análise dele</span></div>
-      <div className="ar-mz-wrap">
+        <span className="ar-dica">valores em R$</span></div>
+      <div className="ar-mz-wrap" ref={caixa}>
         <table className="ar-mz">
-          <thead><tr><th>Cliente</th>{mz.periodos.map(p => <th key={p} className="dre-num"><button type="button" className="ar-mz-per" onClick={() => onAbrir(p)}>{rotuloPeriodo(p)}</button></th>)}</tr></thead>
+          <thead><tr><th>Cliente</th>{mz.periodos.map(p => <th key={p} className={`dre-num ${p === destaque ? 'destaque' : ''}`}>{rotuloPeriodo(p)}</th>)}</tr></thead>
           <tbody>
-            <tr className="ar-mz-total"><th scope="row">{regime === 'caixa' ? 'Total recebido' : 'Total faturado'}</th>{mz.periodos.map(p => <td key={p} className="dre-num">{num(mz.total[p]) || '–'}</td>)}</tr>
+            <tr className="ar-mz-total"><th scope="row">{regime === 'caixa' ? 'Total recebido' : 'Total faturado'}</th>{mz.periodos.map(p => <td key={p} className={`dre-num ${p === destaque ? 'destaque' : ''}`}>{num(mz.total[p]) || '–'}</td>)}</tr>
             {[['fixo', 'Total fixo'], ['extra', 'Total extras']].map(([id, titulo]) => (
-              <GrupoMatriz key={id} id={id} titulo={titulo} g={mz[id]} mz={mz} pessoa={pessoa} nome={nome} aberto={!fechados.has(id)} onAlternar={alternar} rotAtraso={rotAtraso} />
+              <GrupoMatriz key={id} id={id} titulo={titulo} g={mz[id]} mz={mz} pessoa={pessoa} nome={nome} aberto={!fechados.has(id)} onAlternar={alternar} rotAtraso={rotAtraso} destaque={destaque} />
             ))}
           </tbody>
         </table>
@@ -107,66 +89,8 @@ function Matriz({ mz, regime, agrupar, pessoa, onAbrir }) {
   );
 }
 
-// ── Ponte (cascata): anterior → motivos → atual ─────────────────────────────
-function Ponte({ a, onEscolher, escolhido }) {
-  const caixa = useRef(null);
-  const [largura, setLargura] = useState(900);
-  useEffect(() => {
-    const el = caixa.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([e]) => setLargura(Math.max(320, Math.floor(e.contentRect.width))));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const barras = [{ id: 'anterior', nome: rotuloPeriodo(a.comparado), valor: a.anterior.total, total: true }, ...a.ponte, { id: 'atual', nome: rotuloPeriodo(a.periodo), valor: a.atual.total, total: true }];
-  let acum = 0;
-  const geo = barras.map(b => {
-    if (b.total) { acum = b.valor; return { ...b, de: 0, ate: b.valor }; }
-    const de = acum; acum += b.valor;
-    return { ...b, de, ate: acum };
-  });
-  const max = Math.max(...geo.map(g => Math.max(g.de, g.ate)), 1);
-  const min = Math.min(0, ...geo.map(g => Math.min(g.de, g.ate)));
-  // as barras de total começam numa base perto do menor valor, para as diferenças aparecerem
-  const menorTopo = Math.min(...geo.map(g => Math.min(g.de === 0 && g.total ? g.ate : Math.min(g.de, g.ate))));
-  const piso = Math.max(min, Math.floor((menorTopo * 0.82) / 1000) * 1000);
-  const alt = 250, topo = 34, base = 46, esq = 12, dir = 12;
-  const y = (v) => topo + (alt - topo - base) * (1 - (v - piso) / (max - piso || 1));
-  const n = geo.length, passo = (largura - esq - dir) / n, lb = Math.min(86, passo * 0.62);
-  const x = (i) => esq + passo * i + (passo - lb) / 2;
-  return (
-    <div className="ar-cartao" ref={caixa}>
-      <div className="ar-cartao-tit">De {rotuloPeriodo(a.comparado)} para {rotuloPeriodo(a.periodo)}: o que explica a diferença
-        <span className="ar-dica">{piso > 0 ? `barras de total a partir de ${fmt0(piso)} · ` : ''}clique numa barra para ver os clientes</span></div>
-      <svg width={largura} height={alt} role="img" aria-label="Ponte entre os dois períodos">
-        {geo.map((g, i) => {
-          const y1 = y(Math.max(g.de, g.ate)), y2 = y(Math.max(piso, Math.min(g.de, g.ate)));
-          const h = Math.max(2, y2 - y1);
-          const cls = g.total ? 'tot' : tom(g.valor);
-          const clicavel = !g.total;
-          const ativo = escolhido === g.id;
-          return (
-            <g key={g.id} className={`ar-barra ${clicavel ? 'clic' : ''} ${ativo ? 'ativo' : ''}`} onClick={clicavel ? () => onEscolher(g.id) : undefined}
-              role={clicavel ? 'button' : undefined} tabIndex={clicavel ? 0 : undefined} aria-label={`${g.nome}: ${fmtS(g.valor)}`}
-              onKeyDown={clicavel ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onEscolher(g.id); } } : undefined}>
-              <title>{g.total ? `${g.nome}: ${fmt(g.valor)}` : `${g.nome}: ${fmtS(g.valor)}`}</title>
-              <rect x={x(i) - 6} y={topo - 30} width={lb + 12} height={alt - topo + 30} className="ar-alvo" />
-              <rect x={x(i)} y={y1} width={lb} height={h} rx={4} className={`ar-r ${cls}`} />
-              {i < n - 1 && <line x1={x(i) + lb} x2={x(i + 1)} y1={y(g.ate)} y2={y(g.ate)} className="ar-liga" />}
-              <text x={x(i) + lb / 2} y={y1 - 8} textAnchor="middle" className={`ar-val ${cls}`}>
-                {g.total ? curto(g.valor) : Math.abs(g.valor) < 0.005 ? '—' : `${g.valor > 0 ? '+' : '−'}${curto(g.valor)}`}
-              </text>
-              <text x={x(i) + lb / 2} y={alt - base + 18} textAnchor="middle" className="ar-nome">{g.nome}</text>
-            </g>
-          );
-        })}
-      </svg>
-    </div>
-  );
-}
-
 // ── Tendência: barras empilhadas fixo + extras (caixa: inadimplente por cima) ─
-function Tendencia({ dados, regime, selecionado, onEscolher, titulo = 'Evolução', dica = 'clique num período para analisá-lo' }) {
+function Tendencia({ dados, regime, selecionado, onEscolher, titulo, dica }) {
   const caixa = useRef(null);
   const [largura, setLargura] = useState(900);
   const [foco, setFoco] = useState(null);
@@ -224,34 +148,6 @@ function Tendencia({ dados, regime, selecionado, onEscolher, titulo = 'Evoluçã
   );
 }
 
-function Pessoas({ a, total, onEscolher }) {
-  if (!a.pessoas.length) return null;
-  const nomes = { novos: 'novos', saidas: 'saídas', variacoes: 'variação', transferencias: 'mudança de atendente', extras: 'extras', atrasos: 'atrasos' };
-  return (
-    <div className="ar-cartao">
-      <div className="ar-cartao-tit">Por pessoa que atende <span className="ar-dica">o valor de cada cliente é dividido pelo % de alocação · clique para ver só a carteira dela</span></div>
-      <div className="ar-pessoas">
-        {a.pessoas.map(p => {
-          const d = p.atual.total - p.anterior.total;
-          const fatia = total > 0 ? (p.atual.total / total) * 100 : 0;
-          const comps = p.ponte.filter(x => Math.abs(x.valor) > 0.005);
-          return (
-            <button key={p.pessoa} type="button" className="ar-pessoa" style={{ '--cor': corPessoa(p.pessoa) }} onClick={() => onEscolher(p.pessoa)}>
-              <div className="ar-pessoa-topo"><span className="ar-pessoa-nome">{primeiroNome(p.pessoa)}</span><span className="ar-pessoa-fatia">{fatia.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}% do total</span></div>
-              <div className="ar-pessoa-valor">{fmt0(p.atual.total)}</div>
-              <div className={`ar-delta ${tom(d)}`}>{Math.abs(d) < 0.005 ? 'igual' : `${d > 0 ? '▲' : '▼'} ${fmt0(Math.abs(d))}`} <span>vs {rotuloPeriodo(a.comparado)} {fmtPct(pct(p.atual.total, p.anterior.total))}</span></div>
-              <div className="ar-fatia"><i style={{ width: `${Math.min(100, fatia)}%` }} /></div>
-              <div className="ar-pessoa-info">{p.nClientes} cliente{p.nClientes === 1 ? '' : 's'} de fixo · fixo {fmt0(p.atual.fixo)} · extras {fmt0(p.atual.extra)}</div>
-              {p.inadimplencia > 0.005 && <div className="ar-pessoa-info neg">não entrou no período: {fmt0(p.inadimplencia)}</div>}
-              {comps.length > 0 && <div className="ar-chips">{comps.map(c => <span key={c.id} className={`ar-chip ${tom(c.valor)}`}>{c.valor > 0 ? '+' : '−'}{curto(c.valor)} {nomes[c.id]}</span>)}</div>}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 function Alocacao({ lista }) {
   if (!lista?.length) return <span className="ar-mudo">sem atendente</span>;
   const tot = lista.reduce((t, x) => t + x.valor, 0) || 1;
@@ -259,61 +155,6 @@ function Alocacao({ lista }) {
   const pcts = lista.map(x => Math.round((x.valor / tot) * 100));
   pcts[0] += 100 - pcts.reduce((t, v) => t + v, 0);
   return <span className="ar-aloc">{lista.map((x, i) => <span key={x.pessoa} className="ar-tag" style={{ '--cor': corPessoa(x.pessoa) }}>{primeiroNome(x.pessoa)}{lista.length > 1 ? ` ${pcts[i]}%` : ''}</span>)}</span>;
-}
-
-function Tabela({ aba, a, hoje, rotA, rotB, agrupar }) {
-  const nome = NOME_PERIODO[agrupar];
-  const cheio = agrupar !== 'mes';
-  const c = a.clientes;
-  const vazio = (msg) => <div className="ar-vazio">{msg}</div>;
-  const Valor = ({ v }) => <td className={`dre-num ar-v ${tom(v)}`}>{fmtS(v)}</td>;
-  if (aba === 'novos') return c.novos.length ? (
-    <table className="ar-tabela"><thead><tr><th>Cliente</th><th>Contrato</th><th>Quando</th><th>Quem atende</th><th className="dre-num">Impacto em {rotA}</th>{cheio && <th className="dre-num">Num {nome} completo</th>}</tr></thead>
-      <tbody>{c.novos.map(x => <tr key={x.chave}><td><b>{x.cliente}</b>{x.voltou && <span className="ar-selo">voltou</span>}</td><td>{x.contratos.join(', ')}</td><td><Quando x={x} tipo="novos" /></td><td><Alocacao lista={x.alocAgora} /></td><Valor v={x.valor} />{cheio && <td className={`dre-num ${tom(x.cheio)}`}>{fmtS(x.cheio)}</td>}</tr>)}</tbody></table>
-  ) : vazio(`Nenhum cliente novo de fixo em ${rotA}.`);
-  if (aba === 'saidas') return c.saidas.length ? (
-    <table className="ar-tabela"><thead><tr><th>Cliente</th><th>Contrato</th><th>Quando</th><th>Quem atendia</th><th className="dre-num">Impacto em {rotA}</th>{cheio && <th className="dre-num">Num {nome} completo</th>}</tr></thead>
-      <tbody>{c.saidas.map(x => <tr key={x.chave}><td><b>{x.cliente}</b></td><td>{x.contratos.join(', ')}</td><td><Quando x={x} tipo="saidas" /></td><td><Alocacao lista={x.alocAntes} /></td><Valor v={x.valor} />{cheio && <td className={`dre-num ${tom(x.cheio)}`}>{fmtS(x.cheio)}</td>}</tr>)}</tbody></table>
-  ) : vazio(`Nenhum cliente de fixo saiu de ${rotB} para ${rotA}.`);
-  if (aba === 'variacoes') return c.variacoes.length ? (
-    <table className="ar-tabela"><thead><tr><th>Cliente</th><th>Quem atende</th><th className="dre-num">{rotB}</th><th className="dre-num">{rotA}</th><th className="dre-num">Diferença</th></tr></thead>
-      <tbody>{c.variacoes.map(x => <tr key={x.chave}><td><b>{x.cliente}</b></td><td><Alocacao lista={x.alocAgora} /></td><td className="dre-num">{fmt(x.antes)}</td><td className="dre-num">{fmt(x.agora)}</td><Valor v={x.valor} /></tr>)}</tbody></table>
-  ) : vazio('Nenhum cliente que continuou mudou de valor (sem reajuste nem desconto).');
-  if (aba === 'transferencias') return c.transferencias.length ? (
-    <table className="ar-tabela"><thead><tr><th>Cliente</th><th>Atendimento em {rotB}</th><th>Atendimento em {rotA}</th><th className="dre-num">Efeito para {primeiroNome(a.pessoa)}</th></tr></thead>
-      <tbody>{c.transferencias.map(x => <tr key={x.chave}><td><b>{x.cliente}</b></td><td><Alocacao lista={x.alocAntes} /></td><td><Alocacao lista={x.alocAgora} /></td><Valor v={x.valor} /></tr>)}</tbody></table>
-  ) : vazio('Nenhum cliente mudou de atendente entre os dois períodos.');
-  if (aba === 'extras') return c.extras.length ? (
-    <table className="ar-tabela"><thead><tr><th>Cliente</th><th className="dre-num">Extras em {rotB}</th><th className="dre-num">Extras em {rotA}</th><th className="dre-num">Diferença</th></tr></thead>
-      <tbody>{c.extras.map(x => <tr key={x.chave}><td><b>{x.cliente}</b> <span className="ar-mudo">{x.contratos.join(', ')}</span></td><td className="dre-num">{fmt(x.antes)}</td><td className="dre-num">{fmt(x.agora)}</td><Valor v={x.valor} /></tr>)}</tbody></table>
-  ) : vazio('Nenhum extra nos dois períodos.');
-  if (aba === 'atrasos') {
-    const inad = a.inadimplencia.itens, rec = a.foraDoPeriodo.itensAtrasados;
-    return (
-      <div className="ar-duas">
-        <div>
-          <div className="ar-sub-tit neg">Venceu em {rotA} e não entrou no período <b>{fmt(a.inadimplencia.fixo + a.inadimplencia.extra)}</b></div>
-          {inad.length ? (
-            <table className="ar-tabela"><thead><tr><th>Cliente</th><th>Tipo</th><th>Vencimento</th><th>Hoje</th><th className="dre-num">Valor</th></tr></thead>
-              <tbody>{inad.map(x => <tr key={x.id}><td><b>{x.cliente}</b> <span className="ar-mudo">{x.contrato}{x.numero ? ` #${x.numero}` : ''}</span></td><td>{x.tipo === 'fixo' ? 'Fixo' : 'Extra'}</td><td>{dataBr(x.venc)}</td>
-                <td>{x.pago ? <span className="ar-ok">pago em {dataBr(x.pago)}</span> : <span className="ar-atraso">em aberto há {diasEntre(x.venc, hoje)} dias</span>}</td><td className="dre-num">{fmt(x.valorPessoa)}</td></tr>)}</tbody></table>
-          ) : vazio('Tudo o que venceu no período entrou no período.')}
-        </div>
-        <div>
-          <div className="ar-sub-tit pos">Entrou em {rotA}, mas tinha vencido antes <b>{fmt(a.foraDoPeriodo.atrasados)}</b></div>
-          {rec.length ? (
-            <table className="ar-tabela"><thead><tr><th>Cliente</th><th>Vencimento</th><th>Pago em</th><th className="dre-num">Valor</th></tr></thead>
-              <tbody>{rec.map(x => <tr key={x.id}><td><b>{x.cliente}</b> <span className="ar-mudo">{x.contrato}{x.numero ? ` #${x.numero}` : ''}</span></td><td>{dataBr(x.venc)}</td><td>{dataBr(x.pago)}</td><td className="dre-num">{fmt(x.valorPessoa)}</td></tr>)}</tbody></table>
-          ) : vazio('Nenhum atrasado de períodos anteriores entrou agora.')}
-          {(a.foraDoPeriodo.adiantados > 0.005 || a.foraDoPeriodo.pagosAntes > 0.005) && (
-            <p className="ar-nota">{a.foraDoPeriodo.adiantados > 0.005 && <>Pago antes do vencimento (vence depois): {fmt(a.foraDoPeriodo.adiantados)}. </>}
-              {a.foraDoPeriodo.pagosAntes > 0.005 && <>Venceu no período mas já tinha sido pago antes: {fmt(a.foraDoPeriodo.pagosAntes)}.</>}</p>
-          )}
-        </div>
-      </div>
-    );
-  }
-  return null;
 }
 
 const carregarDaApi = () => apiFetch('/api/recebimentos').then(async r => {
@@ -329,14 +170,11 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
   const [carregando, setCarregando] = useState(true);
   const [regime, setRegime] = useState(inicial.regime || 'competencia');
   const [agrupar, setAgrupar] = useState(inicial.agrupar || 'mes');
-  const [periodo, setPeriodo] = useState(() => inicial.periodo || periodoAnterior(hoje.slice(0, 7)));
-  const [comparar, setComparar] = useState('anterior');
+  const [destaque, setDestaque] = useState(inicial.destaque || null); // período destacado na tabela
   const [pessoa, setPessoa] = useState(inicial.pessoa || null);
-  const [modo, setModo] = useState(inicial.modo || 'historia'); // 'historia' | 'comparar' | 'linha'
+  const [modo, setModo] = useState(inicial.modo || 'historia'); // 'historia' | 'linha'
   const anoHoje = Number(hoje.slice(0, 4));
   const [intervalo, setIntervalo] = useState(inicial.intervalo || String(anoHoje)); // 'dois' | 'AAAA'
-  const [abaEscolhida, setAbaEscolhida] = useState(null); // { chave, id }; sem escolha = a do maior motivo
-  const tabelaRef = useRef(null);
 
   const buscar = () => {
     setCarregando(true); setErro('');
@@ -348,49 +186,21 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
     return () => { vivo = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const comparado = periodoAnterior(periodo, agrupar === 'ano' ? 'anterior' : comparar);
-  // aba escolhida vale para a combinação atual; ao mudar período/visão/pessoa volta para a do maior motivo
-  const chaveAba = [periodo, comparar, regime, pessoa, agrupar].join('|');
-  const a = useMemo(() => (itens ? analisar(itens, { periodo, comparado, regime, agrupar, hoje, pessoa }) : null), [itens, periodo, comparado, regime, agrupar, hoje, pessoa]);
-  const geral = useMemo(() => (itens && pessoa ? analisar(itens, { periodo, comparado, regime, agrupar, hoje }) : a), [itens, pessoa, a, periodo, comparado, regime, agrupar, hoje]);
-  const n = agrupar === 'ano' ? 5 : agrupar === 'trimestre' ? 8 : 13;
-  const tendencia = useMemo(() => (itens ? serie(itens, { periodos: ultimosPeriodos(periodo, n), regime, agrupar, hoje, pessoa }) : []), [itens, periodo, n, regime, agrupar, hoje, pessoa]);
-  const pessoasDisponiveis = geral?.pessoas.map(p => p.pessoa) || [];
-  const agruparLinha = agrupar === 'ano' ? 'trimestre' : agrupar;
   const [anoDe, anoAte] = intervalo === 'dois' ? [anoHoje - 1, anoHoje] : [Number(intervalo), Number(intervalo)];
-  const periodosLinha = useMemo(() => listarPeriodos(`${anoDe}-01`, `${anoAte}-12`, agruparLinha), [anoDe, anoAte, agruparLinha]);
-  const mz = useMemo(() => (itens && modo === 'linha' ? matrizClientes(itens, { periodos: periodosLinha, regime, agrupar: agruparLinha, hoje, pessoa }) : null), [itens, modo, periodosLinha, regime, agruparLinha, hoje, pessoa]);
-  const serieLinha = useMemo(() => (itens && modo === 'linha' ? serie(itens, { periodos: periodosLinha, regime, agrupar: agruparLinha, hoje, pessoa }) : []), [itens, modo, periodosLinha, regime, agruparLinha, hoje, pessoa]);
-  const abrirPeriodo = (p) => { setAgrupar(agruparLinha); setPeriodo(p); setComparar('anterior'); setModo('comparar'); window.scrollTo?.({ top: 0, behavior: 'smooth' }); };
-
-  const abrirMes = (m) => { setAgrupar('mes'); setPeriodo(m); setComparar('anterior'); setModo('comparar'); window.scrollTo?.({ top: 0, behavior: 'smooth' }); };
-
-  const mudarAgrupar = (g) => {
-    const mes = (fimPeriodo(periodo) > hoje ? hoje : fimPeriodo(periodo)).slice(0, 7);
-    setAgrupar(g);
-    setPeriodo(periodoDe(`${mes}-01`, g));
-  };
-  const escolherBarra = (id) => {
-    setAbaEscolhida({ chave: chaveAba, id });
-    setTimeout(() => tabelaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
-  };
-  const futuro = inicioPeriodo(periodo) > hoje;
-  const emAndamento = !futuro && fimPeriodo(periodo) >= hoje;
-
-  const rotA = rotuloPeriodo(periodo), rotB = rotuloPeriodo(comparado);
-  const nomeValor = regime === 'caixa' ? 'Recebido' : 'Faturado';
-  const abas = a ? [
-    ['novos', 'Novos clientes', a.clientes.novos.length, a.ponte.find(x => x.id === 'novos')?.valor],
-    ['saidas', 'Saídas', a.clientes.saidas.length, a.ponte.find(x => x.id === 'saidas')?.valor],
-    ['variacoes', 'Variação de valor', a.clientes.variacoes.length, a.ponte.find(x => x.id === 'variacoes')?.valor],
-    ...(pessoa ? [['transferencias', 'Mudança de atendente', a.clientes.transferencias.length, a.ponte.find(x => x.id === 'transferencias')?.valor]] : []),
-    ['extras', 'Extras', a.clientes.extras.length, a.ponte.find(x => x.id === 'extras')?.valor],
-    ...(regime === 'caixa' ? [['atrasos', 'Atrasos e inadimplência', a.inadimplencia.itens.length + a.foraDoPeriodo.itensAtrasados.length, a.ponte.find(x => x.id === 'atrasos')?.valor]] : []),
-  ] : [];
-  const maior = abas.reduce((m, x) => (Math.abs(x[3] || 0) > Math.abs(m?.[3] || 0) ? x : m), null);
-  const aba = abaEscolhida?.chave === chaveAba ? abaEscolhida.id : null;
-  const abaAtual = abas.some(x => x[0] === aba) ? aba : (maior && Math.abs(maior[3] || 0) > 0.005 ? maior[0] : 'novos');
-  const ms = a ? motivos(a) : [];
+  // quem tem carteira no intervalo escolhido (a pessoa já selecionada continua na lista)
+  const pessoasDisponiveis = useMemo(() => {
+    const noIntervalo = (d) => d >= `${anoDe}-01` && d <= `${anoAte}-12-31`;
+    const doPeriodo = (itens || []).filter(it => noIntervalo(it.comp) || (it.pago && noIntervalo(it.pago)));
+    const ps = pessoasDosItens(doPeriodo);
+    if (!ps.includes(SEM_ATENDENTE) && doPeriodo.some(it => pesoDe(it, SEM_ATENDENTE) > 0.001)) ps.push(SEM_ATENDENTE);
+    return pessoa && !ps.includes(pessoa) ? [...ps, pessoa] : ps;
+  }, [itens, anoDe, anoAte, pessoa]);
+  const periodosLinha = useMemo(() => listarPeriodos(`${anoDe}-01`, `${anoAte}-12`, agrupar), [anoDe, anoAte, agrupar]);
+  const mz = useMemo(() => (itens && modo === 'linha' ? matrizClientes(itens, { periodos: periodosLinha, regime, agrupar, hoje, pessoa }) : null), [itens, modo, periodosLinha, regime, agrupar, hoje, pessoa]);
+  const serieLinha = useMemo(() => (itens && modo === 'linha' ? serie(itens, { periodos: periodosLinha, regime, agrupar, hoje, pessoa }) : []), [itens, modo, periodosLinha, regime, agrupar, hoje, pessoa]);
+  // clique num mês de "O que aconteceu": abre a tabela por mês com a coluna dele destacada
+  const abrirMes = (m) => { setAgrupar('mes'); setDestaque(m); setModo('linha'); window.scrollTo?.({ top: 0, behavior: 'smooth' }); };
+  const mudarAgrupar = (g) => { setAgrupar(g); setDestaque(null); };
 
   return (
     <div className="ar">
@@ -399,8 +209,8 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
           <div className="dre-campo">
             <span className="dre-rot">Modo</span>
             <div className="dre-segmento" role="group" aria-label="Modo">
-              {[['historia', 'O que aconteceu'], ['comparar', 'Comparar 2 períodos'], ['linha', 'Tabela por cliente']].map(([v, r]) => (
-                <button key={v} type="button" className={modo === v ? 'ativo' : ''} aria-pressed={modo === v} onClick={() => setModo(v)}>{r}</button>
+              {[['historia', 'O que aconteceu'], ['linha', 'Tabela por cliente']].map(([v, r]) => (
+                <button key={v} type="button" className={modo === v ? 'ativo' : ''} aria-pressed={modo === v} onClick={() => { setModo(v); setDestaque(null); }}>{r}</button>
               ))}
             </div>
           </div>
@@ -415,40 +225,19 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
           {modo !== 'historia' && <div className="dre-campo">
             <span className="dre-rot">Período</span>
             <div className="dre-segmento" role="group" aria-label="Agrupar por">
-              {AGRUPAR.filter(([v]) => modo === 'comparar' || v !== 'ano').map(([v, r]) => {
-                const at = (modo === 'linha' ? agruparLinha : agrupar) === v;
-                return <button key={v} type="button" className={at ? 'ativo' : ''} aria-pressed={at} onClick={() => mudarAgrupar(v)}>{r}</button>;
-              })}
+              {AGRUPAR.map(([v, r]) => (
+                <button key={v} type="button" className={agrupar === v ? 'ativo' : ''} aria-pressed={agrupar === v} onClick={() => mudarAgrupar(v)}>{r}</button>
+              ))}
             </div>
           </div>}
-          {modo !== 'comparar' && (
-            <div className="dre-campo">
-              <span className="dre-rot">Intervalo</span>
-              <div className="dre-segmento" role="group" aria-label="Intervalo">
-                {[[String(anoHoje - 1), String(anoHoje - 1)], [String(anoHoje), String(anoHoje)], ['dois', `${anoHoje - 1} e ${anoHoje}`], [String(anoHoje + 1), `${anoHoje + 1} (previsto)`]].map(([v, r]) => (
-                  <button key={v} type="button" className={intervalo === v ? 'ativo' : ''} aria-pressed={intervalo === v} onClick={() => setIntervalo(v)}>{r}</button>
-                ))}
-              </div>
-            </div>
-          )}
-          {modo === 'comparar' && <>
           <div className="dre-campo">
-            <span className="dre-rot">&nbsp;</span>
-            <div className="dre-segmento ar-nav" role="group" aria-label="Escolher período">
-              <button type="button" onClick={() => setPeriodo(periodoAnterior(periodo))} aria-label="Período anterior">‹</button>
-              <button type="button" className="ativo ar-per" aria-live="polite">{rotA}</button>
-              <button type="button" onClick={() => setPeriodo(periodoSeguinte(periodo))} aria-label="Próximo período">›</button>
-            </div>
-          </div>
-          <div className="dre-campo">
-            <span className="dre-rot">Comparar com</span>
-            <div className="dre-segmento" role="group" aria-label="Comparar com">
-              {[['anterior', `Período anterior (${rotuloPeriodo(periodoAnterior(periodo))})`], ...(agrupar === 'ano' ? [] : [['ano', `Mesmo período do ano anterior (${rotuloPeriodo(periodoAnterior(periodo, 'ano'))})`]])].map(([v, r]) => (
-                <button key={v} type="button" className={(agrupar === 'ano' ? 'anterior' : comparar) === v ? 'ativo' : ''} aria-pressed={(agrupar === 'ano' ? 'anterior' : comparar) === v} onClick={() => setComparar(v)}>{r}</button>
+            <span className="dre-rot">Intervalo</span>
+            <div className="dre-segmento" role="group" aria-label="Intervalo">
+              {[[String(anoHoje - 1), String(anoHoje - 1)], [String(anoHoje), String(anoHoje)], ['dois', `${anoHoje - 1} e ${anoHoje}`], [String(anoHoje + 1), `${anoHoje + 1} (previsto)`]].map(([v, r]) => (
+                <button key={v} type="button" className={intervalo === v ? 'ativo' : ''} aria-pressed={intervalo === v} onClick={() => setIntervalo(v)}>{r}</button>
               ))}
             </div>
           </div>
-          </>}
           <div className="dre-acoes">
             <button type="button" className="btn btn-secondary btn-sm" onClick={buscar} disabled={carregando} aria-label="Recarregar" title="Recarregar"><IconeRecarregar /></button>
           </div>
@@ -472,84 +261,22 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
 
       {modo !== 'historia' && <p className="dre-nota">
         {regime === 'caixa'
-          ? 'Recebido (caixa): parcelas pela data em que foram pagas, mais recebimentos avulsos. A ponte separa o que mudou no valor dos contratos do efeito dos atrasos (o que venceu e não entrou, e o que entrou de vencimentos anteriores).'
+          ? 'Recebido (caixa): parcelas pela data em que foram pagas, mais recebimentos avulsos. Atrasos = o que venceu e não entrou no período.'
           : 'Faturado (competência): parcelas no mês do serviço (mesma regra da DRE), pagas ou não. Fixo = contratos de partido fixo; Extras = projetos por etapas, mensais e avulsos.'}
         {pessoa && ` Mostrando só a carteira de ${primeiroNome(pessoa)}: cada cliente entra pelo % de alocação dela no período.`}
       </p>}
 
       {erro && <div className="dre-erro">Não foi possível carregar: {erro}</div>}
-      {!a && !erro && <div className="dre-vazio">Carregando…</div>}
+      {!itens && !erro && <div className="dre-vazio">Carregando…</div>}
 
       {itens && modo === 'historia' && (
         <AnaliseHistoria itens={itens} regime={regime} de={`${anoDe}-01`} ate={`${anoAte}-12`} hoje={hoje} pessoa={pessoa} onPessoa={setPessoa} onMes={abrirMes} />
       )}
 
-      {a && modo === 'linha' && mz && (
+      {mz && (
         <>
-          <Tendencia dados={serieLinha} regime={regime} selecionado={null} onEscolher={abrirPeriodo} titulo={`${regime === 'caixa' ? 'Recebido' : 'Faturado'} por ${NOME_PERIODO[agruparLinha]}`} dica="clique num período para abrir a análise dele" />
-          <Matriz mz={mz} regime={regime} agrupar={agruparLinha} pessoa={pessoa} onAbrir={abrirPeriodo} />
-        </>
-      )}
-
-      {a && modo === 'comparar' && (
-        <>
-          {futuro && <div className="ar-aviso">{rotA} ainda não começou: {regime === 'caixa' ? 'nada foi recebido ainda.' : 'os valores são das parcelas já lançadas (previsão).'}</div>}
-          {emAndamento && <div className="ar-aviso">{rotA} ainda está em andamento (hoje é {dataBr(hoje)}){regime === 'caixa' ? ' — compare com cuidado: o período anterior está completo.' : '.'}</div>}
-
-          <div className="ar-resumo">
-            <div className="ar-hero">
-              <div className="ar-hero-rot">{nomeValor} em {rotA}{pessoa ? ` · ${primeiroNome(pessoa)}` : ''}</div>
-              <div className="ar-hero-valor">{fmt(a.atual.total)}</div>
-              <div className={`ar-delta grande ${tom(a.diferenca)}`}>
-                {Math.abs(a.diferenca) < 0.005 ? 'igual' : `${a.diferenca > 0 ? '▲' : '▼'} ${fmt(Math.abs(a.diferenca))} ${fmtPct(pct(a.atual.total, a.anterior.total))}`}
-                <span> vs {rotB} ({fmt(a.anterior.total)})</span>
-              </div>
-              <div className="ar-split">
-                {[['Fixo', a.atual.fixo, a.anterior.fixo, 'fixo'], ['Extras', a.atual.extra, a.anterior.extra, 'extra']].map(([r, v, ant, k]) => (
-                  <div key={r} className="ar-split-item">
-                    <span><i className={`ar-sw ${k}`} /> {r}</span><b>{fmt(v)}</b>
-                    <small className={tom(v - ant)}>{Math.abs(v - ant) < 0.005 ? 'igual' : fmtS(v - ant)}</small>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="ar-motivos">
-              <div className="ar-hero-rot">Por que {Math.abs(a.diferenca) < 0.005 ? 'ficou igual' : a.diferenca > 0 ? 'subiu' : 'caiu'}</div>
-              {ms.length === 0 && <p className="ar-mudo">Nenhuma mudança entre {rotB} e {rotA}.</p>}
-              <ul>{ms.map((m, i) => <li key={i}><span className={`ar-v ${tom(m.valor)}`}>{fmtS(m.valor)}</span><span>{m.texto}</span></li>)}</ul>
-            </div>
-            {regime === 'caixa' && (
-              <div className="ar-inad-card">
-                <div className="ar-hero-rot">Venceu em {rotA} e não entrou no período</div>
-                <div className="ar-inad-valor">{fmt(a.inadimplencia.fixo + a.inadimplencia.extra)}</div>
-                <div className="ar-split">
-                  <div className="ar-split-item"><span>Fixo</span><b>{fmt(a.inadimplencia.fixo)}</b></div>
-                  <div className="ar-split-item"><span>Extras</span><b>{fmt(a.inadimplencia.extra)}</b></div>
-                </div>
-                <div className="ar-pessoa-info">ainda em aberto hoje: <b>{fmt(a.inadimplencia.emAberto)}</b> · em {rotB}: {fmt(a.inadimplencia.anterior)}</div>
-                {a.aVencer.total > 0.005 && <div className="ar-pessoa-info">ainda vai vencer em {rotA}: {fmt(a.aVencer.total)}</div>}
-                <button type="button" className="ar-link" onClick={() => escolherBarra('atrasos')}>ver as parcelas</button>
-              </div>
-            )}
-          </div>
-
-          <Ponte a={a} onEscolher={escolherBarra} escolhido={abaAtual} />
-
-          {!pessoa && <Pessoas a={a} total={a.atual.total} onEscolher={setPessoa} />}
-
-          <Tendencia dados={tendencia} regime={regime} selecionado={periodo} onEscolher={setPeriodo} />
-
-          <div className="ar-cartao" ref={tabelaRef}>
-            <div className="ar-abas" role="tablist" aria-label="Detalhe por cliente">
-              {abas.map(([id, nome, qtd, valor]) => (
-                <button key={id} type="button" role="tab" aria-selected={abaAtual === id} className={abaAtual === id ? 'ativo' : ''} onClick={() => setAbaEscolhida({ chave: chaveAba, id })}>
-                  <span>{nome} <small>({qtd})</small></span>
-                  <b className={tom(valor || 0)}>{Math.abs(valor || 0) < 0.005 ? '—' : fmtS(valor)}</b>
-                </button>
-              ))}
-            </div>
-            <div className="ar-tabela-wrap"><Tabela aba={abaAtual} a={a} hoje={hoje} rotA={rotA} rotB={rotB} agrupar={agrupar} /></div>
-          </div>
+          <Tendencia dados={serieLinha} regime={regime} selecionado={destaque} onEscolher={(p) => setDestaque(destaque === p ? null : p)} titulo={`${regime === 'caixa' ? 'Recebido' : 'Faturado'} por ${NOME_PERIODO[agrupar]}`} dica={`clique num ${NOME_PERIODO[agrupar]} para destacá-lo na tabela`} />
+          <Matriz mz={mz} regime={regime} agrupar={agrupar} pessoa={pessoa} destaque={destaque} />
         </>
       )}
     </div>
