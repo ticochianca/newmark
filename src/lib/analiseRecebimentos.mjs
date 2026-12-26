@@ -69,10 +69,16 @@ function alocacaoNaData(atendentes, data) {
   return Object.entries(porPessoa).map(([pessoa, pct]) => ({ pessoa, pct }));
 }
 
+// Alocação gravada no próprio recebimento (receitas_extrato / avulsos do Inter): [{ pessoa, pct }]
+function alocacaoInformada(a) {
+  const l = Array.isArray(a) ? a.filter(x => x?.pessoa && Number(x.pct) > 0).map(x => ({ pessoa: x.pessoa, pct: Number(x.pct) })) : [];
+  return l.length ? l : null;
+}
+
 // Normaliza as receitas: parcelas (menos as congeladas), avulsos do Inter e recebimentos tirados do extrato (2025).
 // parcelas: com contratos(id, titulo, tipo_cobranca, cobranca_mesmo_mes, status, congelado, cliente_id,
 //   clientes(id, nome, apelido), contrato_atendentes(usuario_id, percentual, data_inicio, data_fim, profiles(nome)))
-// avulsos: { id, data, valor, pagador, observacao } · extrato: receitas_extrato (tipo 'receita')
+// avulsos: { id, data, valor, pagador, observacao, competencia?, alocacao? } · extrato: receitas_extrato (tipo 'receita')
 export function itensReceita({ parcelas = [], avulsos = [], extrato = [], clientes = [] }) {
   const out = [];
   const nomeCliente = (c) => c?.apelido || c?.nome || 'Sem cliente';
@@ -106,8 +112,8 @@ export function itensReceita({ parcelas = [], avulsos = [], extrato = [], client
       origem: 'extrato', id: `x${r.id}`, tipo, clienteId: r.cliente_id || null,
       cliente: r.cliente_id ? nomeCliente(cliPorId[r.cliente_id] || ct?.clientes) : (r.pagador || 'Sem cliente'),
       contratoId: null, contrato: r.sub || r.observacao || 'Recebimento do extrato',
-      valor: Number(r.valor) || 0, comp: r.data, venc: r.data, pago: r.data, aberto: false,
-      aloc: ct ? alocacaoNaData(ct.contrato_atendentes, r.data) : [],
+      valor: Number(r.valor) || 0, comp: r.competencia || r.data, venc: r.data, pago: r.data, aberto: false,
+      aloc: alocacaoInformada(r.alocacao) || (ct ? alocacaoNaData(ct.contrato_atendentes, r.competencia || r.data) : []),
     });
   }
   for (const a of avulsos) {
@@ -115,7 +121,7 @@ export function itensReceita({ parcelas = [], avulsos = [], extrato = [], client
     out.push({
       origem: 'avulso', id: `a${a.id}`, tipo: 'extra', clienteId: null, cliente: a.pagador || 'Avulso',
       contratoId: null, contrato: a.observacao ? `Avulso · ${a.observacao}` : 'Recebimento avulso',
-      valor: Number(a.valor) || 0, comp: a.data, venc: a.data, pago: a.data, aberto: false, aloc: [],
+      valor: Number(a.valor) || 0, comp: a.competencia || a.data, venc: a.data, pago: a.data, aberto: false, aloc: alocacaoInformada(a.alocacao) || [],
     });
   }
   return out;
@@ -423,9 +429,6 @@ function periodoAnteriorMes(m) { const [a, b] = m.split('-').map(Number); return
 // ── História: o fixo por mês, quem mexeu nele e a carteira de cada pessoa ───
 // Trabalha sempre com o valor MENSAL do fixo pela competência (o que o contrato vale naquele mês), porque é ele que
 // muda quando um cliente entra, sai, reajusta ou troca de atendente.
-// 2025 vem do extrato (data do pagamento): mês pago em dobro ou pulado é nivelado pela mediana de 3 meses.
-const FIM_EXTRATO = '2025-12';
-const mediana3 = (a, b, c) => [a, b, c].sort((x, y) => x - y)[1];
 const mesSeguinte = (m) => { const [a, b] = m.split('-').map(Number); return b === 12 ? `${a + 1}-01` : `${a}-${String(b + 1).padStart(2, '0')}`; };
 export function mesesEntre(de, ate) { const out = []; for (let m = de; m <= ate; m = mesSeguinte(m)) out.push(m); return out; }
 
@@ -447,11 +450,9 @@ function niveisFixo(itens, meses) {
     const valor = {}, parte = {};
     let ultima = null;
     for (const m of meses) {
-      const ant = periodoAnterior(m), seg = periodoSeguinte(m);
-      const v = m > FIM_EXTRATO ? b(m) : m === INICIO_DADOS ? mediana3(b(m), b(seg), b(periodoSeguinte(seg))) : mediana3(b(ant), b(m), b(seg));
-      valor[m] = arred(v);
+      valor[m] = arred(b(m));
       const soma = Object.values(c.peso[m] || {}).reduce((t, x) => t + x, 0);
-      // mês sem lançamento (nivelado): vale a divisão do mês mais próximo
+      // mês sem lançamento: vale a divisão do mês anterior
       if (soma > 0) ultima = Object.fromEntries(Object.entries(c.peso[m]).map(([p, x]) => [p, x / soma]));
       parte[m] = ultima || { [SEM_ATENDENTE]: 1 };
     }

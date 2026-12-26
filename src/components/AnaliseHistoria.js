@@ -193,7 +193,7 @@ export default function AnaliseHistoria({ itens, regime, de, ate, hoje, pessoa, 
         <p className="ar-nota">
           {regime === 'caixa' ? 'As barras são o que entrou no mês; os nomes e o "de → para" seguem o contrato (mês do serviço), porque o dinheiro costuma entrar no mês seguinte. ' : ''}
           {!pessoa && 'As trilhas das pessoas usam a mesma escala, então dá para comparar a altura entre elas; cliente dividido entra pelo % de cada uma. '}
-          {de < '2026-01' && '2025 vem do extrato: mês pago em dobro ou pulado foi nivelado no valor mensal e parte dos clientes está sem atendente registrado. O valor exato está na Tabela por cliente.'}
+          {de < '2026-01' && 'Em 2025, os recebimentos sem parcela no painel (tirados do extrato) entram no mês do serviço, em geral o mês anterior ao pagamento.'}
         </p>
       </div>
     </>

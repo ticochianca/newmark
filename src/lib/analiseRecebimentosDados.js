@@ -21,8 +21,8 @@ export async function carregarItensReceita(sb) {
     tudo(() => sb.from('receitas_extrato').select('*').eq('tipo', 'receita').order('id')).catch(() => []),
   ]);
   const avulsos = [
-    ...boletos.map(b => ({ id: `b${b.id}`, data: b.data_situacao?.slice(0, 10), valor: b.valor_recebido ?? b.valor_nominal, pagador: b.pagador_nome, observacao: b.observacao })),
-    ...pix.map(p => ({ id: `p${p.id}`, data: p.data_transacao?.slice(0, 10), valor: p.valor, pagador: p.pagador_nome, observacao: p.observacao })),
+    ...boletos.map(b => ({ id: `b${b.id}`, data: b.data_situacao?.slice(0, 10), valor: b.valor_recebido ?? b.valor_nominal, pagador: b.pagador_nome, observacao: b.observacao, competencia: b.competencia, alocacao: b.alocacao })),
+    ...pix.map(p => ({ id: `p${p.id}`, data: p.data_transacao?.slice(0, 10), valor: p.valor, pagador: p.pagador_nome, observacao: p.observacao, competencia: p.competencia, alocacao: p.alocacao })),
   ];
   return itensReceita({ parcelas, avulsos, extrato, clientes });
 }

@@ -139,7 +139,10 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
   for (const a of avulsos) {
     if (!a.data) continue;
     // grupo/sub vêm prontos nos recebimentos tirados do extrato (receitas_extrato); nos avulsos do Inter, Extras
-    out.push({ secao: 'receita', grupo: a.grupo || GRUPO_EXTRAS, sub: a.sub || (a.observacao ? `Avulso · ${a.observacao}` : 'Avulso'), data: a.data, valor: Number(a.valor) || 0, descricao: [a.pagador, a.observacao].filter(Boolean).join(' — '), origem: 'avulso' });
+    // competência informada (mês do serviço) só vale fora do caixa
+    const data = !caixaRec && a.competencia ? a.competencia : a.data;
+    const ref = data !== a.data ? `recebido em ${a.data.split('-').reverse().join('/')}` : null;
+    out.push({ secao: 'receita', grupo: a.grupo || GRUPO_EXTRAS, sub: a.sub || (a.observacao ? `Avulso · ${a.observacao}` : 'Avulso'), data, valor: Number(a.valor) || 0, descricao: [a.pagador, a.observacao, ref].filter(Boolean).join(' — '), origem: 'avulso' });
   }
 
   const catPorId = Object.fromEntries(plano.map(c => [c.id, c]));

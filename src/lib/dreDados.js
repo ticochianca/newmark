@@ -29,14 +29,14 @@ export async function carregarDadosDre(supabase) {
     tudo(() => supabase.from('contas_pagar').select('id, recorrencia_id, vencimento').not('recorrencia_id', 'is', null).order('id')),
   ]);
   const entradas = [
-    ...boletos.map(b => ({ tipo: b.status_confirmacao, data: b.data_situacao?.slice(0, 10), valor: b.valor_recebido ?? b.valor_nominal, pagador: b.pagador_nome, observacao: b.observacao, categoria_id: b.categoria_id || null })),
-    ...pix.map(p => ({ tipo: p.status, data: p.data_transacao?.slice(0, 10), valor: p.valor, pagador: p.pagador_nome, observacao: p.observacao, categoria_id: p.categoria_id || null })),
+    ...boletos.map(b => ({ tipo: b.status_confirmacao, data: b.data_situacao?.slice(0, 10), valor: b.valor_recebido ?? b.valor_nominal, pagador: b.pagador_nome, observacao: b.observacao, categoria_id: b.categoria_id || null, competencia: b.competencia || null })),
+    ...pix.map(p => ({ tipo: p.status, data: p.data_transacao?.slice(0, 10), valor: p.valor, pagador: p.pagador_nome, observacao: p.observacao, categoria_id: p.categoria_id || null, competencia: p.competencia || null })),
   ];
   // Recebimentos tirados do extrato (2025, antes do painel ter as parcelas) — a tabela pode ainda não existir
   const doExtrato = await tudo(() => supabase.from('receitas_extrato').select('*').order('id')).catch(() => []);
   const avulsos = [
     ...entradas.filter(e => e.tipo === 'avulso'),
-    ...doExtrato.filter(r => r.tipo === 'receita').map(r => ({ data: r.data, valor: r.valor, pagador: r.pagador, observacao: r.observacao, grupo: r.grupo, sub: r.sub })),
+    ...doExtrato.filter(r => r.tipo === 'receita').map(r => ({ data: r.data, competencia: r.competencia || null, valor: r.valor, pagador: r.pagador, observacao: r.observacao, grupo: r.grupo, sub: r.sub })),
   ];
   const creditos = [
     ...entradas.filter(e => e.tipo === 'credito'),

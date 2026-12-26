@@ -321,3 +321,13 @@ test('regime variável: receita pelo caixa, despesa pela competência', async ()
   const c = lancamentosDre({ ...dados, regime: 'competencia' });
   assert.equal(c.find(l => l.secao === 'receita').data.slice(0, 7), '2026-02');
 });
+
+test('recebimento do extrato com competência informada: competência usa o mês do serviço, caixa a data', async () => {
+  const { lancamentosDre } = await import('../src/lib/dre.mjs');
+  const avulsos = [{ data: '2025-01-20', competencia: '2024-12-20', valor: 1000, grupo: 'Partido Fixo', sub: 'Cliente X', pagador: 'Cliente X' }];
+  const comp = lancamentosDre({ avulsos, regime: 'competencia', hoje: '2026-12-26' });
+  const cx = lancamentosDre({ avulsos, regime: 'caixa', hoje: '2026-12-26' });
+  const va = lancamentosDre({ avulsos, regime: 'variavel', hoje: '2026-12-26' });
+  assert.deepEqual([comp[0].data, cx[0].data, va[0].data], ['2024-12-20', '2025-01-20', '2025-01-20']);
+  assert.match(comp[0].descricao, /recebido em 20\/01\/2025/);
+});

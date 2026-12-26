@@ -144,3 +144,9 @@ test('história: o saldo e os eventos fecham com a diferença; troca de atendent
   assert.deepEqual(de('Erika').saldo.map(x => [x.cliente, x.tipo, x.valor, x.com?.[0]]), [['Fox', 'passou', -1000, 'Jadde'], ['Golf', 'saiu', -400, undefined]]);
   assert.deepEqual(de('Jadde').saldo.map(x => [x.cliente, x.tipo, x.meses[0]]), [['Fox', 'recebeu', '2026-04'], ['Hotel', 'entrou', '2026-09']]);
 });
+
+test('recebimento do extrato com competência e alocação informadas', () => {
+  const its = itensReceita({ extrato: [{ id: 1, data: '2025-02-18', competencia: '2025-01-18', valor: 1000, grupo: 'Partido Fixo', sub: 'Cliente X', pagador: 'Cliente X', alocacao: [{ pessoa: 'Ana', pct: 25 }, { pessoa: 'Bia', pct: 75 }] }],
+    avulsos: [{ id: 2, data: '2025-12-29', competencia: '2025-11-29', valor: 500, pagador: 'Cliente Y', alocacao: [{ pessoa: 'Bia', pct: 100 }] }] });
+  assert.deepEqual(its.map(i => [i.comp, i.pago, i.aloc.map(a => `${a.pessoa} ${a.pct}`).join('/')]), [['2025-01-18', '2025-02-18', 'Ana 25/Bia 75'], ['2025-11-29', '2025-12-29', 'Bia 100']]);
+});
