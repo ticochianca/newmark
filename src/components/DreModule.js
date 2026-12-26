@@ -21,15 +21,12 @@ import { investidoNasDatas } from '@/lib/investimentos.mjs';
 const fmt = (v) => (v == null ? '' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const fmtCel = (v) => (!v ? '–' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 0 }));
 const fmtData = (d) => (d ? new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-BR') : '-');
-const mesAtual = (desloc = 0) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + desloc); return d.toISOString().slice(0, 7); };
 const anoAtual = new Date().getFullYear();
 
-const PRESETS = {
-  '12m': { label: 'Últimos 12 meses', de: () => mesAtual(-11), ate: () => mesAtual(0) },
-  frente: { label: 'Próximos 12 meses', de: () => mesAtual(0), ate: () => mesAtual(11), projetar: true },
-};
-// Anos que dá para marcar (liga/desliga; vários de uma vez = do primeiro ao último marcado). 2025 é o primeiro com dados.
+// Anos que dá para marcar (liga/desliga, sempre em sequência). 2025 é o primeiro com dados; o último é o ano que vem.
 const ANOS = Array.from({ length: anoAtual + 1 - 2025 + 1 }, (_, i) => 2025 + i);
+// Meses para as datas exatas (select em vez de <input type="month">, que o Safari não tem)
+const MESES = ANOS.flatMap(a => Array.from({ length: 12 }, (_, i) => `${a}-${String(i + 1).padStart(2, '0')}`));
 
 // carregar: só para prévia/testes; por padrão lê do Supabase com a sessão do usuário (RLS de admin)
 export default function DreModule({ carregar = () => carregarDadosDre(supabase) }) {
@@ -38,9 +35,9 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
   const [carregando, setCarregando] = useState(true);
   const [regime, setRegime] = useState('caixa');
   const [agrupar, setAgrupar] = useState('mes');
-  const [preset, setPreset] = useState('12m');
-  const [de, setDe] = useState(PRESETS['12m'].de());
-  const [ate, setAte] = useState(PRESETS['12m'].ate());
+  const [[anoDe, anoAte], setAnos] = useState([anoAtual, anoAtual]); // primeiro e último ano marcados
+  const [faixa, setFaixa] = useState(null); // datas exatas: { de, ate } em meses
+  const [de, ate] = faixa ? [faixa.de, faixa.ate] : [`${anoDe}-01`, `${anoAte}-12`];
   const [abertos, setAbertos] = useState(() => new Set(['receita', 'despesa']));
   const [celula, setCelula] = useState(null);   // { linha, periodo } — os lançamentos são recalculados a cada carga
   const [editando, setEditando] = useState(null); // conta a pagar aberta para edição
@@ -74,23 +71,25 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
     return () => { vivo = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [anos, setAnos] = useState(() => new Set());
-  const escolherPreset = (p) => {
-    setPreset(p);
-    setAnos(new Set());
-    if (PRESETS[p]) { setDe(PRESETS[p].de()); setAte(PRESETS[p].ate()); if (PRESETS[p].projetar) setProjetar(true); }
+  // Marca/desmarca um ano (mesma regra da tela de Recebimentos): sempre em sequência e sobra pelo menos um. Com as datas
+  // exatas abertas, clicar num ano volta para os anos, só com ele marcado.
+  const alternarAno = (x) => {
+    let novo;
+    if (faixa) novo = [x, x];
+    else if (x < anoDe || x > anoAte) novo = [Math.min(x, anoDe), Math.max(x, anoAte)];
+    else if (anoDe === anoAte) novo = [anoDe, anoAte];
+    else novo = x === anoDe ? [anoDe + 1, anoAte] : [anoDe, x - 1];
+    setFaixa(null);
+    setAnos(novo);
+    if (novo[1] > anoAtual) setProjetar(true); // ano que ainda não começou só faz sentido com projeção
   };
-  const alternarAno = (a) => {
-    const n = new Set(anos);
-    if (n.has(a)) n.delete(a); else n.add(a);
-    if (!n.size) { escolherPreset('12m'); return; }
-    setAnos(n);
-    setPreset('');
-    const lista = [...n].sort();
-    setDe(`${lista[0]}-01`);
-    setAte(`${lista[lista.length - 1]}-12`);
-    if (lista[lista.length - 1] > anoAtual) setProjetar(true); // ano que ainda não começou só faz sentido com projeção
-  };
+  const abrirFaixa = () => setFaixa(faixa ? null : { de, ate });
+  // "de" depois de "até": o outro acompanha
+  const mudarFaixa = (campo, v) => setFaixa(f => {
+    const n = { ...f, [campo]: v };
+    if (n.de > n.ate) { if (campo === 'de') n.ate = v; else n.de = v; }
+    return n;
+  });
 
   const projecao = useMemo(
     () => (projetar ? { hoje, ate, receitas: projReceitas, despesas: projDespesas, recorrentes: projRecorrentes, distribuicao: projDistribuicao } : null),
@@ -245,20 +244,28 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
         <div className="dre-linha">
           <div className="dre-campo">
             <span className="dre-rot">Período</span>
-            <div className="dre-segmento" role="group" aria-label="Período">
-              <button type="button" className={preset === '12m' ? 'ativo' : ''} aria-pressed={preset === '12m'} onClick={() => escolherPreset('12m')}>{PRESETS['12m'].label}</button>
-              {ANOS.map(a => (
-                <button key={a} type="button" className={anos.has(a) ? 'ativo' : ''} aria-pressed={anos.has(a)} onClick={() => alternarAno(a)}
-                  title={anos.has(a) ? 'Clique para tirar este ano' : 'Clique para incluir este ano (dá para marcar vários)'}>{a}</button>
-              ))}
-              <button type="button" className={preset === 'frente' ? 'ativo' : ''} aria-pressed={preset === 'frente'} onClick={() => escolherPreset('frente')}>{PRESETS.frente.label}</button>
+            <div className="dre-segmento" role="group" aria-label="Período (clique nos anos para marcar ou desmarcar)">
+              {ANOS.map(a => {
+                const at = !faixa && a >= anoDe && a <= anoAte;
+                return <button key={a} type="button" className={at ? 'ativo' : ''} aria-pressed={at} onClick={() => alternarAno(a)} title={a > anoAtual ? 'Ano que vem: liga a projeção' : undefined}>{a}</button>;
+              })}
+              <button type="button" className={faixa ? 'ativo' : ''} aria-pressed={!!faixa} onClick={abrirFaixa}>Datas exatas</button>
             </div>
           </div>
-          <div className="dre-campo dre-datas">
-            <label className="dre-mes"><span className="sr-only">De</span><input type="month" className="form-control" aria-label="De" value={de} onChange={e => { setDe(e.target.value); setPreset(''); setAnos(new Set()); }} /></label>
-            <span className="dre-ate">até</span>
-            <label className="dre-mes"><span className="sr-only">Até</span><input type="month" className="form-control" aria-label="Até" value={ate} onChange={e => { setAte(e.target.value); setPreset(''); setAnos(new Set()); }} /></label>
-          </div>
+          {faixa && (
+            <div className="dre-campo">
+              <span className="dre-rot">De … até</span>
+              <div className="ar-faixa">
+                <select className="form-control" aria-label="De" value={faixa.de} onChange={e => mudarFaixa('de', e.target.value)}>
+                  {MESES.map(m => <option key={m} value={m}>{rotuloPeriodo(m)}</option>)}
+                </select>
+                <span>até</span>
+                <select className="form-control" aria-label="Até" value={faixa.ate} onChange={e => mudarFaixa('ate', e.target.value)}>
+                  {MESES.map(m => <option key={m} value={m}>{rotuloPeriodo(m)}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
           <div className="dre-campo dre-fora" ref={filtroRef}>
             <span className="dre-rot">Desconsiderar</span>
             <button type="button" className={`btn btn-secondary btn-sm dre-fora-btn ${fora.size ? 'ativo' : ''}`} aria-expanded={filtroAberto} aria-haspopup="true" onClick={() => setFiltroAberto(a => !a)} disabled={!dados}>
