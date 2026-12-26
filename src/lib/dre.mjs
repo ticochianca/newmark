@@ -106,12 +106,12 @@ export function competenciaParcela(p) {
 // recorrentes + recorrenciasExistentes ({ recorrencia_id, vencimento } de todas as contas, inclusive canceladas):
 // para projetar os meses de recorrente que ainda não têm conta.
 export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano = [], avulsos = [], creditos = [], naoClassificadas = [], regime = 'caixa',
-  projecao = null, recorrentes = [], recorrenciasExistentes = [] }) {
+  projecao = null, recorrentes = [], recorrenciasExistentes = [], hoje: hojeParam = null }) {
   const out = [];
   // 'variavel' = receitas pelo caixa, despesas pela competência
   const caixaRec = regime === 'caixa' || regime === 'variavel';
   const caixa = regime === 'caixa'; // despesas
-  const hoje = projecao?.hoje;
+  const hoje = projecao?.hoje || hojeParam || new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
   const cliente = (p) => p.contratos?.clientes?.apelido || p.contratos?.clientes?.nome || 'Sem cliente';
   // data de um item previsto; null = fica fora (atrasado sem querer os atrasados)
   const dataPrevista = (venc, comp, incluirAtrasados, peloCaixa = caixa) => {
@@ -155,10 +155,14 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
     const itens = partes[c.id]?.length
       ? partes[c.id].map(r => ({ cat: r.categoria_id, valor: Number(r.valor) * fator, pessoa: r.pessoa, detalhe: [r.descricao, detalheDev].filter(Boolean).join(' — ') }))
       : [{ cat: c.categoria_id, valor: total, detalhe: detalheDev }];
+    // abatimento da antecipação (linha negativa) fica no mesmo mês de referência do que ele abate (distribuição/variável)
+    const ehAbat = (it) => it.valor < 0 && secaoDaCategoria(catPorId[it.cat]) === 'antecipacao';
+    const principal = itens.find(it => !ehAbat(it));
+    const compPrincipal = !caixa && principal ? competenciaDespesa(data, catPorId[principal.cat], c.competencia) : null;
     for (const it of itens) {
       const cat = catPorId[it.cat];
       // competência: mês de referência (regra da categoria ou mês informado na conta)
-      const dataItem = caixa ? data : competenciaDespesa(data, cat, c.competencia);
+      const dataItem = caixa ? data : (ehAbat(it) && compPrincipal) ? compPrincipal : competenciaDespesa(data, cat, c.competencia);
       const ref = dataItem !== data ? `ref. ${rotuloPeriodo(dataItem.slice(0, 7))}, vence ${data.split('-').reverse().join('/')}` : null;
       out.push({
         ...linhaDespesa(cat, it.pessoa || c.favorecido), data: dataItem, valor: it.valor,
@@ -170,7 +174,11 @@ export function lancamentosDre({ parcelas = [], contas = [], rateios = [], plano
     if (c.status === 'Cancelado') continue;
     if (['Pago', 'Conciliado'].includes(c.status)) {
       const data = caixa ? (c.data_pagamento || c.vencimento) : c.vencimento;
-      if (data) lancarConta(c, data);
+      // ajuste sem pagamento com data futura (parte de uma distribuição/variável ainda a pagar): é previsto, como o resto
+      const ajusteFuturo = c.ajuste && (c.data_pagamento || c.vencimento) > hoje;
+      if (ajusteFuturo) {
+        if (projecao && projecao.despesas !== 'nenhuma') lancarConta(c, data, { previsto: true });
+      } else if (data) lancarConta(c, data);
     } else if (projecao && projecao.despesas !== 'nenhuma' && c.status === 'Programado') {
       const data = dataPrevista(c.vencimento, c.vencimento, projecao.despesas === 'com_vencidas');
       if (data) lancarConta(c, data, { previsto: true, nota: c.vencimento < hoje ? `vencida em ${c.vencimento.split('-').reverse().join('/')}` : (c.valor_estimado ? 'estimativa' : null) });

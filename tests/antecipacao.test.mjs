@@ -54,8 +54,19 @@ test('DRE: linha da antecipação vai para a pessoa; ajuste de valor 0 entra pel
   const rs = [...rateios, { conta_id: 'eriJan', categoria_id: 'dist', valor: 12375 }, { conta_id: 'eriJan', categoria_id: 'ant', valor: -12375 }];
   const fgts = cs[0]; fgts.data_pagamento = '2026-12-10';
   cs[1].data_pagamento = '2026-12-10';
-  const l = lancamentosDre({ contas: cs, rateios: rs, plano, regime: 'caixa' });
+  const l = lancamentosDre({ contas: cs, rateios: rs, plano, regime: 'caixa', hoje: '2027-02-01' });
   const ant = l.filter(x => x.secao === 'antecipacao');
   assert.deepEqual(ant.map(x => [x.grupo, x.valor]).sort(), [['Erika Macedo Maia Souza', -12375], ['Erika Macedo Maia Souza', 18967], ['Renata Domingos De Lira Chianca', 19452]]);
   assert.deepEqual(l.filter(x => x.secao === 'distribuicao').map(x => [x.grupo, x.valor]), [['Erika Macedo Maia Souza', 12375]]);
+});
+
+test('DRE: ajuste com data futura só entra com projeção (previsto); abatimento no mesmo mês de referência da distribuição', () => {
+  const cs = [{ id: 'eriJan', favorecido: 'Erika Macedo Maia Souza', status: 'Conciliado', ajuste: true, valor: 0, valor_pago: 0, data_pagamento: '2027-01-20', vencimento: '2027-01-20' }];
+  const rs = [{ conta_id: 'eriJan', categoria_id: 'dist', valor: 12375 }, { conta_id: 'eriJan', categoria_id: 'ant', valor: -12375 }];
+  assert.equal(lancamentosDre({ contas: cs, rateios: rs, plano, regime: 'competencia', hoje: '2026-12-25' }).length, 0);
+  const proj = { hoje: '2026-12-25', ate: '2027-03', receitas: 'nenhuma', despesas: 'futuras' };
+  const l = lancamentosDre({ contas: cs, rateios: rs, plano, regime: 'competencia', projecao: proj });
+  assert.equal(l.length, 2);
+  assert.ok(l.every(x => x.previsto));
+  assert.equal(new Set(l.map(x => x.data.slice(0, 7))).size, 1); // distribuição e abatimento no mesmo mês
 });
