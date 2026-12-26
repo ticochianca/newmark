@@ -1300,6 +1300,8 @@ tbody tr.extrato-dia:hover td { background-color: var(--bg-subtle); }
 .ar-filtro-pessoas button:hover { background: var(--bg-hover); }
 .ar-filtro-pessoas button.ativo { background: var(--secondary); border-color: var(--secondary); color: #fff; }
 .ar-filtro-pessoas button.ativo i { box-shadow: 0 0 0 2px #fff; }
+.ar-faixa { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
+.ar-faixa .form-control { width: auto; padding: 6px 10px; }
 .ar-aviso { padding: 9px 14px; border-radius: 8px; background: var(--warning-bg); color: var(--warning); font-size: 13px; }
 
 .ar-cartao { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; min-width: 0; }

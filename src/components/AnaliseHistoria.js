@@ -4,7 +4,7 @@
 // trilha por pessoa, mês a mês, com o nome do cliente no mês em que entrou, saiu ou trocou de atendente.
 // Regras em src/lib/analiseRecebimentos.mjs (historia).
 import { useMemo, useState } from 'react';
-import { historia, serie, extrasDoPeriodo, pesoDe, periodoAnterior, SEM_ATENDENTE } from '@/lib/analiseRecebimentos.mjs';
+import { historia, serie, extrasDoPeriodo, pesoDe, periodoAnterior, mesesEntre, SEM_ATENDENTE } from '@/lib/analiseRecebimentos.mjs';
 import { rotuloPeriodo, periodoDe } from '@/lib/dre.mjs';
 import { getPersonColor } from '@/lib/personColors';
 
@@ -147,16 +147,16 @@ function Trilha({ h, t, dados, dadosPessoas, regime, teto, grupos, onPessoa, onM
   );
 }
 
-// Diferença contra o ano anterior
-function Contra({ v, antes, ano }) {
+// Diferença contra o mesmo intervalo do ano anterior
+function Contra({ v, antes, ant }) {
   if (antes == null) return null;
   const d = v - antes;
-  if (Math.abs(d) < 1) return <span className="arh-contra">igual a {Number(ano) - 1}</span>;
-  return <span className={`arh-contra ${d > 0 ? 'pos' : 'neg'}`}>{d > 0 ? '▲' : '▼'} {reais(Math.abs(d))} vs {Number(ano) - 1}{antes > 1 ? ` (${Math.abs((d / antes) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%)` : ''}</span>;
+  if (Math.abs(d) < 1) return <span className="arh-contra">igual a {ant}</span>;
+  return <span className={`arh-contra ${d > 0 ? 'pos' : 'neg'}`}>{d > 0 ? '▲' : '▼'} {reais(Math.abs(d))} vs {ant}{antes > 1 ? ` (${Math.abs((d / antes) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%)` : ''}</span>;
 }
 
-// O movimento todo do ano: total = fixo + extras
-function Movimento({ ano, regime, pessoa, fixo, fixoAntes, ex }) {
+// O movimento todo do intervalo: total = fixo + extras
+function Movimento({ ano, ant, regime, pessoa, fixo, fixoAntes, ex }) {
   const partes = [
     [`${regime === 'caixa' ? 'Recebido' : 'Faturado'} em ${ano}${pessoa ? ` · ${nomeCurto(pessoa)}` : ''}`, fixo + ex.total, ex.antes == null ? null : fixoAntes + ex.antes, ''],
     ['Fixo', fixo, fixoAntes, '='], ['Extras', ex.total, ex.antes, '+'],
@@ -166,7 +166,7 @@ function Movimento({ ano, regime, pessoa, fixo, fixoAntes, ex }) {
       {partes.map(([r, v, antes, op]) => (
         <div key={op} className="arh-mov-item">
           {op && <span className="arh-op" aria-hidden="true">{op}</span>}
-          <div><div className="ar-hero-rot">{r}</div><div className={`arh-num ${op ? 'menor' : ''}`}>{reais(v)}</div><Contra v={v} antes={antes} ano={ano} /></div>
+          <div><div className="ar-hero-rot">{r}</div><div className={`arh-num ${op ? 'menor' : ''}`}>{reais(v)}</div><Contra v={v} antes={antes} ant={ant} /></div>
         </div>
       ))}
     </div>
@@ -174,9 +174,8 @@ function Movimento({ ano, regime, pessoa, fixo, fixoAntes, ex }) {
 }
 
 const MAX_CLIENTES = 7;
-function BalancaExtras({ ex, ano }) {
+function BalancaExtras({ ex, ano, ant }) {
   const [todos, setTodos] = useState(false);
-  const ant = Number(ano) - 1;
   const compara = ex.antes != null;
   const linhas = ex.clientes.map(c => ({ ...c, dif: compara ? c.valor - c.antes : c.valor })).filter(c => Math.abs(c.dif) >= 1);
   const maior = Math.max(1, ...linhas.map(c => Math.abs(c.dif)));
@@ -217,7 +216,7 @@ function BalancaExtras({ ex, ano }) {
   );
 }
 
-function Extras({ ex, h, regime, ano, grupos, umAno, pessoa, hoje, onPessoa, onMes }) {
+function Extras({ ex, h, regime, ano, ant, grupos, umAno, pessoa, hoje, onPessoa, onMes }) {
   const caixa = regime === 'caixa';
   const teto = Math.max(1, ...ex.meses.map(m => m.total + (caixa ? m.inad : 0))) * 1.02;
   const corridos = ex.meses.filter(m => !previsto(h, m.mes));
@@ -229,9 +228,9 @@ function Extras({ ex, h, regime, ano, grupos, umAno, pessoa, hoje, onPessoa, onM
       <div className="arh-frase">
         {ex.antes != null && <><span className="arh-num">{reais(ex.antes)}</span><span className="arh-seta" aria-label="para">→</span></>}
         <span className="arh-num">{reais(ex.total)}</span>
-        {ex.antes != null ? <span className={`arh-dif ${Math.abs(ex.total - ex.antes) < 1 ? '' : ex.total > ex.antes ? 'pos' : 'neg'}`}>{Math.abs(ex.total - ex.antes) < 1 ? 'ficou igual' : `${ex.total > ex.antes ? 'subiu' : 'caiu'} ${reais(Math.abs(ex.total - ex.antes))} contra ${Number(ano) - 1}`}</span> : <span className="ar-mudo">em {ano}</span>}
+        {ex.antes != null ? <span className={`arh-dif ${Math.abs(ex.total - ex.antes) < 1 ? '' : ex.total > ex.antes ? 'pos' : 'neg'}`}>{Math.abs(ex.total - ex.antes) < 1 ? 'ficou igual' : `${ex.total > ex.antes ? 'subiu' : 'caiu'} ${reais(Math.abs(ex.total - ex.antes))} contra ${ant}`}</span> : <span className="ar-mudo">em {ano}</span>}
       </div>
-      <BalancaExtras ex={ex} ano={ano} />
+      <BalancaExtras ex={ex} ano={ano} ant={ant} />
       {!pessoa && (
         <div className="arh-ex-pessoas">
           {ex.pessoas.filter(p => p.valor > 0.5 || p.antes > 0.5).map(p => {
@@ -293,7 +292,10 @@ function Extras({ ex, h, regime, ano, grupos, umAno, pessoa, hoje, onPessoa, onM
 export default function AnaliseHistoria({ itens, regime, de, ate, hoje, pessoa, onPessoa, onMes }) {
   const h = useMemo(() => historia(itens, { de, ate, hoje }), [itens, de, ate, hoje]);
   const umAno = h.meses.length <= 12;
-  const ano = lista([...new Set(h.meses.map(m => m.slice(0, 4)))]);
+  // nome do intervalo: anos inteiros ("2025 e 2026"), um mês ("mar/26") ou de um mês a outro ("mar/26 a jun/26")
+  const nomeIntervalo = (a, b) => (a.endsWith('-01') && b.endsWith('-12') ? lista(mesesEntre(a, b).filter(m => m.endsWith('-01')).map(m => m.slice(0, 4)))
+    : a === b ? rotuloPeriodo(a) : `${rotuloPeriodo(a)} a ${rotuloPeriodo(b)}`);
+  const ano = nomeIntervalo(de, ate), ant = nomeIntervalo(periodoAnterior(de, 'ano'), periodoAnterior(ate, 'ano'));
   const trilhas = useMemo(() => h.trilhas.map(t => ({ t, dados: serie(itens, { periodos: h.meses, regime, agrupar: 'mes', hoje, pessoa: t.pessoa }) }))
     .filter(({ t, dados }) => !t.pessoa || dados.some(x => x.fixo > 0.5 || (t.pessoa !== SEM_ATENDENTE && x.extra > 0.5))), [h, itens, regime, hoje]);
   const ex = useMemo(() => extrasDoPeriodo(itens, { de, ate, hoje, regime, pessoa, comparar: umAno }), [itens, de, ate, hoje, regime, pessoa, umAno]);
@@ -320,7 +322,7 @@ export default function AnaliseHistoria({ itens, regime, de, ate, hoje, pessoa, 
   return (
     <>
       {h.fim > hoje.slice(0, 7) && <div className="ar-aviso">Previsão: só entra o que já está lançado. Contrato que ainda vai ser renovado aparece como “contrato termina”, e os extras ainda não fechados não aparecem.</div>}
-      <Movimento ano={ano} regime={regime} pessoa={pessoa} fixo={fixoAno} fixoAntes={ex.antes == null ? null : fixoAntes} ex={ex} />
+      <Movimento ano={ano} ant={ant} regime={regime} pessoa={pessoa} fixo={fixoAno} fixoAntes={ex.antes == null ? null : fixoAntes} ex={ex} />
       <Resposta h={h} t={foco.t} regime={regime} aberto={aberto} ano={ano} />
       <div className="ar-cartao">
         <div className="ar-cartao-tit">{regime === 'caixa' ? 'Fixo recebido por mês e quem mexeu nele' : 'Fixo por mês e quem mexeu nele'}
@@ -338,7 +340,7 @@ export default function AnaliseHistoria({ itens, regime, de, ate, hoje, pessoa, 
           {de < '2026-01' && 'Em 2025, os recebimentos sem parcela no painel (tirados do extrato) entram no mês do serviço, em geral o mês anterior ao pagamento.'}
         </p>
       </div>
-      <Extras ex={ex} h={h} regime={regime} ano={ano} grupos={grupos} umAno={umAno} pessoa={pessoa} hoje={hoje} onPessoa={onPessoa} onMes={onMes} />
+      <Extras ex={ex} h={h} regime={regime} ano={ano} ant={ant} grupos={grupos} umAno={umAno} pessoa={pessoa} hoje={hoje} onPessoa={onPessoa} onMes={onMes} />
     </>
   );
 }

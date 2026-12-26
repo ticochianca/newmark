@@ -4,8 +4,8 @@
 // recebido (caixa). Regras em src/lib/analiseRecebimentos.mjs.
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { apiFetch } from '@/lib/apiFetch';
-import { serie, matrizClientes, pessoasDosItens, pesoDe, INICIO_DADOS, SEM_ATENDENTE } from '@/lib/analiseRecebimentos.mjs';
-import { rotuloPeriodo, listarPeriodos } from '@/lib/dre.mjs';
+import { serie, matrizClientes, pessoasDosItens, pesoDe, INICIO_DADOS, mesesEntre, SEM_ATENDENTE } from '@/lib/analiseRecebimentos.mjs';
+import { rotuloPeriodo, listarPeriodos, mesesDoPeriodo } from '@/lib/dre.mjs';
 import { hojeBrasil } from '@/lib/saldo.mjs';
 import { getPersonColor } from '@/lib/personColors';
 import AnaliseHistoria from '@/components/AnaliseHistoria';
@@ -175,6 +175,7 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
   const [modo, setModo] = useState(inicial.modo || 'historia'); // 'historia' | 'linha'
   const anoHoje = Number(hoje.slice(0, 4));
   const [[anoDe, anoAte], setAnos] = useState(inicial.anos || [anoHoje, anoHoje]); // primeiro e último ano marcados
+  const [faixa, setFaixa] = useState(inicial.de && inicial.ate ? { de: inicial.de, ate: inicial.ate } : null); // datas exatas (meses)
 
   const buscar = () => {
     setCarregando(true); setErro('');
@@ -190,20 +191,33 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
   for (let x = Number(INICIO_DADOS.slice(0, 4)); x <= anoHoje + 1; x++) anos.push(x);
   // Marca/desmarca um ano. Os anos ficam sempre em sequência (marcar 2027 com 2025 traz 2026; tirar o do meio fica com
   // os anteriores) e sobra pelo menos um.
-  const alternarAno = (x) => setAnos(([d, a]) => {
+  // com as datas exatas abertas, clicar num ano volta para os anos, só com ele marcado
+  const alternarAno = (x) => (faixa ? (setFaixa(null), setAnos([x, x])) : setAnos(([d, a]) => {
     if (x < d || x > a) return [Math.min(x, d), Math.max(x, a)];
     if (d === a) return [d, a];
     return x === d ? [d + 1, a] : [d, x - 1];
+  }));
+  const [mesDe, mesAte] = faixa ? [faixa.de, faixa.ate] : [`${anoDe}-01`, `${anoAte}-12`];
+  const mesesEscolha = mesesEntre(INICIO_DADOS, `${anoHoje + 1}-12`);
+  const abrirFaixa = () => setFaixa(faixa ? null : { de: mesDe, ate: mesAte });
+  // "de" depois de "até": o outro acompanha
+  const mudarFaixa = (campo, v) => setFaixa(f => {
+    const n = { ...f, [campo]: v };
+    if (n.de > n.ate) { if (campo === 'de') n.ate = v; else n.de = v; }
+    return n;
   });
   // quem tem carteira no intervalo escolhido (a pessoa já selecionada continua na lista)
   const pessoasDisponiveis = useMemo(() => {
-    const noIntervalo = (d) => d >= `${anoDe}-01` && d <= `${anoAte}-12-31`;
+    const noIntervalo = (d) => d >= mesDe && d <= `${mesAte}-31`;
     const doPeriodo = (itens || []).filter(it => noIntervalo(it.comp) || (it.pago && noIntervalo(it.pago)));
     const ps = pessoasDosItens(doPeriodo);
     if (!ps.includes(SEM_ATENDENTE) && doPeriodo.some(it => pesoDe(it, SEM_ATENDENTE) > 0.001)) ps.push(SEM_ATENDENTE);
     return pessoa && !ps.includes(pessoa) ? [...ps, pessoa] : ps;
-  }, [itens, anoDe, anoAte, pessoa]);
-  const periodosLinha = useMemo(() => listarPeriodos(`${anoDe}-01`, `${anoAte}-12`, agrupar), [anoDe, anoAte, agrupar]);
+  }, [itens, mesDe, mesAte, pessoa]);
+  const periodosLinha = useMemo(() => listarPeriodos(mesDe, mesAte, agrupar), [mesDe, mesAte, agrupar]);
+  // trimestre/semestre com datas exatas: os períodos das pontas entram inteiros
+  const mesesDe = (p) => { const { ano, de, ate } = mesesDoPeriodo(p); return mesesEntre(`${ano}-${String(de).padStart(2, '0')}`, `${ano}-${String(ate).padStart(2, '0')}`); };
+  const sobra = periodosLinha.length ? [...new Set([...mesesDe(periodosLinha[0]), ...mesesDe(periodosLinha[periodosLinha.length - 1])])].filter(m => m < mesDe || m > mesAte) : [];
   const mz = useMemo(() => (itens && modo === 'linha' ? matrizClientes(itens, { periodos: periodosLinha, regime, agrupar, hoje, pessoa }) : null), [itens, modo, periodosLinha, regime, agrupar, hoje, pessoa]);
   const serieLinha = useMemo(() => (itens && modo === 'linha' ? serie(itens, { periodos: periodosLinha, regime, agrupar, hoje, pessoa }) : []), [itens, modo, periodosLinha, regime, agrupar, hoje, pessoa]);
   // clique num mês de "O que aconteceu": abre a tabela por mês com a coluna dele destacada
@@ -242,11 +256,26 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
             <span className="dre-rot">Intervalo</span>
             <div className="dre-segmento" role="group" aria-label="Anos (clique para marcar ou desmarcar)">
               {anos.map(x => {
-                const at = x >= anoDe && x <= anoAte;
+                const at = !faixa && x >= anoDe && x <= anoAte;
                 return <button key={x} type="button" className={at ? 'ativo' : ''} aria-pressed={at} title={x > anoHoje ? 'Previsão: o que já está lançado' : undefined} onClick={() => alternarAno(x)}>{x}</button>;
               })}
+              <button type="button" className={faixa ? 'ativo' : ''} aria-pressed={!!faixa} onClick={abrirFaixa}>Datas exatas</button>
             </div>
           </div>
+          {faixa && (
+            <div className="dre-campo">
+              <span className="dre-rot">De … até</span>
+              <div className="ar-faixa">
+                <select className="form-control" aria-label="De" value={faixa.de} onChange={e => mudarFaixa('de', e.target.value)}>
+                  {mesesEscolha.map(m => <option key={m} value={m}>{rotuloPeriodo(m)}</option>)}
+                </select>
+                <span>até</span>
+                <select className="form-control" aria-label="Até" value={faixa.ate} onChange={e => mudarFaixa('ate', e.target.value)}>
+                  {mesesEscolha.map(m => <option key={m} value={m}>{rotuloPeriodo(m)}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
           <div className="dre-acoes">
             <button type="button" className="btn btn-secondary btn-sm" onClick={buscar} disabled={carregando} aria-label="Recarregar" title="Recarregar"><IconeRecarregar /></button>
           </div>
@@ -272,6 +301,7 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
         {regime === 'caixa'
           ? 'Recebido (caixa): parcelas pela data em que foram pagas, mais recebimentos avulsos. Atrasos = o que venceu e não entrou no período.'
           : 'Faturado (competência): parcelas no mês do serviço (mesma regra da DRE), pagas ou não. Fixo = contratos de partido fixo; Extras = projetos por etapas, mensais e avulsos.'}
+        {sobra.length > 0 && ` Os ${NOME_PERIODO[agrupar]}s das pontas aparecem inteiros: ${sobra.map(rotuloPeriodo).join(', ')} também entra${sobra.length > 1 ? 'm' : ''}.`}
         {pessoa && ` Mostrando só a carteira de ${primeiroNome(pessoa)}: cada cliente entra pelo % de alocação dela no período.`}
       </p>}
 
@@ -279,7 +309,7 @@ export default function AnaliseRecebimentosModule({ carregar = carregarDaApi, ho
       {!itens && !erro && <div className="dre-vazio">Carregando…</div>}
 
       {itens && modo === 'historia' && (
-        <AnaliseHistoria itens={itens} regime={regime} de={`${anoDe}-01`} ate={`${anoAte}-12`} hoje={hoje} pessoa={pessoa} onPessoa={setPessoa} onMes={abrirMes} />
+        <AnaliseHistoria itens={itens} regime={regime} de={mesDe} ate={mesAte} hoje={hoje} pessoa={pessoa} onPessoa={setPessoa} onMes={abrirMes} />
       )}
 
       {mz && (
