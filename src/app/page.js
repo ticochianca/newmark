@@ -17,12 +17,13 @@ import ExtratoModule from '@/components/ExtratoModule';
 import DreModule from '@/components/DreModule';
 import FluxoCaixaModule from '@/components/FluxoCaixaModule';
 import InvestimentosModule from '@/components/InvestimentosModule';
+import AnaliseRecebimentosModule from '@/components/AnaliseRecebimentosModule';
 import ContasPagarModule from '@/components/ContasPagarModule';
 
 // Nome exibido no topo de cada tela (a chave interna da aba não tem acentos)
 const TITULOS_ABA = {
   dashboard: 'Dashboard', clientes: 'Clientes', contratos: 'Contratos', parcelas: 'Parcelas',
-  alocacoes: 'Alocações', emissoes: 'Emissões', extrato: 'Extrato', contas_pagar: 'Contas a pagar', dre: 'DRE', fluxo: 'Fluxo de caixa', investimentos: 'Investimentos', agenda: 'Agenda',
+  alocacoes: 'Alocações', emissoes: 'Emissões', extrato: 'Extrato', contas_pagar: 'Contas a pagar', dre: 'DRE', fluxo: 'Fluxo de caixa', investimentos: 'Investimentos', recebimentos: 'Análise de recebimentos', agenda: 'Agenda',
   site: 'Site', usuarios: 'Usuários', reembolsos: 'Reembolsos',
 };
 
@@ -110,7 +111,7 @@ export default function Home() {
         setCurrentProfile(profile);
         // Link direto para uma tela (ex.: ?aba=contas_pagar, usado pelos links do conector MCP)
         const aba = new URLSearchParams(window.location.search).get('aba');
-        if (['contas_pagar', 'dre', 'fluxo', 'investimentos', 'emissoes', 'reembolsos', 'extrato', 'parcelas', 'contratos', 'clientes'].includes(aba)) setActiveTab(aba);
+        if (['contas_pagar', 'dre', 'fluxo', 'investimentos', 'recebimentos', 'emissoes', 'reembolsos', 'extrato', 'parcelas', 'contratos', 'clientes'].includes(aba)) setActiveTab(aba);
         setLoading(false);
         fetchReembolsosBadge();
         fetchSiteContatosBadge();
@@ -166,6 +167,7 @@ export default function Home() {
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'extrato'    ? 'active' : ''}`} aria-current={activeTab === 'extrato' ? 'page' : undefined} onClick={() => setActiveTab('extrato')}>Extrato</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'contas_pagar' ? 'active' : ''}`} aria-current={activeTab === 'contas_pagar' ? 'page' : undefined} onClick={() => setActiveTab('contas_pagar')}>Contas a pagar</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'dre' ? 'active' : ''}`} aria-current={activeTab === 'dre' ? 'page' : undefined} onClick={() => setActiveTab('dre')}>DRE</button>}
+          {currentProfile       && <button type="button" className={`nav-item ${activeTab === 'recebimentos' ? 'active' : ''}`} aria-current={activeTab === 'recebimentos' ? 'page' : undefined} onClick={() => setActiveTab('recebimentos')}>Análise de recebimentos</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'fluxo' ? 'active' : ''}`} aria-current={activeTab === 'fluxo' ? 'page' : undefined} onClick={() => setActiveTab('fluxo')}>Fluxo de caixa</button>}
           {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'investimentos' ? 'active' : ''}`} aria-current={activeTab === 'investimentos' ? 'page' : undefined} onClick={() => setActiveTab('investimentos')}>Investimentos</button>}
           {canSee('agenda')     && <button type="button" className={`nav-item ${activeTab === 'agenda'     ? 'active' : ''}`} aria-current={activeTab === 'agenda' ? 'page' : undefined} onClick={() => setActiveTab('agenda')}>Agenda</button>}
@@ -247,6 +249,7 @@ export default function Home() {
         {activeTab === 'extrato'    && isAdmin && <ExtratoModule />}
         {activeTab === 'contas_pagar' && isAdmin && <ContasPagarModule />}
         {activeTab === 'dre'        && isAdmin && <DreModule />}
+        {activeTab === 'recebimentos' && currentProfile && <AnaliseRecebimentosModule />}
         {activeTab === 'fluxo'      && isAdmin && <FluxoCaixaModule />}
         {activeTab === 'investimentos' && isAdmin && <InvestimentosModule />}
         {activeTab === 'agenda'     && <AgendaModule     permissao={perm('agenda')}     userId={currentProfile?.id} />}

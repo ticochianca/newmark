@@ -1,0 +1,291 @@
+// Análise dos recebimentos: por que o faturado (competência) ou o recebido (caixa) subiu ou caiu de um período
+// para outro. Regras puras, usadas pela tela (src/components/AnaliseRecebimentosModule.js) e pelos testes.
+//
+// Itens de receita (normalizados por `itensReceita`):
+//   fixo  = parcela de contrato de partido fixo (ou recebimento do extrato classificado como Partido Fixo)
+//   extra = parcelas dos demais contratos (etapas, mensal), recebimentos avulsos e extras do extrato
+// Competência: mês do serviço da parcela (mesma regra da DRE). Caixa: data do pagamento.
+//
+// Ponte (de um período para o outro), sempre somando exatamente a diferença:
+//   Novos clientes  = fixo de quem não tinha fixo no período de comparação
+//   Saídas          = fixo de quem tinha e deixou de ter (contrato encerrado, congelado…)
+//   Variação        = mudança de valor do fixo de quem continuou (reajuste, desconto)
+//   Transferências  = só na visão de uma pessoa: cliente que continuou mas mudou de atendente (ou de %)
+//   Extras          = diferença nos extras
+//   Atrasos         = só no caixa: o que venceu e não foi pago no período, menos o que entrou de outros períodos
+// No caixa a ponte usa o "devido" (vencimento até hoje) para separar o efeito do valor do efeito dos atrasos.
+
+import { competenciaParcela, periodoDe, fimPeriodo, mesesDoPeriodo, GRUPO_PARTIDO_FIXO } from './dre.mjs';
+
+const arred = (v) => Math.round(v * 100) / 100;
+const ZERO = 0.005;
+export const SEM_ATENDENTE = 'Sem atendente';
+const ABERTAS = ['Pendente', 'NF Emitida'];
+
+export function inicioPeriodo(p) {
+  const { ano, de } = mesesDoPeriodo(p);
+  return `${ano}-${String(de).padStart(2, '0')}-01`;
+}
+// Período anterior (ou o mesmo do ano anterior) no mesmo agrupamento
+export function periodoAnterior(p, modo = 'anterior') {
+  const ano = Number(p.slice(0, 4));
+  if (modo === 'ano') return `${ano - 1}${p.slice(4)}`;
+  if (/^\d{4}$/.test(p)) return String(ano - 1);
+  const n = Number(p.slice(6));
+  if (/-S\d$/.test(p)) return n === 1 ? `${ano - 1}-S2` : `${ano}-S1`;
+  if (/-T\d$/.test(p)) return n === 1 ? `${ano - 1}-T4` : `${ano}-T${n - 1}`;
+  const m = Number(p.slice(5, 7));
+  return m === 1 ? `${ano - 1}-12` : `${ano}-${String(m - 1).padStart(2, '0')}`;
+}
+export function periodoSeguinte(p) {
+  const ano = Number(p.slice(0, 4));
+  if (/^\d{4}$/.test(p)) return String(ano + 1);
+  const n = Number(p.slice(6));
+  if (/-S\d$/.test(p)) return n === 2 ? `${ano + 1}-S1` : `${ano}-S2`;
+  if (/-T\d$/.test(p)) return n === 4 ? `${ano + 1}-T1` : `${ano}-T${n + 1}`;
+  const m = Number(p.slice(5, 7));
+  return m === 12 ? `${ano + 1}-01` : `${ano}-${String(m + 1).padStart(2, '0')}`;
+}
+export function ultimosPeriodos(p, n) {
+  const out = [p];
+  while (out.length < n) out.unshift(periodoAnterior(out[0]));
+  return out;
+}
+
+// Alocação (quem atende) de um contrato numa data: [{ pessoa, pct }] — soma limitada a 100%
+function alocacaoNaData(atendentes, data) {
+  const ativos = (atendentes || []).filter(a => (!a.data_inicio || data >= a.data_inicio) && (!a.data_fim || data <= a.data_fim)
+    && (!a.data_inicio || !a.data_fim || a.data_fim >= a.data_inicio) && Number(a.percentual) > 0);
+  const soma = ativos.reduce((t, a) => t + Number(a.percentual), 0);
+  const f = soma > 100 ? 100 / soma : 1;
+  const porPessoa = {};
+  for (const a of ativos) {
+    const nome = a.profiles?.nome || a.pessoa || 'Sem nome';
+    porPessoa[nome] = (porPessoa[nome] || 0) + Number(a.percentual) * f;
+  }
+  return Object.entries(porPessoa).map(([pessoa, pct]) => ({ pessoa, pct }));
+}
+
+// Normaliza as receitas: parcelas (menos as congeladas), avulsos do Inter e recebimentos tirados do extrato (2025).
+// parcelas: com contratos(id, titulo, tipo_cobranca, cobranca_mesmo_mes, status, congelado, cliente_id,
+//   clientes(id, nome, apelido), contrato_atendentes(usuario_id, percentual, data_inicio, data_fim, profiles(nome)))
+// avulsos: { id, data, valor, pagador, observacao } · extrato: receitas_extrato (tipo 'receita')
+export function itensReceita({ parcelas = [], avulsos = [], extrato = [], clientes = [] }) {
+  const out = [];
+  const nomeCliente = (c) => c?.apelido || c?.nome || 'Sem cliente';
+  const contratosPorCliente = {};
+  for (const p of parcelas) {
+    const c = p.contratos;
+    if (!c?.cliente_id) continue;
+    (contratosPorCliente[c.cliente_id] ||= new Map()).set(c.id, c);
+  }
+  for (const p of parcelas) {
+    if (p.status === 'Congelada' || p.status === 'Cancelada') continue;
+    const c = p.contratos || {};
+    const comp = competenciaParcela(p);
+    if (!comp) continue;
+    out.push({
+      origem: 'parcela', id: p.id, tipo: c.tipo_cobranca === 'partido_fixo' ? 'fixo' : 'extra',
+      clienteId: c.cliente_id || null, cliente: nomeCliente(c.clientes), contratoId: c.id || null, contrato: c.titulo || 'Contrato',
+      valor: Number(p.valor) || 0, comp, venc: p.data_vencimento || null,
+      pago: p.status === 'Paga' ? (p.data_pagamento || p.data_vencimento) : null, aberto: ABERTAS.includes(p.status),
+      aloc: alocacaoNaData(c.contrato_atendentes, comp), numero: p.numero,
+    });
+  }
+  const cliPorId = Object.fromEntries(clientes.map(c => [c.id, c]));
+  for (const r of extrato) {
+    if (!r.data) continue;
+    const tipo = r.grupo === GRUPO_PARTIDO_FIXO ? 'fixo' : 'extra';
+    // sem contrato: usa quem atendia um contrato do cliente (do mesmo tipo, se houver) naquela data
+    const cs = [...(contratosPorCliente[r.cliente_id]?.values() || [])];
+    const ct = cs.find(c => (c.tipo_cobranca === 'partido_fixo') === (tipo === 'fixo')) || cs[0];
+    out.push({
+      origem: 'extrato', id: `x${r.id}`, tipo, clienteId: r.cliente_id || null,
+      cliente: r.cliente_id ? nomeCliente(cliPorId[r.cliente_id] || ct?.clientes) : (r.pagador || 'Sem cliente'),
+      contratoId: null, contrato: r.sub || r.observacao || 'Recebimento do extrato',
+      valor: Number(r.valor) || 0, comp: r.data, venc: r.data, pago: r.data, aberto: false,
+      aloc: ct ? alocacaoNaData(ct.contrato_atendentes, r.data) : [],
+    });
+  }
+  for (const a of avulsos) {
+    if (!a.data) continue;
+    out.push({
+      origem: 'avulso', id: `a${a.id}`, tipo: 'extra', clienteId: null, cliente: a.pagador || 'Avulso',
+      contratoId: null, contrato: a.observacao ? `Avulso · ${a.observacao}` : 'Recebimento avulso',
+      valor: Number(a.valor) || 0, comp: a.data, venc: a.data, pago: a.data, aberto: false, aloc: [],
+    });
+  }
+  return out;
+}
+
+// Pessoas que aparecem nas alocações (mais "Sem atendente" se sobrar algum %)
+export function pessoasDosItens(itens) {
+  const s = new Set();
+  for (const it of itens) for (const a of it.aloc) s.add(a.pessoa);
+  return [...s].sort((a, b) => a.localeCompare(b));
+}
+// Fração do item que é da pessoa (null = todos)
+export function pesoDe(it, pessoa) {
+  if (!pessoa) return 1;
+  const soma = it.aloc.reduce((t, a) => t + a.pct, 0);
+  if (pessoa === SEM_ATENDENTE) return Math.max(0, 100 - soma) / 100;
+  return (it.aloc.find(a => a.pessoa === pessoa)?.pct || 0) / 100;
+}
+
+// Valores de um período: base (o que a tela mostra no regime) e ref (o devido: no caixa, pelo vencimento até hoje)
+function valoresDoPeriodo(itens, p, { regime, agrupar, hoje }) {
+  const ini = inicioPeriodo(p), fim = fimPeriodo(p);
+  const limite = fim < hoje ? fim : hoje;
+  const base = [], ref = [], inad = [], aVencer = [], atrasados = [], adiantados = [], pagosAntes = [];
+  for (const it of itens) {
+    if (regime === 'competencia') {
+      if (periodoDe(it.comp, agrupar) === p) { base.push(it); ref.push(it); }
+      continue;
+    }
+    const pagoNo = it.pago && it.pago >= ini && it.pago <= fim;
+    const vencNo = it.venc && it.venc >= ini && it.venc <= limite;
+    if (pagoNo) base.push(it);
+    if (vencNo) {
+      ref.push(it);
+      if (!it.pago || it.pago > fim) inad.push(it);
+      else if (it.pago < ini) pagosAntes.push(it);
+    } else if (pagoNo) {
+      if (it.venc && it.venc < ini) atrasados.push(it); else adiantados.push(it);
+    }
+    if (!it.pago && it.venc && it.venc > hoje && it.venc >= ini && it.venc <= fim) aVencer.push(it);
+  }
+  return { base, ref, inad, aVencer, atrasados, adiantados, pagosAntes };
+}
+
+const somaPeso = (lista, pessoa, filtro = () => true) => arred(lista.filter(filtro).reduce((t, it) => t + it.valor * pesoDe(it, pessoa), 0));
+const chaveCliente = (it) => it.clienteId || `nome:${it.cliente}`;
+
+// Resumo por pessoa num conjunto de itens: { pessoa: valor }
+function porPessoa(lista) {
+  const o = {};
+  for (const it of lista) {
+    let resto = 100;
+    for (const a of it.aloc) { o[a.pessoa] = (o[a.pessoa] || 0) + it.valor * a.pct / 100; resto -= a.pct; }
+    if (resto > 0.01) o[SEM_ATENDENTE] = (o[SEM_ATENDENTE] || 0) + it.valor * resto / 100;
+  }
+  return o;
+}
+
+// Análise de um período contra outro.
+// → { periodo, comparado, atual: {fixo, extra, total}, anterior: {...}, ponte: [{ id, nome, valor }], clientes: {...},
+//     inadimplencia (caixa), aVencer (caixa), foraDoPeriodo (caixa), pessoas: [...] }
+export function analisar(itens, { periodo, comparado, regime = 'competencia', agrupar = 'mes', hoje, pessoa = null }) {
+  const opts = { regime, agrupar, hoje };
+  const cur = valoresDoPeriodo(itens, periodo, opts);
+  const prev = valoresDoPeriodo(itens, comparado, opts);
+  const totais = (v) => {
+    const fixo = somaPeso(v.base, pessoa, it => it.tipo === 'fixo'), extra = somaPeso(v.base, pessoa, it => it.tipo === 'extra');
+    return { fixo, extra, total: arred(fixo + extra) };
+  };
+  const atual = totais(cur), anterior = totais(prev);
+
+  // primeiro período com fixo de cada cliente (para saber se é novo de verdade ou se voltou)
+  const primeiroFixo = {};
+  for (const it of itens) if (it.tipo === 'fixo') { const k = chaveCliente(it); if (!primeiroFixo[k] || it.comp < primeiroFixo[k]) primeiroFixo[k] = it.comp; }
+
+  // por cliente (fixo): devido total e parte da pessoa, nos dois períodos
+  const clientes = {};
+  const cli = (it) => (clientes[chaveCliente(it)] ||= { chave: chaveCliente(it), cliente: it.cliente, contratos: new Set(), refPrev: 0, refCur: 0, pPrev: 0, pCur: 0, extraPrev: 0, extraCur: 0, alocPrev: [], alocCur: [] });
+  for (const [lista, lado] of [[prev.ref, 'Prev'], [cur.ref, 'Cur']]) {
+    for (const it of lista) {
+      const c = cli(it);
+      const w = pesoDe(it, pessoa);
+      if (it.tipo === 'fixo') { c[`ref${lado}`] += it.valor; c[`p${lado}`] += it.valor * w; c[`aloc${lado}`].push(it); c.contratos.add(it.contrato); }
+      else c[`extra${lado}`] += it.valor * w;
+    }
+  }
+  const novos = [], saidas = [], variacoes = [], transferencias = [], extras = [];
+  let vNovos = 0, vSaidas = 0, vVar = 0, vTransf = 0, vExtras = 0;
+  const resumoAloc = (lista) => Object.entries(porPessoa(lista)).sort((a, b) => b[1] - a[1]).map(([nome, v]) => ({ pessoa: nome, valor: arred(v) }));
+  for (const c of Object.values(clientes)) {
+    const base = { chave: c.chave, cliente: c.cliente, contratos: [...c.contratos], alocAntes: resumoAloc(c.alocPrev), alocAgora: resumoAloc(c.alocCur) };
+    if (c.refPrev < ZERO && c.refCur > ZERO) {
+      if (c.pCur > ZERO) { novos.push({ ...base, valor: arred(c.pCur), voltou: primeiroFixo[c.chave] < inicioPeriodo(comparado) }); vNovos += c.pCur; }
+    } else if (c.refPrev > ZERO && c.refCur < ZERO) {
+      if (c.pPrev > ZERO) { saidas.push({ ...base, valor: arred(-c.pPrev) }); vSaidas -= c.pPrev; }
+    } else if (c.refPrev > ZERO && c.refCur > ZERO) {
+      const wCur = c.pCur / c.refCur, wPrev = c.pPrev / c.refPrev;
+      const variacao = (c.refCur - c.refPrev) * wCur, transf = c.refPrev * (wCur - wPrev);
+      if (Math.abs(variacao) > ZERO) { variacoes.push({ ...base, valor: arred(variacao), antes: arred(c.refPrev * wCur), agora: arred(c.pCur) }); vVar += variacao; }
+      if (Math.abs(transf) > ZERO) { transferencias.push({ ...base, valor: arred(transf), antes: arred(c.pPrev), agora: arred(c.refPrev * wCur) }); vTransf += transf; }
+    }
+    const dx = c.extraCur - c.extraPrev;
+    if (c.extraCur > ZERO || c.extraPrev > ZERO) { extras.push({ ...base, valor: arred(dx), antes: arred(c.extraPrev), agora: arred(c.extraCur) }); vExtras += dx; }
+  }
+  const sobra = (v) => arred(somaPeso(v.base, pessoa) - somaPeso(v.ref, pessoa));
+  const vAtrasos = arred(sobra(cur) - sobra(prev));
+  const ponte = [
+    { id: 'novos', nome: 'Novos clientes', valor: arred(vNovos) },
+    { id: 'saidas', nome: 'Saídas', valor: arred(vSaidas) },
+    { id: 'variacoes', nome: 'Variação de valor', valor: arred(vVar) },
+    ...(pessoa ? [{ id: 'transferencias', nome: 'Mudança de atendente', valor: arred(vTransf) }] : []),
+    { id: 'extras', nome: 'Extras', valor: arred(vExtras) },
+    ...(regime === 'caixa' ? [{ id: 'atrasos', nome: 'Atrasos', valor: vAtrasos }] : []),
+  ];
+  const ord = (l) => l.sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor) || a.cliente.localeCompare(b.cliente));
+  const ordAbs = (l) => l.sort((a, b) => b.agora - a.agora || a.cliente.localeCompare(b.cliente));
+
+  const listaItens = (lista) => lista.map(it => ({ ...it, valorPessoa: arred(it.valor * pesoDe(it, pessoa)) })).filter(it => it.valorPessoa > ZERO)
+    .sort((a, b) => (a.venc || '').localeCompare(b.venc || '') || a.cliente.localeCompare(b.cliente));
+  const caixa = regime === 'caixa' ? {
+    inadimplencia: {
+      fixo: somaPeso(cur.inad, pessoa, it => it.tipo === 'fixo'), extra: somaPeso(cur.inad, pessoa, it => it.tipo === 'extra'),
+      emAberto: somaPeso(cur.inad, pessoa, it => !it.pago), itens: listaItens(cur.inad),
+      anterior: somaPeso(prev.inad, pessoa),
+    },
+    aVencer: { total: somaPeso(cur.aVencer, pessoa), itens: listaItens(cur.aVencer) },
+    foraDoPeriodo: {
+      atrasados: somaPeso(cur.atrasados, pessoa), adiantados: somaPeso(cur.adiantados, pessoa), pagosAntes: somaPeso(cur.pagosAntes, pessoa),
+      itensAtrasados: listaItens(cur.atrasados),
+    },
+  } : {};
+
+  // Pessoas: quanto do período é de cada uma e o que mudou (cada uma com a sua própria ponte)
+  let pessoas = [];
+  if (!pessoa) {
+    const nomes = [...new Set([...pessoasDosItens([...cur.base, ...prev.base, ...cur.ref, ...prev.ref]), SEM_ATENDENTE])];
+    pessoas = nomes.map(n => {
+      const a = analisar(itens, { periodo, comparado, regime, agrupar, hoje, pessoa: n });
+      const nClientes = new Set(cur.ref.filter(it => it.tipo === 'fixo' && pesoDe(it, n) > 0).map(chaveCliente)).size;
+      return { pessoa: n, atual: a.atual, anterior: a.anterior, ponte: a.ponte, nClientes, inadimplencia: a.inadimplencia ? arred(a.inadimplencia.fixo + a.inadimplencia.extra) : null };
+    }).filter(p => p.atual.total > ZERO || p.anterior.total > ZERO);
+  }
+
+  return {
+    periodo, comparado, regime, pessoa, atual, anterior,
+    diferenca: arred(atual.total - anterior.total),
+    ponte, clientes: { novos: ord(novos), saidas: ord(saidas), variacoes: ord(variacoes), transferencias: ord(transferencias), extras: ordAbs(extras) },
+    ...caixa, pessoas,
+  };
+}
+
+// Série para o gráfico de tendência: [{ periodo, fixo, extra, inadimplente }]
+export function serie(itens, { periodos, regime = 'competencia', agrupar = 'mes', hoje, pessoa = null }) {
+  return periodos.map(p => {
+    const v = valoresDoPeriodo(itens, p, { regime, agrupar, hoje });
+    return {
+      periodo: p,
+      fixo: somaPeso(v.base, pessoa, it => it.tipo === 'fixo'),
+      extra: somaPeso(v.base, pessoa, it => it.tipo === 'extra'),
+      inadimplente: regime === 'caixa' ? somaPeso(v.inad, pessoa) : 0,
+    };
+  });
+}
+
+// Frases do resumo ("por que mudou"): os maiores motivos, com nomes
+export function motivos(a, { max = 4 } = {}) {
+  const fatos = [];
+  for (const n of a.clientes.novos) fatos.push({ valor: n.valor, texto: `${n.voltou ? 'volta' : 'entrada'} de ${n.cliente}` });
+  for (const s of a.clientes.saidas) fatos.push({ valor: s.valor, texto: `saída de ${s.cliente}` });
+  const p = Object.fromEntries(a.ponte.map(x => [x.id, x.valor]));
+  if (Math.abs(p.variacoes || 0) > ZERO) fatos.push({ valor: p.variacoes, texto: p.variacoes > 0 ? 'reajustes / aumento de valor de quem continuou' : 'redução de valor de quem continuou' });
+  if (Math.abs(p.transferencias || 0) > ZERO) fatos.push({ valor: p.transferencias, texto: p.transferencias > 0 ? 'clientes que passaram a ser atendidos (ou divididos) com esta pessoa' : 'clientes que passaram para outra pessoa (ou foram divididos)' });
+  if (Math.abs(p.extras || 0) > ZERO) fatos.push({ valor: p.extras, texto: p.extras > 0 ? 'mais extras' : 'menos extras' });
+  if (Math.abs(p.atrasos || 0) > ZERO) fatos.push({ valor: p.atrasos, texto: p.atrasos > 0 ? 'atrasos: entrou mais parcela atrasada do que ficou em aberto (comparado ao outro período)' : 'atrasos: mais parcelas venceram e não foram pagas no período (comparado ao outro período)' });
+  return fatos.sort((x, y) => Math.abs(y.valor) - Math.abs(x.valor)).slice(0, max);
+}
