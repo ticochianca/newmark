@@ -29,7 +29,7 @@ const ANOS = Array.from({ length: anoAtual + 1 - 2025 + 1 }, (_, i) => 2025 + i)
 const MESES = ANOS.flatMap(a => Array.from({ length: 12 }, (_, i) => `${a}-${String(i + 1).padStart(2, '0')}`));
 
 // carregar: só para prévia/testes; por padrão lê do Supabase com a sessão do usuário (RLS de admin)
-export default function DreModule({ carregar = () => carregarDadosDre(supabase) }) {
+export default function DreModule({ carregar = () => carregarDadosDre(supabase), podeEditar = false }) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState('');
   const [carregando, setCarregando] = useState(true);
@@ -466,7 +466,7 @@ export default function DreModule({ carregar = () => carregarDadosDre(supabase) 
                   {itensCelula.length === 0 && <tr><td colSpan={3} className="dre-vazio">Nenhum lançamento aqui agora (a conta pode ter mudado de categoria).</td></tr>}
                   {itensCelula.map((it, i) => {
                     const texto = <>{it.previsto && <span className="tag tag-warn dre-tag-prev">previsto</span>}{it.descricao || it.sub}{celula.linha.tipo !== 'sub' && <span className="dre-sub"> · {it.sub}</span>}</>;
-                    const editavel = it.origem === 'conta' && it.id;
+                    const editavel = podeEditar && it.origem === 'conta' && it.id;
                     return (
                       <tr key={i} className={editavel ? 'dre-lanc-editavel' : ''} onClick={editavel ? () => abrirConta(it.id) : undefined}>
                         <td>{fmtData(it.data)}</td>

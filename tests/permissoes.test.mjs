@@ -14,7 +14,7 @@ test('administrador pode tudo; bloqueado, desconhecido e área inexistente não 
   assert.equal(nivelTeco({ perfil: 'Administrador', permissoes: salvos }, 'registros'), 'alterar');
   assert.equal(nivelPainel({ perfil: 'Administrador', ativo: false }, 'clientes'), 'sem_acesso');
   assert.equal(nivelTeco(null, 'clientes'), 'sem_acesso');
-  assert.equal(nivelPainel(colab({ dre: 'alterar' }), 'dre'), 'sem_acesso');
+  assert.equal(nivelPainel(colab({ usuarios: 'alterar' }), 'usuarios'), 'sem_acesso');
 });
 test('quem já usa o painel hoje continua podendo o mesmo', () => {
   const p = colab({ emissoes: 'sem_acesso', usuarios: 'sem_acesso', reembolsos: 'ver_proprio' });
@@ -30,6 +30,13 @@ test('nível que a área não oferece cai para baixo, nunca para cima', () => {
   assert.equal(ajustarNivel(area('clientes'), 'ver_proprio'), 'sem_acesso');
   assert.equal(ajustarNivel(area('emissoes'), 'ver_tudo'), 'sem_acesso');
   assert.equal(ajustarNivel(area('clientes'), 'qualquer'), 'sem_acesso');
+});
+test('finanças da empresa começam fechadas e abrir no painel não abre no Teco', () => {
+  for (const k of ['extrato', 'contas_pagar', 'dre', 'fluxo', 'investimentos']) {
+    assert.equal(nivelPainel(colab({}), k), 'sem_acesso', k);
+    assert.equal(nivelPainel(colab({ [k]: 'ver_tudo' }), k), 'ver_tudo', k);
+    assert.equal(nivelTeco(colab({ [k]: 'alterar' }), k), 'sem_acesso', k);
+  }
 });
 test('painel e Teco são independentes e juntar não apaga o resto', () => {
   const r = juntarPermissoes({ emissoes: 'sem_acesso', teco: { clientes: 'sem_acesso' } }, { teco: { cobrancas: 'sem_acesso' }, painel: { clientes: 'ver_tudo' } });

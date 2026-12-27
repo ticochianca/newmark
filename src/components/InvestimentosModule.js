@@ -80,7 +80,8 @@ function GraficoSaldo({ serie, movimentos }) {
   );
 }
 
-export default function InvestimentosModule({ url = '/api/investimentos' }) {
+export default function InvestimentosModule({ url = '/api/investimentos', permissao = 'ver_tudo' }) {
+  const podeAlterar = permissao === 'alterar';
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState('');
   const [carregando, setCarregando] = useState(true);
@@ -119,7 +120,7 @@ export default function InvestimentosModule({ url = '/api/investimentos' }) {
         <div className="dre-linha">
           <span className="sub-text">Posição estimada: saldo informado + aplicações e resgates do extrato + CDI diário do Banco Central × taxa. Com IR, o líquido desconta a tabela regressiva pela idade de cada aplicação.</span>
           <div className="dre-acoes">
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditando({ nome: 'CDB', percentual_cdi: '100', ir: true, saldo_informado: '', data_saldo: dados?.hoje || '' })}>+ Investimento</button>
+            {podeAlterar && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditando({ nome: 'CDB', percentual_cdi: '100', ir: true, saldo_informado: '', data_saldo: dados?.hoje || '' })}>+ Investimento</button>}
             <button type="button" className="btn btn-secondary btn-sm" onClick={recarregar} disabled={carregando} aria-label="Recarregar" title="Recarregar"><IconeRecarregar /></button>
           </div>
         </div>
@@ -144,7 +145,7 @@ export default function InvestimentosModule({ url = '/api/investimentos' }) {
                   <b className="inv-nome">{inv.nome}</b>
                   <span className="sub-text"> · {String(inv.percentual_cdi).replace('.', ',')}% do CDI · {inv.ir ? 'com IR' : 'sem IR'} · saldo informado {fmt(inv.saldo_informado)} em {fmtData(inv.data_saldo)} · desde {fmtData(inv.inicio)}</span>
                 </div>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditando({ ...inv, percentual_cdi: String(inv.percentual_cdi).replace('.', ','), saldo_informado: fmt(inv.saldo_informado) })}><IconeLapis /> Taxa e saldo</button>
+                {podeAlterar && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditando({ ...inv, percentual_cdi: String(inv.percentual_cdi).replace('.', ','), saldo_informado: fmt(inv.saldo_informado) })}><IconeLapis /> Taxa e saldo</button>}
               </div>
               {inv.diferenca > 0 && <div className="dre-erro">A simulação passa do saldo informado em {fmt(inv.diferenca)} mesmo começando do zero: pode faltar algum resgate no extrato, a taxa ser menor ou o saldo informado ser o líquido.</div>}
               {inv.saldo_inicial_estimado > 1 && <p className="dre-nota">Antes de {fmtData(inv.inicio)} já havia ≈ {fmt(inv.saldo_inicial_estimado)} aplicados (estimado para fechar com o saldo informado).</p>}

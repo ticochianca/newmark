@@ -7,7 +7,7 @@ import { validarArquivo, salvarArquivo } from '@/lib/pedidoArquivo';
 const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 
 export async function POST(request) {
-  const negado = await exigirLogin(request, { admin: true });
+  const negado = await exigirLogin(request, { areas: ['contas_pagar'], nivel: 'alterar' });
   if (negado) return negado;
   const fd = await request.formData().catch(() => null);
   const contaId = fd?.get('conta_id');

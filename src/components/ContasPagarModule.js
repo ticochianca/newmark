@@ -51,7 +51,8 @@ async function enviarArquivo(contaId, tipo, arquivo) {
   return json.url;
 }
 
-export default function ContasPagarModule() {
+export default function ContasPagarModule({ permissao = 'ver_tudo', admin = false }) {
+  const podeAlterar = permissao === 'alterar';
   const [contas, setContas] = useState([]);
   const [recorrentes, setRecorrentes] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -346,7 +347,7 @@ export default function ContasPagarModule() {
                     {!c.documento_url && !c.comprovante_url && <span className="sub-text">—</span>}
                   </td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {sg && <>
+                    {podeAlterar && <>{sg && <>
                       <button type="button" className="btn btn-primary" style={{ padding: '4px 10px', fontSize: '13px' }} disabled={decidindo === c.id} title={linhaSugestao(sg)} onClick={() => decidirSugestao(c, true)}>Confirmar</button>
                       <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px', margin: '0 6px' }} disabled={decidindo === c.id} onClick={() => decidirSugestao(c, false)}>Não é</button>
                     </>}
@@ -360,7 +361,7 @@ export default function ContasPagarModule() {
                     )}
                     {c.status === 'Programado' && (
                       <button type="button" className="icon-btn danger" aria-label={`Cancelar conta de ${c.favorecido}`} title="Cancelar" onClick={() => cancelarConta(c)}>×</button>
-                    )}
+                    )}</>}
                   </td>
                 </tr>
               );
@@ -403,8 +404,8 @@ export default function ContasPagarModule() {
             <div className="sub-text">{pagas} de {ps.length} pago{pagas === 1 ? '' : 's'}</div></td>
           <td><span className="sub-text">—</span></td>
           <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-            <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirLote(lote)}>Editar divisão</button>
-            {ps.some(x => x.status === 'Programado') && <button type="button" className="icon-btn danger" aria-label={`Cancelar ${lote.titulo}`} title="Cancelar o que falta pagar" onClick={() => cancelarLote(lote)}>×</button>}
+            {podeAlterar && <button type="button" className="btn btn-secondary" style={{ padding: '4px 10px', fontSize: '13px' }} onClick={() => abrirLote(lote)}>Editar divisão</button>}
+            {podeAlterar && ps.some(x => x.status === 'Programado') && <button type="button" className="icon-btn danger" aria-label={`Cancelar ${lote.titulo}`} title="Cancelar o que falta pagar" onClick={() => cancelarLote(lote)}>×</button>}
           </td>
         </tr>
       );
@@ -445,10 +446,10 @@ export default function ContasPagarModule() {
                   <span className="att-title">{c.favorecido} · {fmt(c.valor_pago || c.valor)} · venc. {fmtData(c.vencimento)}{c.valor_estimado ? ' (estimativa)' : ''}</span>
                   <span className="att-meta">↔ {linhaSugestao(sg)}{sg.observacao ? ` · Teco: ${sg.observacao}` : ''}</span>
                 </div>
-                <div className="att-actions">
+                {podeAlterar && <div className="att-actions">
                   <button type="button" className="btn btn-primary" disabled={decidindo === c.id} onClick={() => decidirSugestao(c, true)}>Confirmar</button>
                   <button type="button" className="btn btn-secondary" disabled={decidindo === c.id} onClick={() => decidirSugestao(c, false)}>Não é</button>
-                </div>
+                </div>}
               </div>
             );
           })}
@@ -467,10 +468,10 @@ export default function ContasPagarModule() {
           </select>
         )}
         <span className="spacer" />
-        {plano && <button type="button" className="btn btn-secondary" onClick={() => setModalPlano(true)}>Plano de contas</button>}
+        {admin && plano && <button type="button" className="btn btn-secondary" onClick={() => setModalPlano(true)}>Plano de contas</button>}
         <button type="button" className="btn btn-secondary" onClick={() => setModalRec(true)}><IconeCalendario /> Recorrentes ({recorrentes.filter(r => r.ativo).length})</button>
-        {lotes && <button type="button" className="btn btn-secondary" onClick={() => abrirLote(null)} title="Uma conta paga em vários Pix (distribuição de lucros, variável…)"><IconeMais /> Conta dividida</button>}
-        <button type="button" className="btn btn-primary" onClick={abrirNova}><IconeMais /> Nova conta</button>
+        {podeAlterar && lotes && <button type="button" className="btn btn-secondary" onClick={() => abrirLote(null)} title="Uma conta paga em vários Pix (distribuição de lucros, variável…)"><IconeMais /> Conta dividida</button>}
+        {podeAlterar && <button type="button" className="btn btn-primary" onClick={abrirNova}><IconeMais /> Nova conta</button>}
       </div>
 
       <div className="seg" role="group" aria-label="Filtrar contas">
@@ -684,13 +685,13 @@ export default function ContasPagarModule() {
                     rateios={rateios}
                     plano={plano}
                     hoje={hoje()}
-                    onMudou={carregar}
-                    onEditar={r => setRecForm({ ...REC_VAZIA, ...r, valor: String(r.valor).replace('.', ','), favorecido_doc: r.favorecido_doc || '', descricao: r.descricao || '', pix_chave: r.pix_chave || '', fim: r.fim || '', categoria_id: r.categoria_id || '' })}
+                    onMudou={podeAlterar ? carregar : null}
+                    onEditar={podeAlterar ? r => setRecForm({ ...REC_VAZIA, ...r, valor: String(r.valor).replace('.', ','), favorecido_doc: r.favorecido_doc || '', descricao: r.descricao || '', pix_chave: r.pix_chave || '', fim: r.fim || '', categoria_id: r.categoria_id || '' }) : null}
                   />
                 </div>
                 <div className="modal-footer">
                   <button type="button" className="btn btn-secondary" onClick={() => setModalRec(false)}>Fechar</button>
-                  <button type="button" className="btn btn-primary" onClick={() => setRecForm({ ...REC_VAZIA, inicio: hoje() })}><IconeMais /> Nova recorrente</button>
+                  {podeAlterar && <button type="button" className="btn btn-primary" onClick={() => setRecForm({ ...REC_VAZIA, inicio: hoje() })}><IconeMais /> Nova recorrente</button>}
                 </div>
               </>
             )}

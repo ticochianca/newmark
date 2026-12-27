@@ -4,7 +4,7 @@
 // Cada saída vem com a conta a pagar conciliada e suas categorias (ou rateio), ou "não é conta" / "sem programação".
 // Saídas sem conta trazem as contas a pagar candidatas e a categoria sugerida, para conciliar direto na tela.
 // Saldo: o do fim de cada dia com movimento (saldo.por_dia), o inicial e o final do período e o de agora.
-// Acesso: só Administrador.
+// Acesso: quem vê Extrato (tela Usuários).
 import { createClient } from '@supabase/supabase-js';
 import { listarExtrato, consultarSaldo } from '@/lib/inter';
 import { saldosDiarios, movimentosInvestimento, hojeBrasil } from '@/lib/saldo.mjs';
@@ -23,7 +23,7 @@ function competencia(p) {
 }
 
 export async function GET(request) {
-  const negado = await exigirLogin(request, { admin: true });
+  const negado = await exigirLogin(request, { areas: ['extrato'], nivel: 'ver_tudo' });
   if (negado) return negado;
 
   const sp = new URL(request.url).searchParams;

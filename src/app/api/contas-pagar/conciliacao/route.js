@@ -1,4 +1,4 @@
-// Conciliação das contas a pagar com as saídas do extrato do Inter (tela Extrato; só Administrador).
+// Conciliação das contas a pagar com as saídas do extrato do Inter (tela Extrato; quem altera Extrato ou Contas a pagar).
 //   GET  ?dias=45  — gera recorrências, concilia o que for seguro e devolve "precisa de atenção" e "sem programação"
 //   POST { acao: 'vincular', conta_id, extrato_id, data, observacao? }
 //        { acao: 'ignorar', extrato_id, data, motivo? }                         — não é conta a pagar (motivo = observações)
@@ -14,7 +14,7 @@ const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process
 const FORMA = { PIX: 'pix', PAGAMENTO: 'boleto', DEBITO_EM_CONTA: 'debito', TRANSFERENCIA: 'transferencia' };
 
 export async function GET(request) {
-  const negado = await exigirLogin(request, { admin: true });
+  const negado = await exigirLogin(request, { areas: ['extrato', 'contas_pagar'], nivel: 'alterar' });
   if (negado) return negado;
   const dias = Number(new URL(request.url).searchParams.get('dias')) || 45;
   try {
@@ -25,7 +25,7 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  const negado = await exigirLogin(request, { admin: true });
+  const negado = await exigirLogin(request, { areas: ['extrato', 'contas_pagar'], nivel: 'alterar' });
   if (negado) return negado;
   const b = await request.json().catch(() => ({}));
   try {

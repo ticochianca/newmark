@@ -218,7 +218,7 @@ export default function RecorrentesMapa({ recorrentes, contas, rateios, plano, h
                             {[r.descricao, `R$ ${brl(r.valor)}${r.valor_variavel ? ' (variável)' : ''}`, `dia ${r.dia_vencimento}`].filter(Boolean).join(' · ')}
                           </div>
                         </div>
-                        <button type="button" className="icon-btn" aria-label={`Editar recorrente ${r.favorecido}`} onClick={() => onEditar(r)}><IconeLapis /></button>
+                        {onEditar && <button type="button" className="icon-btn" aria-label={`Editar recorrente ${r.favorecido}`} onClick={() => onEditar(r)}><IconeLapis /></button>}
                       </div>
                     </td>
                     {meses.map(m => <Celula key={m} c={celulas[m]} onClick={onMudou ? () => abrir(r, m, celulas[m]) : null} />)}
@@ -242,7 +242,7 @@ export default function RecorrentesMapa({ recorrentes, contas, rateios, plano, h
             {mapa.pausadas.map(r => (
               <li key={r.id}>
                 <span>{r.favorecido}{r.descricao ? ` · ${r.descricao}` : ''} · R$ {brl(r.valor)}</span>
-                <button type="button" className="icon-btn" aria-label={`Editar recorrente ${r.favorecido}`} onClick={() => onEditar(r)}><IconeLapis /></button>
+                {onEditar && <button type="button" className="icon-btn" aria-label={`Editar recorrente ${r.favorecido}`} onClick={() => onEditar(r)}><IconeLapis /></button>}
               </li>
             ))}
           </ul>

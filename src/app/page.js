@@ -168,12 +168,12 @@ export default function Home() {
           {canSee('parcelas')   && <button type="button" className={`nav-item ${activeTab === 'parcelas'   ? 'active' : ''}`} aria-current={activeTab === 'parcelas' ? 'page' : undefined} onClick={() => setActiveTab('parcelas')}>Parcelas</button>}
           {canSee('alocacoes')  && <button type="button" className={`nav-item ${activeTab === 'alocacoes'  ? 'active' : ''}`} aria-current={activeTab === 'alocacoes' ? 'page' : undefined} onClick={() => setActiveTab('alocacoes')}>Alocações</button>}
           {canSee('emissoes')   && <button type="button" className={`nav-item ${activeTab === 'emissoes'   ? 'active' : ''}`} aria-current={activeTab === 'emissoes' ? 'page' : undefined} onClick={() => setActiveTab('emissoes')}>Emissões</button>}
-          {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'extrato'    ? 'active' : ''}`} aria-current={activeTab === 'extrato' ? 'page' : undefined} onClick={() => setActiveTab('extrato')}>Extrato</button>}
-          {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'contas_pagar' ? 'active' : ''}`} aria-current={activeTab === 'contas_pagar' ? 'page' : undefined} onClick={() => setActiveTab('contas_pagar')}>Contas a pagar</button>}
-          {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'dre' ? 'active' : ''}`} aria-current={activeTab === 'dre' ? 'page' : undefined} onClick={() => setActiveTab('dre')}>DRE</button>}
+          {canSee('extrato') && <button type="button" className={`nav-item ${activeTab === 'extrato'    ? 'active' : ''}`} aria-current={activeTab === 'extrato' ? 'page' : undefined} onClick={() => setActiveTab('extrato')}>Extrato</button>}
+          {canSee('contas_pagar') && <button type="button" className={`nav-item ${activeTab === 'contas_pagar' ? 'active' : ''}`} aria-current={activeTab === 'contas_pagar' ? 'page' : undefined} onClick={() => setActiveTab('contas_pagar')}>Contas a pagar</button>}
+          {canSee('dre') && <button type="button" className={`nav-item ${activeTab === 'dre' ? 'active' : ''}`} aria-current={activeTab === 'dre' ? 'page' : undefined} onClick={() => setActiveTab('dre')}>DRE</button>}
           {canSee('recebimentos') && <button type="button" className={`nav-item ${activeTab === 'recebimentos' ? 'active' : ''}`} aria-current={activeTab === 'recebimentos' ? 'page' : undefined} onClick={() => setActiveTab('recebimentos')}>Recebimentos</button>}
-          {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'fluxo' ? 'active' : ''}`} aria-current={activeTab === 'fluxo' ? 'page' : undefined} onClick={() => setActiveTab('fluxo')}>Fluxo de caixa</button>}
-          {isAdmin              && <button type="button" className={`nav-item ${activeTab === 'investimentos' ? 'active' : ''}`} aria-current={activeTab === 'investimentos' ? 'page' : undefined} onClick={() => setActiveTab('investimentos')}>Investimentos</button>}
+          {canSee('fluxo') && <button type="button" className={`nav-item ${activeTab === 'fluxo' ? 'active' : ''}`} aria-current={activeTab === 'fluxo' ? 'page' : undefined} onClick={() => setActiveTab('fluxo')}>Fluxo de caixa</button>}
+          {canSee('investimentos') && <button type="button" className={`nav-item ${activeTab === 'investimentos' ? 'active' : ''}`} aria-current={activeTab === 'investimentos' ? 'page' : undefined} onClick={() => setActiveTab('investimentos')}>Investimentos</button>}
           {canSee('agenda')     && <button type="button" className={`nav-item ${activeTab === 'agenda'     ? 'active' : ''}`} aria-current={activeTab === 'agenda' ? 'page' : undefined} onClick={() => setActiveTab('agenda')}>Agenda</button>}
           {canSee('registros') && <button type="button" className={`nav-item ${activeTab === 'registros' ? 'active' : ''}`} aria-current={activeTab === 'registros' ? 'page' : undefined} onClick={() => setActiveTab('registros')}>Registros</button>}
           {canSee('site')       && (
@@ -251,12 +251,12 @@ export default function Home() {
         {activeTab === 'parcelas'   && abaLiberada && <ParcelasModule   permissao={perm('parcelas')}   userId={currentProfile?.id} />}
         {activeTab === 'alocacoes'  && abaLiberada && <AlocacoesModule  permissao={perm('alocacoes')}  userId={currentProfile?.id} />}
         {activeTab === 'emissoes'   && abaLiberada && <EmissoesModule   permissao={perm('emissoes')}   userId={currentProfile?.id} />}
-        {activeTab === 'extrato'    && abaLiberada && <ExtratoModule />}
-        {activeTab === 'contas_pagar' && abaLiberada && <ContasPagarModule />}
-        {activeTab === 'dre'        && abaLiberada && <DreModule />}
+        {activeTab === 'extrato'    && abaLiberada && <ExtratoModule permissao={perm('extrato')} admin={isAdmin} />}
+        {activeTab === 'contas_pagar' && abaLiberada && <ContasPagarModule permissao={perm('contas_pagar')} admin={isAdmin} />}
+        {activeTab === 'dre'        && abaLiberada && <DreModule podeEditar={perm('contas_pagar') === 'alterar'} />}
         {activeTab === 'recebimentos' && abaLiberada && <AnaliseRecebimentosModule />}
         {activeTab === 'fluxo'      && abaLiberada && <FluxoCaixaModule />}
-        {activeTab === 'investimentos' && abaLiberada && <InvestimentosModule />}
+        {activeTab === 'investimentos' && abaLiberada && <InvestimentosModule permissao={perm('investimentos')} />}
         {activeTab === 'agenda'     && abaLiberada && <AgendaModule     permissao={perm('agenda')}     userId={currentProfile?.id} />}
         {activeTab === 'registros'  && abaLiberada && <RegistrosModule permissao={perm('registros')} admin={isAdmin} inicial={registroLink || undefined} />}
         {currentProfile && !abaLiberada && <div className="content-area active"><div className="dre-vazio">Você não tem acesso a {TITULOS_ABA[activeTab]}. Fale com o administrador.</div></div>}

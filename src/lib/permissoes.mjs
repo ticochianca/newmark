@@ -1,7 +1,7 @@
 // Fonte única das permissões: o que cada pessoa faz no painel e o que o Teco pode compartilhar com ela.
 // Fica em profiles.permissoes (jsonb): { clientes: 'alterar', ..., teco: { clientes: 'ver_tudo', ... } }.
 // Administrador sempre pode tudo. O que não estiver salvo usa o `padrao` daqui.
-// O banco aplica as mesmas regras em migration_permissoes.sql (permissao_nivel): mudou um padrão aqui, mude lá também
+// O banco aplica as mesmas regras em migration_permissoes.sql (permissao_nivel) e migration_permissoes_financas.sql: mudou um padrão aqui, mude lá também
 // (tests/permissoes.test.mjs confere).
 
 export const NIVEIS = ['sem_acesso', 'ver_proprio', 'ver_tudo', 'alterar'];
@@ -22,6 +22,16 @@ export const AREAS_PAINEL = [
     opcoes: { sem_acesso: op('Sem acesso', 'A tela não aparece no menu'), alterar: op('Altera', 'Emite, anexa e envia cobrança') } },
   { key: 'recebimentos', grupo: 'Dinheiro que entra', nome: 'Recebimentos', inclui: 'Análise do faturamento por cliente', padrao: 'ver_tudo',
     opcoes: { sem_acesso: op('Sem acesso', 'A tela não aparece no menu'), ver_tudo: op('Vê', 'Vê a análise completa') } },
+  { key: 'extrato', grupo: 'Finanças da empresa', nome: 'Extrato', inclui: 'Tudo que entra e sai da conta, com saldo', padrao: 'sem_acesso',
+    opcoes: { sem_acesso: op('Sem acesso', 'A tela não aparece no menu'), ver_tudo: op('Só vê', 'Vê todas as movimentações e o saldo'), alterar: op('Altera', 'Concilia, categoriza e cadastra contas') } },
+  { key: 'contas_pagar', grupo: 'Finanças da empresa', nome: 'Contas a pagar', inclui: 'Inclui salários, pró-labore e distribuição', padrao: 'sem_acesso',
+    opcoes: { sem_acesso: op('Sem acesso', 'A tela não aparece no menu'), ver_tudo: op('Só vê', 'Vê todas as contas e recorrentes'), alterar: op('Altera', 'Cadastra, edita, paga e cancela') } },
+  { key: 'dre', grupo: 'Finanças da empresa', nome: 'DRE', inclui: 'Inclui valores por pessoa, saldo e investimentos', padrao: 'sem_acesso',
+    opcoes: { sem_acesso: op('Sem acesso', 'A tela não aparece no menu'), ver_tudo: op('Vê', 'Vê o resultado e cada lançamento') } },
+  { key: 'fluxo', grupo: 'Finanças da empresa', nome: 'Fluxo de caixa', inclui: 'Previsão do saldo, com cada pagamento', padrao: 'sem_acesso',
+    opcoes: { sem_acesso: op('Sem acesso', 'A tela não aparece no menu'), ver_tudo: op('Vê', 'Vê a previsão e cada lançamento') } },
+  { key: 'investimentos', grupo: 'Finanças da empresa', nome: 'Investimentos', inclui: 'Saldo aplicado e rendimento', padrao: 'sem_acesso',
+    opcoes: { sem_acesso: op('Sem acesso', 'A tela não aparece no menu'), ver_tudo: op('Só vê', 'Vê a posição e os movimentos'), alterar: op('Altera', 'Muda taxa e saldo informado') } },
   { key: 'agenda', grupo: 'Equipe', nome: 'Agenda', inclui: 'Compromissos com clientes', padrao: 'alterar',
     opcoes: { sem_acesso: op('Sem acesso', 'A tela não aparece no menu'), ver_proprio: op('Só a própria', 'Vê e edita só a própria agenda'), ver_tudo: op('Vê todas', 'Vê a de todos e edita só a própria'), alterar: op('Altera todas', 'Vê e edita a agenda de todos') } },
   { key: 'reembolsos', grupo: 'Equipe', nome: 'Reembolsos', inclui: 'Pedidos e comissões de captação', padrao: 'ver_proprio',
@@ -54,9 +64,9 @@ export const liberadoNoGrupo = (perfis, key) => {
 };
 
 // Só administrador, sem opção de liberar (o banco também recusa)
-export const SO_ADMIN_PAINEL = ['Extrato', 'Contas a pagar', 'DRE', 'Fluxo de caixa', 'Investimentos', 'Usuários'];
+export const SO_ADMIN_PAINEL = ['Usuários e permissões', 'Edição do plano de contas'];
 export const SO_ADMIN_TECO = ['Saldo da conta', 'DRE', 'Contas recorrentes', 'Contas a pagar', 'Registros restritos'];
-export const ABAS_ADMIN = ['extrato', 'contas_pagar', 'dre', 'fluxo', 'investimentos', 'usuarios'];
+export const ABAS_ADMIN = ['usuarios'];
 
 export const ehAdmin = (perfil) => perfil?.perfil === 'Administrador';
 

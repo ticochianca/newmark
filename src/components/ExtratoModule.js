@@ -65,7 +65,8 @@ const chip = (ativo) => ({
 const botaoLapis = { padding: '0 4px', minWidth: 0, height: 'auto', verticalAlign: 'middle' };
 const estiloObs = { color: 'var(--text-muted)', fontStyle: 'italic', whiteSpace: 'pre-wrap' };
 
-export default function ExtratoModule() {
+export default function ExtratoModule({ permissao = 'ver_tudo', admin = false }) {
+  const podeAlterar = permissao === 'alterar';
   const [filtro, setFiltro] = useState('tudo'); // 'tudo' | 'entradas' | 'saidas'
   const [de, setDe] = useState(inicioMes());
   const [ate, setAte] = useState(hojeISO());
@@ -237,8 +238,8 @@ export default function ExtratoModule() {
             <input type="date" className="form-control" style={{ width: '130px', padding: '2px 4px', fontSize: '12px' }} value={ate} min={de} onChange={e => e.target.value && setAte(e.target.value)} />
           </div>
           <button className="btn btn-secondary" style={{ fontSize: '12px', padding: '4px 10px' }} onClick={() => carregar(de, ate)} title="Recarregar do Inter" aria-label="Recarregar extrato do Inter"><IconeRecarregar /></button>
-          <button className="btn btn-secondary" style={{ fontSize: '12px', padding: '4px 10px' }} onClick={conciliarAgora} disabled={conciliando} title="Casa as saídas com as contas a pagar agora (também roda todo dia)"><IconeSincronizar /> {conciliando ? 'Conciliando…' : 'Conciliar agora'}</button>
-          {plano && <button className="btn btn-secondary" style={{ fontSize: '12px', padding: '4px 10px' }} onClick={abrirPlano}>Plano de contas</button>}
+          {podeAlterar && <button className="btn btn-secondary" style={{ fontSize: '12px', padding: '4px 10px' }} onClick={conciliarAgora} disabled={conciliando} title="Casa as saídas com as contas a pagar agora (também roda todo dia)"><IconeSincronizar /> {conciliando ? 'Conciliando…' : 'Conciliar agora'}</button>}
+          {admin && plano && <button className="btn btn-secondary" style={{ fontSize: '12px', padding: '4px 10px' }} onClick={abrirPlano}>Plano de contas</button>}
         </div>
       </div>
 
@@ -421,21 +422,21 @@ export default function ExtratoModule() {
                         {i.tratamento?.status === 'nao_e_conta' && (
                           <span style={{ color: 'var(--text-muted)' }}>
                             {i.tratamento.observacao ? <span style={estiloObs}>Obs.: {i.tratamento.observacao}</span> : 'Sem observações'}
-                            {' '}<button type="button" className="icon-btn" style={botaoLapis} aria-label={`Editar observações de ${i.contraparte || i.titulo}`} title="Editar observações"
-                              onClick={() => setModalObs({ item: i, texto: i.tratamento.observacao || '' })}><IconeLapis /></button>
+                            {' '}{podeAlterar && <button type="button" className="icon-btn" style={botaoLapis} aria-label={`Editar observações de ${i.contraparte || i.titulo}`} title="Editar observações"
+                              onClick={() => setModalObs({ item: i, texto: i.tratamento.observacao || '' })}><IconeLapis /></button>}
                           </span>
                         )}
                         {i.tratamento?.status === 'sem_programacao' && (
                           <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
                             <span style={{ color: '#b45309' }}>{i.tratamento.candidatas?.length ? `${i.tratamento.candidatas.length} conta(s) a pagar podem ser essa` : 'Sem conta a pagar'}</span>
-                            <button type="button" className="btn btn-primary" style={{ fontSize: '11px', padding: '2px 10px' }} onClick={() => abrirTratar(i)}>Tratar</button>
+                            {podeAlterar && <button type="button" className="btn btn-primary" style={{ fontSize: '11px', padding: '2px 10px' }} onClick={() => abrirTratar(i)}>Tratar</button>}
                           </div>
                         )}
                         {i.tratamento?.status === 'conta' && (() => {
                           const conta = i.tratamento.conta || {};
                           const outroNome = conta.favorecido && conta.favorecido.trim().toLowerCase() !== String(i.contraparte || '').trim().toLowerCase();
                           const extra = [outroNome ? conta.favorecido : null, conta.descricao].filter(Boolean).join(' · ');
-                          const editar = plano && (
+                          const editar = podeAlterar && plano && (
                             <button type="button" className="icon-btn" style={botaoLapis}
                               aria-label={`Editar categorias e observações de ${i.contraparte || i.titulo}`} title="Editar categoria, dividir em várias ou lançar observação" onClick={() => setModalCat(conta)}><IconeLapis /></button>
                           );
